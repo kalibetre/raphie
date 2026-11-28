@@ -1,4 +1,4 @@
-import { test } from "bun:test";
+import { spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -433,6 +433,62 @@ test("clearing and resetting a reminder for the same time keeps the new timer", 
   }
 });
 
+test("setting the same time on a pending reminder keeps its timer", async () => {
+  const { app, done } = await bot({});
+  try {
+    const at = Date.now() + 60_000;
+    const item = await app.work.open({ title: "Design doc", reminderAt: at });
+    assert(typeof item !== "string");
+    const timer = (await app.work.state()).reminderTasks?.[item.id];
+    assert(timer !== undefined);
+
+    const unchanged = await app.work.change(item.id, { reminderAt: at });
+    assert(typeof unchanged !== "string");
+    assert.equal(unchanged.reminderAt, at);
+    assert.equal((await app.work.state()).reminderTasks?.[item.id], timer);
+  } finally {
+    await done();
+  }
+});
+
+test("aborting a replaced timer keeps the replacement", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-work-"));
+  const options = { directory, ...chatModel() };
+  let app: Gateway | undefined;
+  try {
+    app = await Gateway.open(options);
+    const at = Date.now() + 60_000;
+    const item = await app.work.open({ title: "Design doc", reminderAt: at });
+    assert(typeof item !== "string");
+    const original = (await app.work.state()).reminderTasks?.[item.id];
+    assert(original !== undefined);
+    await app.close();
+
+    // Mark the obsolete timer aborted before it can consume the snooze signal.
+    const paused = await Gateway.open({ ...options, deferResume: true });
+    app = paused;
+    const later = at + 60_000;
+    const snoozed = await paused.root.commit(
+      (tx) => paused.work.changeIn(tx, item.id, { reminderAt: later }, "owner"),
+      context,
+    );
+    assert(typeof snoozed !== "string");
+    const replacement = (await paused.work.state()).reminderTasks?.[item.id];
+    assert(replacement !== undefined && replacement !== original);
+    assert.equal(await paused.harness.abortTask(original, context), "marked");
+    const aborted = await paused.harness.waitForTask(original, context);
+    assert.equal(aborted.state.outcome.status, "aborted");
+    assert.equal((await paused.work.get(item.id))?.reminderAt, later);
+    assert.equal(
+      (await paused.work.state()).reminderTasks?.[item.id],
+      replacement,
+    );
+  } finally {
+    await app?.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("snoozing after a timer wakes prevents it from posting", async () => {
   let now = Date.now();
   const at = now + 60_000;
@@ -557,6 +613,42 @@ test("a scheduler fault clears the reminder without closing work or posting", as
     assert.equal(rescheduled.reminderAt, at);
     assert.notEqual((await app.work.state()).reminderTasks?.[item.id], timer);
   } finally {
+    fault();
+    await done();
+  }
+});
+
+test("a failed fault cleanup logs the timer ID and error", async () => {
+  const { app, done } = await bot({});
+  const fault = faultReminderTasks(app);
+  const logged = Promise.withResolvers<unknown>();
+  const warning = spyOn(console, "warn").mockImplementation(
+    (message, details) => {
+      if (message === "Failed to clear a faulted work item reminder.")
+        logged.resolve(details);
+    },
+  );
+  app.work.clearFaultedReminder = async () => {
+    throw new Error("Fixture cleanup failure");
+  };
+  try {
+    const item = await app.work.open({
+      title: "Design doc",
+      reminderAt: Date.now() + 60_000,
+    });
+    assert(typeof item !== "string");
+    const timer = (await app.work.state()).reminderTasks?.[item.id];
+    assert(timer !== undefined);
+    fault();
+    assert.equal(
+      await logged.promise,
+      JSON.stringify({
+        taskId: timer,
+        message: "Error: Fixture cleanup failure",
+      }),
+    );
+  } finally {
+    warning.mockRestore();
     fault();
     await done();
   }

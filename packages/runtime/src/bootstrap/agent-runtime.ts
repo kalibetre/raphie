@@ -101,6 +101,7 @@ import {
   type Telemetry,
 } from "../shared/application/telemetry.ts";
 import { ModelConnectionGate } from "../shared/infrastructure/model-connection-gate.ts";
+import { redact } from "../shared/infrastructure/redaction.ts";
 
 type Options = {
   containerNamePrefix?: "raphie-test";
@@ -306,7 +307,14 @@ export class Gateway {
             report.task.kind === WORK_REMINDER_TASK
           ) {
             // A shutdown can interrupt this commit. Startup checks the durable task outcome.
-            void app.work.clearFaultedReminder(report.task.id).catch(() => {});
+            void app.work
+              .clearFaultedReminder(report.task.id)
+              .catch((error: unknown) => {
+                console.warn(
+                  "Failed to clear a faulted work item reminder.",
+                  redact({ taskId: report.task.id, message: String(error) }),
+                );
+              });
           }
         },
         settings: {
