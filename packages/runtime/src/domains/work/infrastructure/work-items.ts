@@ -35,6 +35,7 @@ import {
   LIMITS,
   listWork,
   reminderIssue,
+  titleKey,
   type WorkChange,
   workId,
   workLine,
@@ -456,8 +457,9 @@ export function createWorkTools(work: WorkService, runs: WorkRuns) {
     sections: [
       section("work-items", () =>
         [
-          "You keep work items: your record of each thing you are tracking for the owner for longer than one turn, such as a request you are still chasing, something you promised to come back to, or a decision you are waiting on. Your open items come with each of the owner's messages under [Open work].",
-          "Open one with work_open when something will outlive this turn. Never open one for a request you settle in the same reply, and check the open items first so you do not open the same thing twice.",
+          "You keep work items: your record of each thing you are tracking for the owner for longer than one turn, such as a request you are still chasing, something you promised to come back to, or a decision you are waiting on. Each of the owner's messages says how many are open under [Open work]; the items themselves are not in the conversation, so look them up: work_list for the list (it can search), work_read for one in full.",
+          "Look them up when a message may concern something ongoing, such as a question about progress, a follow-up or a change of plan, and before you open, start, update or close an item, since the owner may have changed them in the app. Never guess an item's id or state from memory.",
+          "Open one with work_open when something will outlive this turn. Never open one for a request you settle in the same reply. work_open refuses a title already open and names that item; update it instead.",
           "When the owner asks you to save something for later, open or update it with status deferred and keep its context in the notes. Leave it deferred until the owner asks you to start. Use work_list with deferred: true when asked what is parked or in the backlog. To start again, set it active before doing the work.",
           "When the owner asks to be reminded about a work item, set reminderAt on that item with work_open or work_update. If it does not exist and they want to do the work later, open it deferred. Do not create a scheduled job for this. If the time is unclear, ask when. Confirm the exact time after the tool succeeds. Snooze by replacing reminderAt and remove a reminder by passing null to work_update. A reminder posts to this chat without starting work.",
           "Keep an item current with work_update as it changes: active while you work on it, waiting while it is blocked, and deferred while deliberately parked. Close it with work_close, done or dropped, as soon as it is finished or the owner no longer wants it.",
@@ -471,7 +473,7 @@ export function createWorkTools(work: WorkService, runs: WorkRuns) {
       defineTool({
         name: "work_open",
         description:
-          "Open a work item for something you will keep track of beyond this turn. Returns its id.",
+          "Open a work item for something you will keep track of beyond this turn. Returns its id, or the item already open with the same title.",
         parameters: obj({
           title,
           status: opt(oneOf(["active", "waiting", "deferred"])),
@@ -484,6 +486,18 @@ export function createWorkTools(work: WorkService, runs: WorkRuns) {
           mutate(api, ctx, async (tx) => {
             const chat = await chatTurn(tx, api);
             if (!chat) return { error: NOT_IN_CHAT };
+            // The bot no longer sees the list with each message: the same
+            // thing opened twice is caught here instead.
+            const key = titleKey(args.title);
+            const same = (await tx.doc(WorkItems)).items.find(
+              (open) => isOpen(open.status) && titleKey(open.title) === key,
+            );
+            if (same)
+              return JSON.stringify({
+                opened: false,
+                alreadyOpen: workLine(same),
+                hint: `${same.id} is already open with this title; change it with work_update instead.`,
+              });
             const { reminderAt: at, ...input } = args;
             const item = await work.openIn(
               tx,

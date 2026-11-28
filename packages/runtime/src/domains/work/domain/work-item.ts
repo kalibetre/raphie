@@ -1,11 +1,5 @@
 import type { WorkActor, WorkItem, WorkStatus } from "@raphie/contracts";
 
-/** The most open items listed with each message; `work_list` shows the rest. */
-export const MAX_LISTED = 20;
-
-/** About 1,500 tokens: the most the list adds to a message. */
-const MAX_LIST_CHARS = 6_000;
-
 export const LIMITS = {
   title: 80,
   waitingOn: 120,
@@ -94,28 +88,50 @@ function moreLine(left: readonly WorkItem[], hint: string) {
 }
 
 /**
- * The open items, sent with each of the chat's messages, in `byAttention`
- * order: at most `MAX_LISTED` and about 1,500 tokens, saying how many more
- * there are. Empty when nothing is open.
+ * One line sent with each of the chat's messages: how many items are open
+ * and where they stand, so the bot knows to look them up with work_list or
+ * work_read. The items themselves stay out of the history, which would
+ * otherwise hold a copy of the list for every message. Empty when nothing
+ * is open.
  */
 export function openWorkContext(items: readonly WorkItem[]) {
-  const open = items.filter((item) => isOpen(item.status)).sort(byAttention);
+  const open = items.filter((item) => isOpen(item.status));
   if (!open.length) return "";
-  const lines: string[] = [];
-  let size = 0;
-  for (const item of open.slice(0, MAX_LISTED)) {
-    const line = workLine(item);
-    if (size + line.length > MAX_LIST_CHARS) break;
-    lines.push(line);
-    size += line.length + 1;
-  }
-  const left = open.slice(lines.length);
-  return (
-    `[Open work (${open.length}); work_read shows one in full]\n` +
-    lines.join("\n") +
-    (left.length ? `\n${moreLine(left, "use work_list")}` : "") +
-    "\n"
-  );
+  const count = (n: number, what: string) => (n ? [`${n} ${what}`] : []);
+  const running = open.filter((item) => item.run).length;
+  const resting = open.filter((item) => !item.run);
+  const parts = [
+    ...count(running, "running"),
+    ...count(
+      resting.filter((item) => item.status === "waiting").length,
+      "waiting",
+    ),
+    ...count(
+      resting.filter(
+        (item) => item.status === "active" && item.origin?.kind !== "job",
+      ).length,
+      "active",
+    ),
+    ...(() => {
+      const jobs = resting.filter(
+        (item) => item.status === "active" && item.origin?.kind === "job",
+      ).length;
+      return count(jobs, jobs === 1 ? "scheduled job" : "scheduled jobs");
+    })(),
+    ...count(
+      resting.filter((item) => item.status === "deferred").length,
+      "deferred",
+    ),
+  ];
+  return `[Open work: ${open.length} item${open.length === 1 ? "" : "s"} (${parts.join(", ")}). Look them up with work_list or work_read.]\n`;
+}
+
+/** A title as two titles are compared: case, spacing and punctuation aside. */
+export function titleKey(title: string) {
+  return title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 }
 
 /**
