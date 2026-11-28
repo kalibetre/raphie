@@ -22,7 +22,7 @@ use crate::contracts::{
     Account, ApprovalStatus, BotProfile, ChannelHomeSettings, ChannelSettings, HandoffList,
     McpConnection, MemoryEvidence, MemoryPage, MemoryStatus, Page, Receipt, RuntimeSettings,
     SandboxInfo, SandboxSettings, SessionApproval, SessionObservation, SessionSummary, SessionTurn,
-    TelegramPairingCode,
+    TelegramPairingCode, TurnStatus,
 };
 use crate::contracts::{ActivityEvent, BotRevision, PersonalityPreset, TraceDiagnostics};
 use crate::contracts::{JobRun, ScheduledJob};
@@ -34,6 +34,7 @@ use crate::jobs::RunHistory;
 use crate::memory::MemoryBrowser;
 use crate::origin::Origin;
 use crate::permissions::CommandMode;
+use crate::projections::run_notes;
 use crate::updates::{Update, UpdateStatus};
 use crate::workspace::WorkspaceBrowser;
 
@@ -679,6 +680,12 @@ pub struct Conversation {
     pub reached_start: bool,
     pub loading_older: bool,
     pub stream: StreamStatus,
+    /// The model step being written: the turn it belongs to, its words, and
+    /// how many notes the turn had then. The words stay after the step ends,
+    /// until the journal has a new note or the next step starts, so they
+    /// never blink out in between. The last words seen may be cut short, so
+    /// any new note replaces them.
+    writing: Option<(String, String, usize)>,
 }
 
 impl Conversation {
@@ -690,6 +697,7 @@ impl Conversation {
             reached_start: false,
             loading_older: false,
             stream: StreamStatus::Connecting,
+            writing: None,
         }
     }
 
@@ -733,10 +741,17 @@ impl Conversation {
             .collect()
     }
 
-    /// The reply text streamed so far for the turn being answered.
-    pub fn live_text(&self) -> Option<&str> {
-        let live = self.observation.as_ref()?.live.as_ref()?;
-        (live.generating || !live.text.is_empty()).then_some(live.text.as_str())
+    /// What turn `turn_id` is writing now, or wrote last and has no note
+    /// for yet; empty when none.
+    pub fn writing(&self, turn_id: &str) -> &str {
+        let notes = self
+            .observation
+            .as_ref()
+            .map_or(0, |o| run_notes(turn_id, &o.activity).len());
+        match &self.writing {
+            Some((id, text, seen)) if id == turn_id && *seen == notes => text,
+            _ => "",
+        }
     }
 
     fn observe(&mut self, next: SessionObservation) {
@@ -751,6 +766,16 @@ impl Conversation {
                 }
             }
             self.older.sort_by_key(|t| t.created_at);
+        }
+        let running = next
+            .turns
+            .iter()
+            .find(|t| t.status == TurnStatus::Pending && t.queue_mode.is_none());
+        if let (Some(turn), Some(live)) = (running, &next.live)
+            && live.generating
+        {
+            let notes = run_notes(&turn.id, &next.activity).len();
+            self.writing = Some((turn.id.clone(), live.text.clone(), notes));
         }
         self.observation = Some(next);
         self.stream = StreamStatus::Live;

@@ -118,6 +118,7 @@ mod tests {
             result: None,
             failed: false,
             approval: None,
+            note: None,
         }
     }
 

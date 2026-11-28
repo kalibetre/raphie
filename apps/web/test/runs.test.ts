@@ -5,6 +5,7 @@ import {
   activeRunLabel,
   contextTokens,
   formatTokens,
+  runNotes,
   runUsage,
   toolSteps,
 } from "../src/domains/conversations/application/run-projection.ts";
@@ -189,4 +190,39 @@ test("the context ring reads the conversation's latest model call", () => {
   assert.equal(formatTokens(1_000_000), "1M");
   assert.equal(formatTokens(1_048_576), "1M");
   assert.equal(formatTokens(200_000), "200k");
+});
+
+test("what the bot said before a call leads that call, and its reply is no note", () => {
+  const said = (text: string, stopReason: string) =>
+    event(
+      "model.completed",
+      "run",
+      null,
+      "Model response received",
+      JSON.stringify({
+        stopReason,
+        content: [
+          { type: "text", text },
+          { type: "toolCall", id: "x" },
+        ],
+      }),
+    );
+  const activity = [
+    said("I'll look it up.", "toolUse"),
+    event("tool.started", "run", "a", "search started"),
+    event("tool.started", "run", "b", "call started"),
+    said("", "toolUse"),
+    event("tool.started", "run", "c", "call started"),
+    said("Trying the other path.", "toolUse"),
+    event("tool.started", "other", "d", "call started"),
+    said("Here are the results.", "stop"),
+  ];
+  assert.deepEqual(
+    toolSteps("run", activity, []).map((s) => s.note),
+    ["I'll look it up.", undefined, undefined],
+  );
+  assert.deepEqual(runNotes("run", activity), [
+    "I'll look it up.",
+    "Trying the other path.",
+  ]);
 });

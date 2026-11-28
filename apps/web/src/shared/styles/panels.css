@@ -39,6 +39,14 @@
     min-width: 0;
     padding: 4px 0;
   }
+  .run-said {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .run-note {
+    color: var(--muted-foreground);
+  }
   .active-run .steps-header {
     flex-wrap: wrap;
     text-align: left;

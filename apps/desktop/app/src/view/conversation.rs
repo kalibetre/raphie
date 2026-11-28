@@ -11,7 +11,7 @@ use raphie_core::contracts::{
 };
 use raphie_core::model::Conversation;
 use raphie_core::projections::{
-    ToolStep, active_run_label, completed_at, format_cost, format_duration, run_usage,
+    ToolStep, active_run_label, completed_at, format_cost, format_duration, run_notes, run_usage,
     steps_by_turn,
 };
 use rune::{El, LiveRegion, ScrollSpec, col, icon, row, text};
@@ -110,13 +110,6 @@ fn items(s: &Ui, conversation: &Conversation, look: &Look) -> Vec<El> {
     let turns = conversation.turns();
     // Each turn with the tool steps of its run, worked out from the journal.
     let runs = steps_by_turn(&turns, &observation.activity, &observation.tool_approvals);
-    let live = conversation.live_text();
-    // The reply being written belongs to the newest turn that is running.
-    let writing = runs
-        .iter()
-        .rev()
-        .map(|(turn, _)| *turn)
-        .find(|turn| is_running(turn));
 
     let failed = failed_runs(runs.iter().map(|(turn, _)| *turn));
     // Receipts of the background work's settled questions, each placed in
@@ -167,12 +160,8 @@ fn items(s: &Ui, conversation: &Conversation, look: &Look) -> Vec<El> {
             .iter()
             .filter(|card| card.turn_id == turn.id)
             .collect();
-        let streaming = writing
-            .is_some_and(|w| w.id == turn.id)
-            .then_some(live)
-            .flatten();
         items.extend(owner_turn(s, turn, steps, &asks, &cards, now, look));
-        if let Some(reply) = reply(s, turn, steps, streaming, observation, now, look) {
+        if let Some(reply) = reply(s, turn, steps, observation, now, look) {
             // A reply goes by when it was said, not when the owner asked:
             // one written after an answer belongs below that answer's receipt.
             let said = completed_at(&turn.id, &observation.activity).unwrap_or(turn.created_at);
@@ -185,7 +174,8 @@ fn items(s: &Ui, conversation: &Conversation, look: &Look) -> Vec<El> {
     // What each running turn is doing now, after the messages.
     for (turn, steps) in &runs {
         if is_running(turn) {
-            items.push(active_run(s, turn, steps, observation, now, look));
+            let writing = conversation.writing(&turn.id);
+            items.push(active_run(s, turn, steps, writing, observation, now, look));
         }
     }
     for (ask, title, _) in receipts {
@@ -500,18 +490,15 @@ fn reply(
     s: &Ui,
     turn: &SessionTurn,
     steps: &[ToolStep],
-    live: Option<&str>,
     observation: &SessionObservation,
     now: i64,
     look: &Look,
 ) -> Option<El> {
     let t = &look.theme;
     let activity = &observation.activity;
-    let (source, streaming) = match (&turn.answer, live) {
-        (Some(answer), _) => (answer.as_str(), false),
-        (None, Some(text)) if !text.is_empty() => (text, true),
-        _ => return None,
-    };
+    // A reply shows once it is saved. While the turn runs its words belong
+    // to the active run: a step that goes on to call tools is not the reply.
+    let source = turn.answer.as_deref()?;
     let done = turn.status == TurnStatus::Done;
     // When a finished reply was said, and what it cost, for its actions row.
     let mut said: Option<(i64, Option<String>)> = None;
@@ -544,15 +531,7 @@ fn reply(
     if let Some(cards) = handoffs::cards(s, &turn.id, look) {
         reply = reply.child(cards.mb(10.0));
     }
-    reply = reply.child(if streaming {
-        Markdown::new(source)
-            .style(t.markdown(&look.kit))
-            .streaming(true)
-            .selectable(true)
-            .build(&look.kit)
-    } else {
-        handoffs::markdown(s, source, look)
-    });
+    reply = reply.child(handoffs::markdown(s, source, look));
     if done {
         for shown in observation
             .cards
@@ -778,12 +757,13 @@ fn scheduled_failure(s: &Ui, turn: &SessionTurn, attempts: usize, first: i64, lo
         .children(failure_details(s, turn, look))
 }
 
-/// What a running turn is doing: its label, how long it has been going, and
-/// its steps so far (the web's `ActiveRun`).
+/// What a running turn is doing: what it has said along the way, its label,
+/// how long it has been going, and its steps so far (the web's `ActiveRun`).
 fn active_run(
     s: &Ui,
     turn: &SessionTurn,
     steps: &[ToolStep],
+    writing: &str,
     observation: &SessionObservation,
     now: i64,
     look: &Look,
@@ -813,6 +793,34 @@ fn active_run(
         decide: false,
     };
     let mut block = col().key("rd-working").w_full();
+    // Each step that called tools, then the one being written.
+    let notes = run_notes(&turn.id, &observation.activity);
+    let writing = writing.trim();
+    let current = (!writing.is_empty()).then_some(writing);
+    if !notes.is_empty() || current.is_some() {
+        let t = &look.theme;
+        let mut said = col().key("rd-said").w_full().gap(6.0).mb(6.0).px(2.0);
+        for (index, note) in notes.iter().enumerate() {
+            said = said.child(
+                Markdown::new(note)
+                    .style(t.markdown(&look.kit).text(t.muted_foreground))
+                    .selectable(true)
+                    .build(&look.kit)
+                    .key(format!("rd-note-{index}")),
+            );
+        }
+        if let Some(text) = current {
+            said = said.child(
+                Markdown::new(text)
+                    .style(t.markdown(&look.kit))
+                    .streaming(true)
+                    .selectable(true)
+                    .build(&look.kit)
+                    .key("rd-writing"),
+            );
+        }
+        block = block.child(said);
+    }
     if !asking || !steps.is_empty() {
         block = block.child(tool_steps(s, &run, now, look));
     }
