@@ -46,9 +46,6 @@
     .composer-wrap {
       padding: 4px 12px 12px;
     }
-    .message-user time {
-      display: none;
-    }
     .settings-row {
       flex-wrap: wrap;
     }

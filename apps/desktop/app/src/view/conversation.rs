@@ -370,9 +370,7 @@ fn owner_message(s: &Ui, turn: &SessionTurn, can_save: bool, look: &Look) -> El 
         .fill(fill)
         .border(1.0, border)
         // A speech bubble: every corner round but the bottom-right.
-        .corners([16.0, 16.0, 4.0, 16.0])
-        // The time the message was sent, on hover.
-        .help(format::clock(turn.created_at));
+        .corners([16.0, 16.0, 4.0, 16.0]);
     if let Some(quote) = &turn.quote {
         bubble = bubble.child(super::quote::bar(s, quote, look));
     }
@@ -407,24 +405,22 @@ fn owner_message(s: &Ui, turn: &SessionTurn, can_save: bool, look: &Look) -> El 
         }
         bubble = bubble.child(files);
     }
-    let mut line = row()
+    // Copy, Reply and when it was sent, under it as under a reply.
+    col()
         .key(key)
         .w_full()
-        .justify_end()
-        .gap(8.0)
-        .center_y()
-        .hover_group();
-    // Quoting it, beside the bubble while the message is pointed at.
-    if !turn.text.trim().is_empty() && !queued {
-        line = line.child(super::quote::action(
-            format!("rd-quote-owner-{}", turn.id),
+        .items_end()
+        .hover_group()
+        .child(bubble)
+        .child(super::quote::reply_actions(
+            s,
             &turn.id,
             QuoteAuthor::Owner,
             &turn.text,
+            !queued,
+            Some((turn.created_at, None)),
             t,
-        ));
-    }
-    line.child(bubble)
+        ))
 }
 
 /// Under a queued message: how it will join the run, and a button to change
@@ -559,7 +555,15 @@ fn reply(
     // Copy and Reply take the whole reply, so they sit under it, with when
     // it was said, while it is pointed at.
     if done {
-        reply = reply.child(super::quote::reply_actions(s, &turn.id, source, said, t));
+        reply = reply.child(super::quote::reply_actions(
+            s,
+            &turn.id,
+            QuoteAuthor::Bot,
+            source,
+            true,
+            said,
+            t,
+        ));
     }
     Some(reply)
 }

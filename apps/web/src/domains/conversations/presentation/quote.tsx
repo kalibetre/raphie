@@ -50,18 +50,6 @@ export function QuoteBar({
   );
 }
 
-/** The action that quotes a message, shown while it is pointed at. */
-export function QuoteAction({ onQuote }: { onQuote: () => void }) {
-  return (
-    <div className="message-actions">
-      <Button variant="ghost" size="xs" onClick={onQuote}>
-        <Reply aria-hidden="true" />
-        Quote
-      </Button>
-    </div>
-  );
-}
-
 /** The message the draft will quote, above the composer, with a way to drop it. */
 export function ComposerQuote({
   quote,
