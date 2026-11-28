@@ -146,6 +146,8 @@ pub const SCENES: &[Scene] = &[
     ("settings-work", settings_work),
     ("settings-work-edit", settings_work_edit),
     ("settings-work-running", settings_work_running),
+    ("settings-work-job", settings_work_job),
+    ("settings-work-item", settings_work_item),
     ("conversation-work", conversation_work),
     ("settings-jobs", settings_jobs),
     ("settings-jobs-create", settings_jobs_create),
@@ -1042,6 +1044,41 @@ pub fn settings_work(ui: &mut Ui) {
         open: lists.open,
         closed: lists.closed,
     });
+}
+
+/// A job with a page-long prompt, as the Work page shows its item's.
+pub const LONG_PROMPT: &str = "## What to check\n\n- Pricing pages of Acme, Northwind, Globex and Initech: every tier, monthly and annual.\n- New add-ons, seat minimums or usage caps.\n- Only what changed since last week; skip the report if nothing moved.\n\n## How to report\n\nOne table per competitor with the old and new price. Flag anything over 5% in **bold**. Save the raw page snapshots under `pricing/` in the workspace.\n\n## Notes\n\nGlobex hides annual prices behind a form; use the sales PDF from October and say that it may be stale.\n\nNorthwind prices by region. Check the US and EU pages and report both when they differ.";
+
+/// Work with its job's item open: the job's long prompt, clamped, and a
+/// failed last run.
+pub fn settings_work_job(ui: &mut Ui) {
+    settings_work(ui);
+    let job: ScheduledJob = serde_json::from_value(json!({
+        "id": "job-1", "name": "Morning brief", "prompt": LONG_PROMPT,
+        "everyMinutes": 1440, "firstRunAt": 1_794_200_400_000_i64,
+        "enabled": true, "nextRunAt": 1_794_690_000_000_i64,
+        "lastRunAt": null, "lastStatus": null, "confirmed": true, "lastRun": null,
+    }))
+    .expect("the scene's job matches the contract");
+    ui.model.apply(Event::Jobs {
+        bot_id: "default".into(),
+        items: vec![job],
+    });
+    if let Some(lists) = ui.model.work.get_mut("default")
+        && let Some(item) = lists.open.iter_mut().find(|item| item.id == "w-5")
+    {
+        item.notes = LONG_PROMPT.into();
+        if let Some(result) = item.result.as_mut() {
+            result.outcome = Some("failed".into());
+        }
+    }
+    ui.work_view.open = Some("w-5".into());
+}
+
+/// Work with an item from the chat open, waiting on the owner.
+pub fn settings_work_item(ui: &mut Ui) {
+    settings_work(ui);
+    ui.work_view.open = Some("w-1".into());
 }
 
 /// Work with its first item running in the background.

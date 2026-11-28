@@ -6442,6 +6442,10 @@ fn work_items_are_listed_and_the_owner_changes_them() {
     assert!(rt.state.sent.contains(&Command::LoadWork {
         bot_id: "default".into()
     }));
+    // A job's item shows the job's prompt, so the jobs load too.
+    assert!(rt.state.sent.contains(&Command::LoadJobs {
+        bot_id: "default".into()
+    }));
     assert!(screen_text(&rt).contains("Loading work…"));
     let lists = scenes::work_items();
     deliver(
@@ -6452,36 +6456,42 @@ fn work_items_are_listed_and_the_owner_changes_them() {
             closed: lists.closed,
         },
     );
-    let badge = |rt: &Runtime<Ui>, id: &str| element(rt, &format!("rd-work-{id}-badge")).text;
-    assert_eq!(badge(&rt, "w-2").as_deref(), Some("Active"));
-    assert_eq!(badge(&rt, "w-1").as_deref(), Some("Waiting"));
-    assert_eq!(badge(&rt, "w-4").as_deref(), Some("Dropped"));
-    assert_eq!(
-        element(&rt, "rd-work-w-1-waiting").text.as_deref(),
-        Some("Waiting on you to pick a date")
-    );
+    // One line each, grouped by where they stand; closed ones folded.
+    for group in ["waiting", "open"] {
+        assert!(rt.find(&format!("rd-work-section-{group}")).is_some());
+    }
     let text = screen_text(&rt);
     for expected in [
-        "Latest: Three venues have the second week free.",
-        "w-2 · Opened by Raphie, ",
-        "w-4 · Opened by you, ",
-        " · Dropped by you, ",
-        " · Done by Raphie, ",
+        "WAITING",
+        "Waiting on you to pick a date",
+        "Three venues have the second week free.",
+        "Book a dentist appointment, Renew passport",
     ] {
         assert!(text.contains(expected), "missing {expected:?}");
     }
-    // Open items can be finished, edited or dropped; closed ones reopened.
-    assert!(rt.find("rd-work-w-2-done").is_some());
-    assert!(rt.find("rd-work-w-2-reopen").is_none());
-    assert!(rt.find("rd-work-w-3-reopen").is_some());
-    assert!(rt.find("rd-work-w-3-edit").is_none());
+    assert!(rt.find("rd-work-w-3").is_none());
+    assert!(rt.find("rd-work-w-2-done").is_none());
 
-    click(&mut rt, "rd-work-w-2-done");
+    // Opening an item shows its facts and actions; one item at a time.
+    click(&mut rt, "rd-work-w-2");
+    assert_eq!(
+        element(&rt, "rd-work-w-2-badge").text.as_deref(),
+        Some("Active")
+    );
+    assert!(screen_text(&rt).contains("Opened by Raphie, "));
+    assert!(rt.find("rd-work-w-2-defer").is_some());
+    click(&mut rt, "rd-work-w-1");
+    assert!(rt.find("rd-work-w-2-done").is_none());
+    assert_eq!(
+        element(&rt, "rd-work-w-1-badge").text.as_deref(),
+        Some("Waiting on you to pick a date")
+    );
+    click(&mut rt, "rd-work-w-1-done");
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::ChangeWork {
             bot_id: "default".into(),
-            id: "w-2".into(),
+            id: "w-1".into(),
             change: WorkChange {
                 status: Some(WorkStatus::Done),
                 ..WorkChange::default()
@@ -6489,6 +6499,9 @@ fn work_items_are_listed_and_the_owner_changes_them() {
         })
     );
     // One change at a time: the buttons wait for its answer.
+    click(&mut rt, "rd-work-done-toggle");
+    click(&mut rt, "rd-work-w-3");
+    assert!(screen_text(&rt).contains("Done by Raphie, "));
     let sent = rt.state.sent.len();
     click(&mut rt, "rd-work-w-3-reopen");
     assert_eq!(rt.state.sent.len(), sent);
@@ -6524,6 +6537,73 @@ fn work_items_are_listed_and_the_owner_changes_them() {
 }
 
 #[test]
+fn work_is_searched_and_filtered() {
+    let mut rt = render_sized(scenes::settings_work, false, (1280.0, 1400.0));
+    click(&mut rt, "rd-work-filter-jobs");
+    assert!(rt.find("rd-work-w-5").is_some());
+    assert!(rt.find("rd-work-w-2").is_none());
+    click(&mut rt, "rd-work-filter-all");
+    rt.update(|ui, _| ui.work_view.query = TextEdit::new("PASSPORT"));
+    settle(&mut rt);
+    // A search reaches into the closed items.
+    assert!(rt.find("rd-work-w-3").is_some());
+    assert!(rt.find("rd-work-w-2").is_none());
+    rt.update(|ui, _| ui.work_view.query = TextEdit::new("nothing like this"));
+    settle(&mut rt);
+    assert_eq!(
+        element(&rt, "rd-work-empty").text.as_deref(),
+        Some("Nothing matches “nothing like this”.")
+    );
+}
+
+#[test]
+fn a_jobs_item_shows_its_prompt_clamped_and_runs_the_job() {
+    let mut rt = render_sized(scenes::settings_work_job, false, (1280.0, 1400.0));
+    assert!(rt.find("rd-work-w-5-prompt").is_some());
+    // Its notes are the job's prompt: shown once.
+    assert!(rt.find("rd-work-w-5-notes").is_none());
+    assert_eq!(
+        element(&rt, "rd-work-w-5-last").text.as_deref(),
+        Some("Last run Failed")
+    );
+    assert!(rt.find("rd-work-w-5-done").is_none());
+    click(&mut rt, "rd-work-w-5-prompt-more");
+    assert!(rt.state.work_view.whole.contains("w-5:prompt"));
+    click(&mut rt, "rd-work-w-5-run");
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::ChangeJob {
+            bot_id: "default".into(),
+            id: "job-1".into(),
+            action: JobAction::Run,
+        })
+    );
+    click(&mut rt, "rd-work-w-5-job");
+    assert!(rt.find("rd-page-jobs").is_some());
+}
+
+#[test]
+fn a_link_opens_its_item_even_when_folded() {
+    let mut rt = render_sized(scenes::settings_account, false, (1280.0, 1400.0));
+    rt.update(|ui, _| ui.open_work_item("w-3"));
+    settle(&mut rt);
+    let lists = scenes::work_items();
+    deliver(
+        &mut rt,
+        Event::Work {
+            bot_id: "default".into(),
+            open: lists.open,
+            closed: lists.closed,
+        },
+    );
+    // Each frame looks for the item once the lists are in.
+    rt.update(|ui, tx| ui.reveal_work_item(tx));
+    settle(&mut rt);
+    assert_eq!(rt.state.work_view.open.as_deref(), Some("w-3"));
+    assert!(rt.find("rd-work-w-3-reopen").is_some());
+}
+
+#[test]
 fn a_future_work_status_displays_without_offering_a_status_change() {
     let mut rt = render_sized(scenes::settings_work, false, (1280.0, 1400.0));
     let mut lists = scenes::work_items();
@@ -6536,6 +6616,7 @@ fn a_future_work_status_displays_without_offering_a_status_change() {
             closed: lists.closed,
         },
     );
+    click(&mut rt, "rd-work-w-2");
     assert_eq!(
         element(&rt, "rd-work-w-2-badge").text.as_deref(),
         Some("Unknown")
@@ -6589,6 +6670,7 @@ fn a_work_item_is_opened_and_edited_in_a_dialog() {
     assert!(rt.find("rd-work-form").is_none());
 
     // Editing starts from the item's title and notes.
+    click(&mut rt, "rd-work-w-1");
     click(&mut rt, "rd-work-w-1-edit");
     assert_eq!(rt.state.work_form.title.text, "Flights to Lisbon");
     assert_eq!(rt.state.work_form.id.as_deref(), Some("w-1"));
@@ -6647,9 +6729,8 @@ fn a_work_item_is_opened_and_edited_in_a_dialog() {
 }
 
 #[test]
-fn a_running_work_item_says_so_and_its_run_can_be_cancelled() {
+fn a_running_work_item_says_so_and_its_run_can_be_stopped() {
     let mut rt = render_sized(scenes::settings_work, false, (1280.0, 1400.0));
-    assert!(rt.find("rd-work-w-2-cancel").is_none());
     rt.update(|ui, _| {
         let lists = ui.model.work.get_mut("default").unwrap();
         lists.open[0].run = Some(WorkRun {
@@ -6658,6 +6739,12 @@ fn a_running_work_item_says_so_and_its_run_can_be_cancelled() {
         });
     });
     settle(&mut rt);
+    assert!(rt.find("rd-work-section-working").is_some());
+    assert_eq!(
+        element(&rt, "rd-work-w-2-when").text.as_deref(),
+        Some("Working")
+    );
+    click(&mut rt, "rd-work-w-2");
     assert_eq!(
         element(&rt, "rd-work-w-2-badge").text.as_deref(),
         Some("Working")
