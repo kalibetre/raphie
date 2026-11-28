@@ -1,0 +1,117 @@
+import { expect, test } from "bun:test";
+
+import type { ScheduledJob, WorkItem } from "@raphie/contracts";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { WorkItemRow } from "../src/domains/settings/presentation/work-item-row";
+
+const now = Date.UTC(2026, 10, 26, 9);
+
+const item: WorkItem = {
+  id: "w-3",
+  title: "Flights to Lisbon",
+  status: "waiting",
+  waitingOn: "you to pick a date",
+  notes: "Two options found.",
+  result: { text: "Sent both options", at: Date.UTC(2026, 10, 25, 9) },
+  opened: { at: Date.UTC(2026, 10, 24, 9), by: "bot" },
+  updatedAt: Date.UTC(2026, 10, 25, 9),
+};
+
+const render = (each: WorkItem, open = true, job?: ScheduledJob) =>
+  renderToStaticMarkup(
+    <WorkItemRow
+      item={each}
+      bot="Raphie"
+      job={job}
+      open={open}
+      now={now}
+      pending={false}
+      onToggle={() => {}}
+      onEdit={() => {}}
+      onChange={() => {}}
+      onCancel={() => {}}
+      onRunJob={() => {}}
+      onEditJob={() => {}}
+    />,
+  );
+
+test("closed, an item is one line: its title, what it waits on, its latest result", () => {
+  const html = render(item, false);
+  expect(html).toContain("Flights to Lisbon");
+  expect(html).toContain("Waiting on you to pick a date");
+  expect(html).toContain("Sent both options");
+  expect(html).toContain("1d");
+  // Its notes and actions wait until it is opened.
+  expect(html).not.toContain("Two options found.");
+  expect(html).not.toContain("Mark done");
+});
+
+test("open, an item says what it waits on and can be finished, edited, deferred or dropped", () => {
+  const html = render(item);
+  for (const text of [
+    "Waiting on you to pick a date",
+    "Two options found.",
+    "Sent both options",
+    "Opened by Raphie",
+    "w-3",
+    "Mark done",
+    "Edit",
+    "Defer",
+    "Drop",
+  ])
+    expect(html).toContain(text);
+  expect(html).not.toContain("Reopen");
+});
+
+test("a closed item says who closed it and can only be reopened", () => {
+  const html = render({
+    ...item,
+    status: "dropped",
+    waitingOn: undefined,
+    closed: { at: Date.UTC(2026, 10, 26, 8), by: "owner" },
+  });
+  expect(html).toContain("Dropped by you");
+  expect(html).toContain("Reopen");
+  expect(html).not.toContain("Waiting on");
+  expect(html).not.toContain("Mark done");
+});
+
+test("a running item says so and can be stopped", () => {
+  const running = {
+    ...item,
+    status: "active" as const,
+    waitingOn: undefined,
+    run: { startedAt: now, turnId: "t-9" },
+  };
+  expect(render(running, false)).toContain("Working");
+  expect(render(running)).toContain("Stop run");
+  expect(render(item)).not.toContain("Stop run");
+});
+
+test("a job's item shows the job's prompt, how its last run ended, and sends changes to the job", () => {
+  const prompt = Array.from({ length: 12 }, (_, i) => `- check site ${i}`).join(
+    "\n",
+  );
+  const html = render(
+    {
+      ...item,
+      status: "active",
+      waitingOn: undefined,
+      notes: "",
+      origin: { kind: "job", jobId: "job-1" },
+      result: { ...item.result!, outcome: "failed" },
+    },
+    true,
+    { id: "job-1", prompt } as ScheduledJob,
+  );
+  expect(html).toContain("Prompt");
+  expect(html).toContain("check site 11");
+  expect(html).toContain("Last run Failed");
+  expect(html).toContain("Run now");
+  expect(html).toContain("Edit job");
+  // A long prompt is clamped until asked for.
+  expect(html).toContain('data-clamped="true"');
+  expect(html).toContain("Show all prompt");
+  expect(html).not.toContain("Mark done");
+});

@@ -440,6 +440,7 @@ export class WorkRuns {
                 stored.result = {
                   text: clip(checkpoint.text, LIMITS.result),
                   at: now,
+                  outcome: checkpoint.outcome,
                   ...(resultTurn ? { turnId: resultTurn } : {}),
                 };
               stored.updatedAt = now;

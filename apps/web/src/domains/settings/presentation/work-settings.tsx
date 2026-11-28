@@ -1,6 +1,6 @@
-import type { WorkItem } from "@raphie/contracts";
-import { Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import type { ScheduledJob, WorkItem } from "@raphie/contracts";
+import { ChevronDown, ChevronRight, Plus, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../../../shared/ui/button";
 import {
@@ -26,37 +26,101 @@ import {
   type WorkChange,
 } from "../application/work-draft";
 import {
+  groupOpen,
+  matchesWork,
+  type WorkSource,
+  workSource,
+} from "../application/work-list";
+import { useBotAutomation } from "../infrastructure/use-bot-automation";
+import {
   useWorkCancel,
   useWorkChange,
   useWorkItems,
 } from "../infrastructure/use-work-items";
-import { Group } from "./settings-group";
 import { SettingsStatus } from "./settings-status";
-import { workItemAnchor, WorkItemCard } from "./work-item-card";
+import { workItemAnchor, WorkItemRow } from "./work-item-row";
+
+/** How many closed items show before "Show more". */
+const CLOSED_PAGE = 20;
+
+const sources: { key: WorkSource | "all"; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "chat", label: "From chat" },
+  { key: "job", label: "Jobs" },
+  { key: "handoff", label: "Handoffs" },
+];
 
 /**
- * A bot's work items: open ones first, then those it closed. `focus` is an
- * item a link asked for: once it is drawn, it is brought into view and
- * marked for a moment.
+ * A bot's work items as a list to triage: searched and filtered by where
+ * they came from, grouped by where they stand, one open at a time. `focus`
+ * is an item a link asked for: once it is drawn, it is opened, brought into
+ * view and marked for a moment.
  */
-export function WorkSettings({ bot, focus }: { bot: string; focus?: string }) {
+export function WorkSettings({
+  bot,
+  focus,
+  onJobs,
+}: {
+  bot: string;
+  focus?: string;
+  /** Opens Scheduled jobs, where a job's item is changed. */
+  onJobs: () => void;
+}) {
   const open = useWorkItems(false);
   const closed = useWorkItems(true);
-  const loaded = !!open.data && !!closed.data;
+  const jobs = useBotAutomation<ScheduledJob>("jobs");
+  const [query, setQuery] = useState("");
+  const [source, setSource] = useState<WorkSource | "all">("all");
+  const [openId, setOpenId] = useState<string>();
+  const [showParked, setShowParked] = useState(false);
+  const [showClosed, setShowClosed] = useState(false);
+  const [closedShown, setClosedShown] = useState(CLOSED_PAGE);
+  // Relative times ("5m") move on with the lists' own refreshes.
+  const now = Date.now();
+  // A link opens its item once, not again with each refresh of the lists.
+  const shownFocus = useRef<string>(undefined);
+  const [scrollTo, setScrollTo] = useState<string>();
+  const openList = open.data?.items;
+  const closedList = closed.data?.items;
   useEffect(() => {
-    if (!focus || !loaded) return;
-    const target = document.getElementById(workItemAnchor(focus));
-    if (!target) return;
-    target.scrollIntoView({ block: "center" });
-    target.dataset.focused = "true";
-    const timer = window.setTimeout(() => delete target.dataset.focused, 1600);
-    return () => window.clearTimeout(timer);
-  }, [focus, loaded]);
+    if (!focus || !openList || !closedList) return;
+    if (shownFocus.current === focus) return;
+    const item = [...openList, ...closedList].find((i) => i.id === focus);
+    if (!item) return;
+    shownFocus.current = focus;
+    setQuery("");
+    setSource("all");
+    setOpenId(focus);
+    if (item.status === "deferred") setShowParked(true);
+    if (item.status === "done" || item.status === "dropped") {
+      setShowClosed(true);
+      const at = closedList.indexOf(item);
+      setClosedShown((shown) => Math.max(shown, at + 1));
+    }
+    setScrollTo(focus);
+  }, [focus, openList, closedList]);
+  // Once its row is drawn open, bring it into view and mark it.
+  useEffect(() => {
+    if (!scrollTo) return;
+    let timer = 0;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(workItemAnchor(scrollTo));
+      if (!target) return;
+      target.scrollIntoView({ block: "start" });
+      target.dataset.focused = "true";
+      timer = window.setTimeout(() => delete target.dataset.focused, 1600);
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [scrollTo]);
   const change = useWorkChange();
   const cancel = useWorkCancel();
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState("");
-  const pending = change.isPending || cancel.isPending;
+  const pending =
+    change.isPending || cancel.isPending || jobs.mutation.isPending;
 
   async function save(id: string | undefined, input: WorkChange) {
     setError("");
@@ -79,12 +143,29 @@ export function WorkSettings({ bot, focus }: { bot: string; focus?: string }) {
         onRetry={open.error ? () => void open.refetch() : undefined}
       />
     );
-  const card = (item: WorkItem) => (
-    <WorkItemCard
+  const shown = (item: WorkItem) =>
+    (source === "all" || workSource(item) === source) &&
+    matchesWork(item, query);
+  const openItems = open.data.items.filter(shown);
+  const closedItems = (closed.data?.items ?? []).filter(shown);
+  const groups = groupOpen(openItems);
+  const searching = !!query.trim() || source !== "all";
+  const jobOf = (item: WorkItem) => {
+    const origin = item.origin;
+    return origin?.kind === "job"
+      ? jobs.data?.items.find((job) => job.id === origin.jobId)
+      : undefined;
+  };
+  const row = (item: WorkItem) => (
+    <WorkItemRow
       key={item.id}
       item={item}
       bot={bot}
+      job={jobOf(item)}
+      open={openId === item.id}
+      now={now}
       pending={pending}
+      onToggle={() => setOpenId(openId === item.id ? undefined : item.id)}
       onEdit={() => {
         const reminder = item.origin
           ? undefined
@@ -109,38 +190,141 @@ export function WorkSettings({ bot, focus }: { bot: string; focus?: string }) {
             ),
           )
       }
+      onRunJob={(jobId) => {
+        setError("");
+        void jobs.mutation
+          .mutateAsync({ id: jobId, input: { action: "run" } })
+          .catch((cause: unknown) =>
+            setError(
+              cause instanceof Error ? cause.message : "Could not run the job.",
+            ),
+          );
+      }}
+      onEditJob={onJobs}
     />
   );
+  const section = (title: string, items: WorkItem[]) =>
+    items.length > 0 && (
+      <section className="work-section" aria-label={title}>
+        <h2 className="work-section-title">
+          {title} <span>{items.length}</span>
+        </h2>
+        <div className="work-list">{items.map(row)}</div>
+      </section>
+    );
+  const folded = (
+    title: string,
+    items: WorkItem[],
+    shownNow: boolean,
+    setShown: (next: boolean) => void,
+    limit = items.length,
+  ) =>
+    items.length > 0 && (
+      <section className="work-section" aria-label={title}>
+        <button
+          type="button"
+          className="work-section-title work-section-toggle"
+          aria-expanded={shownNow}
+          onClick={() => setShown(!shownNow)}
+        >
+          {shownNow ? (
+            <ChevronDown size={14} aria-hidden="true" />
+          ) : (
+            <ChevronRight size={14} aria-hidden="true" />
+          )}
+          {title} <span>{items.length}</span>
+          {!shownNow && (
+            <span className="work-section-peek">
+              {items
+                .slice(0, 3)
+                .map((i) => i.title)
+                .join(", ")}
+            </span>
+          )}
+        </button>
+        {shownNow && (
+          <div className="work-list">
+            {items.slice(0, limit).map(row)}
+            {items.length > limit && (
+              <button
+                type="button"
+                className="work-list-more"
+                onClick={() => setClosedShown(limit + CLOSED_PAGE)}
+              >
+                Show {Math.min(CLOSED_PAGE, items.length - limit)} more
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  const nothingOpen = !open.data.items.length;
   return (
     <>
-      <Group
-        title="Open"
-        note={`Ask ${bot} about any of these items in the chat, or change one here.`}
-        action={
-          <Button
-            size="sm"
-            onClick={() => setDraft({ title: "", notes: "", reminder: "" })}
-          >
-            <Plus size={15} aria-hidden="true" /> New item
-          </Button>
-        }
+      <div className="work-toolbar">
+        <div className="work-search">
+          <Search size={14} aria-hidden="true" />
+          <Input
+            type="search"
+            aria-label="Search work"
+            className="pl-8"
+            placeholder={`Search ${open.data.items.length + (closed.data?.items.length ?? 0)} items…`}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <Button
+          size="sm"
+          onClick={() => setDraft({ title: "", notes: "", reminder: "" })}
+        >
+          <Plus size={15} aria-hidden="true" /> New item
+        </Button>
+      </div>
+      <div
+        className="work-filters"
+        role="group"
+        aria-label="Where it came from"
       >
-        {open.data.items.length ? (
-          open.data.items.map(card)
-        ) : (
-          <p className="automation-empty">
-            Nothing open. {bot} opens an item when something you ask for will
-            take longer than one reply.
-          </p>
-        )}
-      </Group>
-      <Group title="Done" note="Finished and dropped items, newest first.">
-        {closed.data?.items.length ? (
-          closed.data.items.map(card)
-        ) : (
-          <p className="automation-empty">Nothing closed yet.</p>
-        )}
-      </Group>
+        {sources.map(({ key, label }) => {
+          const count =
+            key === "all"
+              ? open.data.items.length
+              : open.data.items.filter((i) => workSource(i) === key).length;
+          return (
+            <button
+              key={key}
+              type="button"
+              className="work-filter"
+              aria-pressed={source === key}
+              onClick={() => setSource(key)}
+            >
+              {label} <span>{count}</span>
+            </button>
+          );
+        })}
+      </div>
+      {nothingOpen && !searching ? (
+        <p className="work-empty">
+          Nothing open. {bot} opens an item when something you ask for will take
+          longer than one reply. Ask {bot} about any item in the chat, or change
+          one here.
+        </p>
+      ) : searching && !openItems.length && !closedItems.length ? (
+        <p className="work-empty">
+          Nothing matches{query.trim() ? ` “${query.trim()}”` : ""}.
+        </p>
+      ) : null}
+      {section("Working now", groups.working)}
+      {section("Waiting", groups.waiting)}
+      {section("Open", groups.active)}
+      {folded("Parked", groups.parked, showParked || searching, setShowParked)}
+      {folded(
+        "Done",
+        closedItems,
+        showClosed || (searching && !!query.trim()),
+        setShowClosed,
+        closedShown,
+      )}
       {!draft && error && (
         <p role="alert" className="settings-error">
           {error}

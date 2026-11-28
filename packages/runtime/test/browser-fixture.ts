@@ -941,7 +941,37 @@ if (process.env.RAPHIE_FIXTURE_WORK === "true") {
         }),
       ),
     );
-    work.next = 12;
+    // Enough for the Work page to group, fold and search: one waiting on
+    // the owner with a reminder, parked ones, and a long run of closed ones.
+    work.items.push(
+      item("w-12", "Kitchen renovation quotes", {
+        status: "waiting",
+        waitingOn: "your budget ceiling",
+        reminderAt: now + 26 * 3_600_000,
+        notes:
+          "Asked five contractors for quotes on the kitchen: cabinets, counters and moving the sink.\n\n- Ortega: €16.8k, six weeks\n- Haus+: €14.2k, ten weeks\n- Vela: €15.1k, excludes plumbing\n\nWaiting on Brandt and Kuchenwerk.",
+        result: {
+          text: "Three of five contractors replied; the cheapest is €14.2k.",
+          at: now - 86_400_000,
+        },
+        opened: { at: now - 7 * 86_400_000, by: "owner" },
+      }),
+      item("w-13", "Renew the car registration", {
+        status: "deferred",
+        notes: "Due in March; nothing to do before February.",
+      }),
+      item("w-14", "Book a dentist appointment", { status: "deferred" }),
+    );
+    for (let n = 0; n < 26; n++)
+      work.items.push(
+        item(`w-${15 + n}`, `Closed task ${n + 1}`, {
+          status: n % 5 === 4 ? "dropped" : "done",
+          notes: "Finished in an earlier week.",
+          closed: { at: now - (n + 1) * 86_400_000, by: "bot" },
+          updatedAt: now - (n + 1) * 86_400_000,
+        }),
+      );
+    work.next = 41;
     // A real run, which stops for an approval: the chat shows it.
     await app.workRuns.start(
       tx,
@@ -1033,6 +1063,40 @@ const bots = await BotHost.open(
       .confirmed;
   }, durableContext);
 }
+// A job with a page-long prompt, for the Work page to clamp.
+if (process.env.RAPHIE_FIXTURE_WORK === "true")
+  await bots.runtime("default").jobs!.add({
+    name: "Weekly competitor pricing report",
+    prompt: [
+      "## What to check",
+      "",
+      "- Pricing pages of Acme, Northwind, Globex and Initech: every tier, monthly and annual.",
+      "- New add-ons, seat minimums or usage caps.",
+      "- Only what changed since last week; skip the report if nothing moved.",
+      "",
+      "## How to report",
+      "",
+      "One table per competitor with the old and new price. Flag anything over 5% in **bold**. Save the raw page snapshots under `pricing/` in the workspace.",
+      "",
+      "## Notes",
+      "",
+      "Globex hides annual prices behind a form; use the sales PDF from October and say that it may be stale.",
+      "",
+      "Northwind prices by region. Check the US and EU pages and report both when they differ.",
+      "",
+      "## Skip",
+      "",
+      "- Enterprise tiers that say “contact sales”.",
+      "- Promotions shorter than a week.",
+      "- Blog announcements with no change on a pricing page.",
+      "",
+      "## If something breaks",
+      "",
+      "If a page will not load or looks redesigned, say which one in the result and carry on with the rest.",
+    ].join("\n"),
+    everyMinutes: 7 * 1440,
+    firstRunAt: Date.now() + 3 * 86_400_000,
+  });
 // Override the ports to run beside a real runtime.
 const server = await startServer(app, {
   bots,
