@@ -3052,7 +3052,7 @@ fn slack_is_listed_and_connects_with_both_tokens_never_shown() {
     click(&mut rt, "rd-slack-save");
     assert_eq!(
         element(&rt, "rd-slack-alert-message").text.as_deref(),
-        Some("Enter both Slack tokens.")
+        Some("Enter a Slack bot token.")
     );
     rt.update(|ui, _| {
         ui.slack.bot_token = TextEdit::new("xoxb-slack-not-a-real-token").secure();
@@ -3149,6 +3149,109 @@ fn saved_slack_settings_keep_their_tokens_and_can_be_removed() {
     assert!(rt.find("rd-discord-alert").is_none(), "not Discord's error");
     click(&mut rt, "rd-slack-remove");
     assert_eq!(changes(&rt).last(), Some(&&ChannelChange::RemoveSlack));
+}
+
+#[test]
+fn slack_tokens_are_dropped_on_cancel_and_when_the_page_is_left() {
+    let mut rt = render_sized(scenes::settings_channels_empty, false, (1280.0, 2000.0));
+    let type_tokens = |rt: &mut Runtime<Ui>| {
+        rt.update(|ui, _| {
+            ui.slack.bot_token = TextEdit::new("xoxb-slack-not-a-real-token").secure();
+            ui.slack.app_token = TextEdit::new("xapp-1-slack-not-a-real-token").secure();
+        });
+        settle(rt);
+    };
+    click(&mut rt, "rd-slack-toggle");
+    type_tokens(&mut rt);
+    click(&mut rt, "rd-slack-cancel");
+    assert!(rt.state.slack.bot_token.text.is_empty());
+    assert!(rt.find("rd-slack-settings").is_none());
+
+    // Leaving for another settings page, or leaving Settings, drops them too.
+    click(&mut rt, "rd-slack-toggle");
+    type_tokens(&mut rt);
+    click(&mut rt, "rd-nav-default-work");
+    assert!(rt.state.slack.bot_token.text.is_empty());
+    assert!(rt.state.slack.app_token.text.is_empty());
+    click(&mut rt, "rd-nav-default-channels");
+    click(&mut rt, "rd-slack-toggle");
+    type_tokens(&mut rt);
+    click(&mut rt, "rd-close-settings");
+    assert!(rt.state.slack.bot_token.text.is_empty());
+}
+
+#[test]
+fn the_slack_manifest_shows_copied_for_a_moment() {
+    let mut rt = render_sized(scenes::settings_channels_slack, false, (1280.0, 2000.0));
+    click(&mut rt, "rd-slack-manifest");
+    assert_eq!(
+        element(&rt, "rd-slack-manifest").label.as_deref(),
+        Some("Copied")
+    );
+    // Once the moment has passed, the next frame puts its label back.
+    rt.update(|ui, tx| {
+        ui.slack_manifest_copied = Some(raphie_desktop::format::now_ms() - 60_000);
+        raphie_desktop::state::poll(ui, 0.0, tx);
+    });
+    settle(&mut rt);
+    assert_eq!(
+        element(&rt, "rd-slack-manifest").label.as_deref(),
+        Some("Copy app manifest")
+    );
+}
+
+#[test]
+fn a_slack_conflict_is_explained_and_old_errors_do_not_linger() {
+    let mut rt = render_sized(
+        |ui| {
+            let mut settings = scenes::channel_settings(false);
+            if let Some(slack) = &mut settings.slack {
+                slack.connected = false;
+                slack.conflict = true;
+            }
+            scenes::settings_channels(ui);
+            ui.model.channels.insert("default".into(), settings);
+        },
+        false,
+        (1280.0, 2000.0),
+    );
+    assert!(screen_text(&rt).contains("Disconnected · Slack app used by another bot"));
+    click(&mut rt, "rd-slack-toggle");
+    assert!(rt.find("rd-slack-conflict").is_some());
+
+    // Member rows are added up to 100 and removed one at a time.
+    click(&mut rt, "rd-slack-add-user");
+    assert_eq!(rt.state.slack.user_ids.len(), 2);
+    click(&mut rt, "rd-slack-user-1-remove");
+    assert_eq!(rt.state.slack.user_ids.len(), 1);
+    rt.update(|ui, _| ui.slack.user_ids.resize_with(100, || TextEdit::new("")));
+    settle(&mut rt);
+    click(&mut rt, "rd-slack-add-user");
+    assert_eq!(rt.state.slack.user_ids.len(), 100, "no 101st row");
+    rt.update(|ui, _| ui.slack.user_ids.truncate(1));
+    settle(&mut rt);
+
+    // A form's own message gives way to the runtime's answer on Remove.
+    rt.update(|ui, _| ui.slack.channel_id = TextEdit::new("general"));
+    settle(&mut rt);
+    click(&mut rt, "rd-slack-save");
+    assert!(element(&rt, "rd-slack-alert-message").text.is_some());
+    click(&mut rt, "rd-slack-remove");
+    deliver(
+        &mut rt,
+        Event::ChannelChangeFailed {
+            channel: Channel::Slack,
+            message: "Could not remove Slack.".into(),
+        },
+    );
+    assert_eq!(
+        element(&rt, "rd-slack-alert-message").text.as_deref(),
+        Some("Could not remove Slack.")
+    );
+    // Closed and opened again, the form starts clean.
+    click(&mut rt, "rd-slack-cancel");
+    click(&mut rt, "rd-slack-toggle");
+    assert!(rt.find("rd-slack-alert").is_none());
 }
 
 #[test]

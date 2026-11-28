@@ -2388,6 +2388,7 @@ impl Ui {
                 bot_id: bot_id.clone(),
             });
         }
+        self.drop_channel_forms_unless(&page);
         self.screen = Screen::Settings(page);
         if browsing {
             self.follow_memories();
@@ -3965,7 +3966,39 @@ impl Ui {
             self.slack.error = Some(UNSAVED);
         } else {
             self.slack = SlackForm::new();
+            // A refusal belongs to the form it was shown in.
+            self.model.channel_errors.remove(&Channel::Slack);
         }
+    }
+
+    /// Removes Slack from the bot on screen. What the form said before is
+    /// cleared, so the runtime's answer is what shows.
+    pub fn remove_slack(&mut self) {
+        self.slack.error = None;
+        self.change_channel(ChannelChange::RemoveSlack);
+    }
+
+    /// [`Self::drop_channel_forms`] when `next` is not the Channels page on
+    /// screen now.
+    fn drop_channel_forms_unless(&mut self, next: &Page) {
+        let staying = matches!(
+            (&self.screen, next),
+            (
+                Screen::Settings(Page::Bot { bot_id: was, section: BotSection::Channels }),
+                Page::Bot { bot_id: now, section: BotSection::Channels },
+            ) if was == now
+        );
+        if !staying {
+            self.drop_channel_forms();
+        }
+    }
+
+    /// Drops the Channels forms, typed tokens included, as the page is left:
+    /// a token is never kept for a page that is not on screen.
+    fn drop_channel_forms(&mut self) {
+        self.discord = DiscordForm::new();
+        self.slack = SlackForm::new();
+        self.telegram = TelegramForm::new();
     }
 
     /// Sends the Slack form, or says what is wrong with it.
@@ -4238,6 +4271,7 @@ impl Ui {
     }
 
     pub fn close_settings(&mut self) {
+        self.drop_channel_forms();
         self.screen = Screen::Workspace;
         // Skills may have changed in Settings: the "/" menu asks again.
         self.skills_asked = None;

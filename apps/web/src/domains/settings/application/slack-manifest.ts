@@ -2,12 +2,37 @@
 const APP_NAME_LIMIT = 35;
 const BOT_NAME_LIMIT = 80;
 
-/** A YAML scalar: plain when that is unambiguous, otherwise quoted. */
+/** Words YAML reads as a boolean or null rather than as text. */
+const YAML_WORDS = new Set([
+  "true",
+  "false",
+  "null",
+  "yes",
+  "no",
+  "on",
+  "off",
+  "y",
+  "n",
+  "~",
+]);
+
+/**
+ * A YAML scalar: plain when that is unambiguous, otherwise quoted. A name
+ * with no letter (`007`, `1.5`, a date) or one YAML reads as a boolean or
+ * null is quoted too, so it stays text.
+ */
 function scalar(value: string) {
-  return /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/.test(value) && !/ $/.test(value)
+  return /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/.test(value) &&
+    !/ $/.test(value) &&
+    /[A-Za-z]/.test(value) &&
+    !YAML_WORDS.has(value.toLowerCase())
     ? value
     : JSON.stringify(value);
 }
+
+/** The first `limit` characters, never splitting an emoji in two. */
+const cut = (text: string, limit: number) =>
+  Array.from(text).slice(0, limit).join("").trim();
 
 /**
  * The Slack app manifest a bot needs: Socket Mode, the `/home` command, and
@@ -17,13 +42,13 @@ function scalar(value: string) {
 export function slackManifest(botName?: string) {
   const name = botName?.trim() || "Raphie";
   return `display_information:
-  name: ${scalar(name.slice(0, APP_NAME_LIMIT).trim())}
+  name: ${scalar(cut(name, APP_NAME_LIMIT))}
 features:
   app_home:
     messages_tab_enabled: true
     messages_tab_read_only_enabled: false
   bot_user:
-    display_name: ${scalar(name.slice(0, BOT_NAME_LIMIT).trim())}
+    display_name: ${scalar(cut(name, BOT_NAME_LIMIT))}
     always_online: true
   slash_commands:
     - command: /home

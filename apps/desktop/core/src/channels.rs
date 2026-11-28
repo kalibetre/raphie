@@ -75,16 +75,20 @@ pub struct SlackUpdate {
 }
 
 impl SlackUpdate {
-    /// What is wrong with these settings, if anything, in the runtime's
-    /// words. `saved` says whether the runtime already holds the tokens.
+    /// What is wrong with these settings, if anything, worded as the web and
+    /// runtime word it. `saved` says whether the runtime already holds the
+    /// tokens.
     pub fn problem(&self, saved: bool) -> Option<&'static str> {
         let token = |token: &Option<Secret>, prefix: &str| {
             token
                 .as_ref()
                 .is_none_or(|t| is_slack_token(t.expose(), prefix))
         };
-        if !saved && (self.bot_token.is_none() || self.app_token.is_none()) {
-            return Some("Enter both Slack tokens.");
+        if !saved && self.bot_token.is_none() {
+            return Some("Enter a Slack bot token.");
+        }
+        if !saved && self.app_token.is_none() {
+            return Some("Enter a Slack app-level token.");
         }
         if !token(&self.bot_token, "xoxb-") {
             return Some("Enter a bot token (xoxb-…).");
@@ -254,12 +258,21 @@ pub fn slack_summary(saved: Option<&SlackChannel>) -> String {
 const SLACK_APP_NAME_LIMIT: usize = 35;
 const SLACK_BOT_NAME_LIMIT: usize = 80;
 
-/// A YAML scalar: plain when that is unambiguous, otherwise quoted.
+/// Words YAML reads as a boolean or null rather than as text.
+const YAML_WORDS: [&str; 10] = [
+    "true", "false", "null", "yes", "no", "on", "off", "y", "n", "~",
+];
+
+/// A YAML scalar: plain when that is unambiguous, otherwise quoted. A name
+/// with no letter (`007`, `1.5`, a date) or one YAML reads as a boolean or
+/// null is quoted too, so it stays text.
 fn yaml_scalar(value: &str) -> String {
     let mut chars = value.chars();
     let plain = chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
         && chars.all(|c| c.is_ascii_alphanumeric() || " ._-".contains(c))
-        && !value.ends_with(' ');
+        && !value.ends_with(' ')
+        && value.chars().any(|c| c.is_ascii_alphabetic())
+        && !YAML_WORDS.contains(&value.to_ascii_lowercase().as_str());
     if plain {
         value.to_owned()
     } else {
@@ -415,9 +428,28 @@ mod tests {
             slack(None, None, &[], "")
                 .problem(false)
                 .unwrap()
-                .contains("both")
+                .contains("bot token")
         );
-        assert!(slack(Some(bot), None, &[], "").problem(false).is_some());
+        assert!(
+            slack(Some(bot), None, &[], "")
+                .problem(false)
+                .unwrap()
+                .contains("app-level")
+        );
+        // Token lengths after the prefix: 10 to 500.
+        let sized = |n: usize| format!("xoxb-{}", "a".repeat(n));
+        assert!(
+            slack(Some(&sized(9)), None, &[], "")
+                .problem(true)
+                .is_some()
+        );
+        assert_eq!(slack(Some(&sized(10)), None, &[], "").problem(true), None);
+        assert_eq!(slack(Some(&sized(500)), None, &[], "").problem(true), None);
+        assert!(
+            slack(Some(&sized(501)), None, &[], "")
+                .problem(true)
+                .is_some()
+        );
         assert_eq!(slack(Some(bot), Some(app), &[], "").problem(false), None);
         assert_eq!(
             slack(None, None, &["U012AB3CD", "W0ABC"], "C012AB3CD").problem(true),
@@ -497,6 +529,16 @@ mod tests {
         let long = "A".repeat(90);
         assert!(slack_manifest(&long).contains(&format!("  name: {}\n", "A".repeat(35))));
         assert!(slack_manifest(&long).contains(&format!("    display_name: {}\n", "A".repeat(80))));
+        // Names YAML would read as a number, boolean or date stay text.
+        for name in ["007", "1.5", "true", "No", "2026-11-28"] {
+            assert!(
+                slack_manifest(name).contains(&format!("  name: \"{name}\"\n")),
+                "{name}"
+            );
+        }
+        // Cut by characters, as the web cuts, never mid-emoji.
+        let emoji = "🎂".repeat(40);
+        assert!(slack_manifest(&emoji).contains(&format!("  name: \"{}\"\n", "🎂".repeat(35))));
     }
 
     #[test]

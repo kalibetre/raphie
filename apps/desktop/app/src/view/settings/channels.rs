@@ -2,13 +2,17 @@
 //! and the home channel its scheduled results go to.
 //!
 //! Mirrors `channel-settings.tsx`, `slack-settings.tsx`,
-//! `telegram-settings.tsx` and `home-channel-settings.tsx`, and the `.channel-*` and `.telegram-*`
-//! rules in `shared/styles/settings/automation.css`. What is typed lives in
+//! `telegram-settings.tsx` and `home-channel-settings.tsx`, and the
+//! `.channel-*` and `.telegram-*` rules in
+//! `shared/styles/settings/automation.css`. What is typed lives in
 //! `crate::channels`; the checks in `raphie_core::channels`.
 //!
-//! One difference from the web: its sentences about the Discord Developer
-//! Portal and Slack's app page have the link inside them; here the link is
-//! on a line of its own.
+//! Differences from the web:
+//! - Its sentences about the Discord Developer Portal and Slack's app page
+//!   have the link inside them; here the link is on a line of its own.
+//! - The web keeps you on the page while a form has edits. Here, leaving
+//!   the page drops them, typed tokens included, as no desktop page holds
+//!   a navigation guard yet.
 
 use raphie_core::channels::{
     Channel, ChannelChange, discord_summary, slack_manifest, slack_summary, telegram_summary,
@@ -652,7 +656,7 @@ fn slack_panel(s: &Ui, bot: &str, saved: Option<&SlackChannel>, t: &Theme) -> El
         buttons = buttons.child(pressable(
             button(t, Kind::Ghost, Size::Regular, None, "Remove Slack").key("rd-slack-remove"),
             !busy,
-            |s: &mut Ui| s.change_channel(ChannelChange::RemoveSlack),
+            |s: &mut Ui| s.remove_slack(),
         ));
     }
     buttons = buttons.child(pressable(

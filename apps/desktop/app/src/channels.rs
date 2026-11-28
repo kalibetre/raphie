@@ -2,8 +2,8 @@
 //! the Telegram token.
 //!
 //! Mirrors the form state in `apps/web/src/domains/settings/presentation/
-//! channel-settings.tsx`, `slack-settings.tsx` and `telegram-settings.tsx`. The checks on what
-//! was typed live in the core (`raphie_core::channels`).
+//! channel-settings.tsx`, `slack-settings.tsx` and `telegram-settings.tsx`.
+//! The checks on what was typed live in the core (`raphie_core::channels`).
 
 use raphie_core::auth::Secret;
 use raphie_core::channels::{DiscordUpdate, SlackUpdate};
@@ -149,7 +149,8 @@ impl SlackForm {
     /// What a save would send: ids trimmed and blank rows left out.
     pub fn update(&self) -> SlackUpdate {
         let secret = |field: &TextEdit| {
-            (!field.text.trim().is_empty()).then(|| Secret::new(field.text.trim()))
+            let typed = web_trim(&field.text);
+            (!typed.is_empty()).then(|| Secret::new(typed))
         };
         SlackUpdate {
             bot_token: secret(&self.bot_token),
@@ -157,12 +158,18 @@ impl SlackForm {
             allowed_user_ids: self
                 .user_ids
                 .iter()
-                .map(|field| field.text.trim().to_owned())
+                .map(|field| web_trim(&field.text).to_owned())
                 .filter(|id| !id.is_empty())
                 .collect(),
-            channel_id: self.channel_id.text.trim().to_owned(),
+            channel_id: web_trim(&self.channel_id.text).to_owned(),
         }
     }
+}
+
+/// Trimmed as JavaScript trims, which also drops a byte-order mark that a
+/// pasted id can carry.
+fn web_trim(text: &str) -> &str {
+    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
 }
 
 impl Default for SlackForm {

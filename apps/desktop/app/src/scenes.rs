@@ -1332,8 +1332,8 @@ pub fn settings_sandbox_loading(ui: &mut Ui) {
 }
 
 /// Made-up channels: Discord connected for two users, Slack connected to a
-/// workspace for one member, Telegram connected
-/// with one verified account. `pairing` puts a pairing code out.
+/// workspace for one member, and Telegram connected with one verified
+/// account. `pairing` puts a pairing code out.
 pub fn channel_settings(pairing: bool) -> ChannelSettings {
     serde_json::from_value(json!({
         "discord": {

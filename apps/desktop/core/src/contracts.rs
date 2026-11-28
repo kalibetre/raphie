@@ -2506,6 +2506,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_slack_save_leaves_out_the_tokens_it_keeps() {
+        let ids = vec!["U012AB3CD".to_owned()];
+        let keep = SaveSlackBody {
+            bot_token: None,
+            app_token: None,
+            allowed_user_ids: &ids,
+            channel_id: "",
+        };
+        assert_eq!(
+            serde_json::to_value(&keep).unwrap(),
+            serde_json::json!({ "allowedUserIds": ["U012AB3CD"], "channelId": "" })
+        );
+        let both = SaveSlackBody {
+            bot_token: Some("xoxb-a"),
+            app_token: Some("xapp-b"),
+            ..keep
+        };
+        let sent = serde_json::to_value(&both).unwrap();
+        assert_eq!(sent["botToken"], "xoxb-a");
+        assert_eq!(sent["appToken"], "xapp-b");
+    }
+
+    #[test]
     fn work_list_and_chat_accept_future_work_enum_values() {
         let work: WorkList = serde_json::from_value(serde_json::json!({
             "items": [{
