@@ -923,8 +923,8 @@ test("the result's turn sees the sender's item already settled", async () => {
       text.includes("Compare memory backends"),
     )!;
     // The count with the result already has the item no longer waiting.
-    expect(request).toContain("[Open work: 1 item (1 active)");
-    expect(request).not.toContain("waiting");
+    const line = request.split("\n").find((l) => l.startsWith("[Open work"));
+    expect(line).toStartWith("[Open work: 1 item (1 active)");
   } finally {
     await app.close();
   }

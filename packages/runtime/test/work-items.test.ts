@@ -20,6 +20,8 @@ import { ChannelBindings } from "../src/domains/channels/infrastructure/pi-bindi
 import { Chats } from "../src/domains/conversations/infrastructure/pi-conversation-service.ts";
 import {
   changeWork,
+  clip,
+  LIMITS,
   listWork,
   openWorkContext,
   titleKey,
@@ -55,9 +57,11 @@ test("each message says how much work is open, not what it is", () => {
       item(3, { status: "dropped" }),
       item(4, { status: "deferred" }),
       item(5, { origin: { kind: "job", jobId: "j" } }),
+      // A paused job's item waits, but counts as a job, not as blocked.
+      item(7, { status: "waiting", origin: { kind: "job", jobId: "k" } }),
       item(6, { run: { id: "r", startedAt: 6 } }),
     ]),
-    "[Open work: 5 items (1 running, 1 waiting, 1 active, 1 scheduled job, 1 deferred). Look them up with work_list or work_read.]\n",
+    "[Open work: 6 items (1 running, 1 waiting, 1 active, 2 scheduled jobs, 1 deferred); work_list shows them.]\n",
   );
   // A title never reaches the message, so it can't add lines to its header.
   assert.equal(
@@ -67,12 +71,21 @@ test("each message says how much work is open, not what it is", () => {
   );
 });
 
-test("titles match case, spacing and punctuation aside", () => {
+test("titles match case, spacing, punctuation and Unicode form aside", () => {
   assert.equal(
     titleKey("  Flights to  Lisbon! "),
     titleKey("flights to lisbon"),
   );
   assert.notEqual(titleKey("Flights to Lisbon"), titleKey("Flights to Porto"));
+  assert.equal(titleKey("Caf\u00e9"), titleKey("Cafe\u0301"));
+  // Titles of only symbols are told apart as written.
+  assert.notEqual(titleKey("🎂"), titleKey("✈️ ???"));
+  assert.equal(titleKey(" 🎂 "), titleKey("🎂"));
+  // A long title matches what is stored: cut to the title limit.
+  const long = "Compare every health insurance plan on offer this year ".repeat(
+    2,
+  );
+  assert.equal(titleKey(long), titleKey(clip(long, LIMITS.title)));
 });
 
 test("deferred items stay open and are listed separately on request", () => {
@@ -819,7 +832,7 @@ test("the bot opens, updates and closes a work item from its chat", async () => 
     await say("hello");
     assert.match(
       seen.at(-1)!,
-      /\[Open work: 1 item \(1 waiting\)\. Look them up with work_list or work_read\.\]\n\nhello$/,
+      /\[Open work: 1 item \(1 waiting\); work_list shows them\.\]\n\nhello$/,
     );
     assert.doesNotMatch(seen.at(-1)!, /Flights to Lisbon/);
 
@@ -977,7 +990,7 @@ test("a work item's title stays one line in work_list", () => {
   );
 });
 
-test("a private Telegram chat with the owner keeps the list and the tools", async () => {
+test("a private Telegram chat with the owner keeps the count and the tools", async () => {
   const { say, seen, done } = await bot({
     open: { name: "work_open", args: { title: "Private plan" } },
     list: { name: "work_list", args: {} },
@@ -1861,9 +1874,25 @@ test("background work follows the chat's Full access, and asks again when it is 
 }, 30_000);
 
 test("work_open names the item already open with the same title instead of opening it twice", async () => {
+  const long = "Compare every health insurance plan on offer this year ".repeat(
+    2,
+  );
   const { app, say, done } = await bot({
     open: { name: "work_open", args: { title: "Flights to Lisbon" } },
-    again: { name: "work_open", args: { title: "flights to  Lisbon!" } },
+    again: {
+      name: "work_open",
+      args: {
+        title: "flights to  Lisbon!",
+        reminderAt: new Date(Date.now() + 3_600_000).toISOString(),
+      },
+    },
+    long: { name: "work_open", args: { title: long } },
+    parked: {
+      name: "work_open",
+      args: { title: "Renew passport", status: "deferred" },
+    },
+    passport: { name: "work_open", args: { title: "renew passport" } },
+    brief: { name: "work_open", args: { title: "Morning brief" } },
   });
   try {
     await say("open it");
@@ -1871,11 +1900,48 @@ test("work_open names the item already open with the same title instead of openi
     assert.match(again.answer!, /"opened":false/);
     assert.match(again.answer!, /w-1 is already open with this title/);
     assert.equal((await app.work.list({ open: true })).length, 1);
+    // Nothing of the refused open is saved, its reminder included.
+    assert.equal((await app.work.get("w-1"))?.reminderAt, undefined);
+    // A long title is compared as it is stored, cut to the title limit.
+    await say("long one");
+    assert.match((await say("long one")).answer!, /"opened":false/);
+    // A deferred item blocks its title too.
+    await say("parked");
+    assert.match((await say("passport")).answer!, /"opened":false/);
+    assert.equal((await app.work.list({ open: true })).length, 3);
+    for (const id of ["w-2", "w-3"])
+      await app.work.change(id, { status: "dropped" });
     // Once it is closed, the same title opens a new item.
     await app.work.change("w-1", { status: "done" });
     assert.match((await say("again")).answer!, /"opened":true/);
-    assert.equal((await app.work.list({ open: true }))[0]?.id, "w-2");
+    assert.equal((await app.work.list({ open: true }))[0]?.id, "w-4");
+    // A scheduled job's item changes only with its job: it never blocks.
+    await app.root.commit(async (tx) => {
+      const state = await tx.doc(WorkItems);
+      state.items.push({
+        id: "w-90",
+        title: "Morning brief",
+        status: "active",
+        notes: "",
+        origin: { kind: "job", jobId: "j-1" },
+        opened: { at: 1, by: "bot" },
+        updatedAt: 1,
+      });
+    }, context);
+    assert.match((await say("brief")).answer!, /"opened":true/);
   } finally {
     await done();
   }
+});
+
+test("work_list's more line counts the bot's own items apart from jobs", () => {
+  const own = Array.from({ length: 52 }, (_, n) => item(n + 1));
+  const listed = workListText(
+    [...own, item(500, { origin: { kind: "job", jobId: "j" } })],
+    { closed: false },
+  );
+  assert.match(
+    listed,
+    /\n…and 2 more of your own and 1 scheduled job: narrow it with query; schedule_list lists every job\.$/,
+  );
 });

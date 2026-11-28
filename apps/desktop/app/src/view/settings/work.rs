@@ -1056,7 +1056,9 @@ fn dialog(s: &Ui, bot: &str, look: &Look, overlays: &mut Vec<El>) {
     let description = if editing {
         format!("Update what {bot} is keeping track of.")
     } else {
-        format!("Something for {bot} to keep track of. It sees new items with your next message.")
+        format!(
+            "Something for {bot} to keep track of. It looks items up when your messages call for it."
+        )
     };
     Dialog::new("rd-work", if editing { "Edit item" } else { "New item" })
         .description(&description)
