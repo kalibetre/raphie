@@ -6480,6 +6480,9 @@ fn work_items_are_listed_and_the_owner_changes_them() {
     );
     assert!(screen_text(&rt).contains("Opened by Raphie, "));
     assert!(rt.find("rd-work-w-2-defer").is_some());
+    // Notes that fit are not cut short.
+    assert!(rt.find("rd-work-w-2-notes").is_some());
+    assert!(rt.find("rd-work-w-2-notes-more").is_none());
     click(&mut rt, "rd-work-w-1");
     assert!(rt.find("rd-work-w-2-done").is_none());
     assert_eq!(
@@ -6545,9 +6548,14 @@ fn work_is_searched_and_filtered() {
     click(&mut rt, "rd-work-filter-all");
     rt.update(|ui, _| ui.work_view.query = TextEdit::new("PASSPORT"));
     settle(&mut rt);
-    // A search reaches into the closed items.
+    // A search reaches into the closed items, and Done can't fold meanwhile.
     assert!(rt.find("rd-work-w-3").is_some());
     assert!(rt.find("rd-work-w-2").is_none());
+    assert!(rt.find("rd-work-done-toggle").is_none());
+    rt.update(|ui, _| ui.work_view.query = TextEdit::new(""));
+    settle(&mut rt);
+    assert!(rt.find("rd-work-done-toggle").is_some());
+    assert!(rt.find("rd-work-w-3").is_none());
     rt.update(|ui, _| ui.work_view.query = TextEdit::new("nothing like this"));
     settle(&mut rt);
     assert_eq!(
@@ -6567,8 +6575,13 @@ fn a_jobs_item_shows_its_prompt_clamped_and_runs_the_job() {
         Some("Last run Failed")
     );
     assert!(rt.find("rd-work-w-5-done").is_none());
+    // Drawn taller than the clamp, it is held short with "Show all".
     click(&mut rt, "rd-work-w-5-prompt-more");
     assert!(rt.state.work_view.whole.contains("w-5:prompt"));
+    // Closing the item holds it short again.
+    click(&mut rt, "rd-work-w-5-toggle");
+    assert!(rt.state.work_view.whole.is_empty());
+    click(&mut rt, "rd-work-w-5");
     click(&mut rt, "rd-work-w-5-run");
     assert_eq!(
         rt.state.sent.last(),

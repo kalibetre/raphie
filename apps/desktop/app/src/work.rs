@@ -4,7 +4,7 @@
 //! Mirrors `apps/web/src/domains/settings/application/work-list.ts` and the
 //! draft in `apps/web/src/domains/settings/presentation/work-settings.tsx`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use raphie_core::contracts::{WorkChange, WorkItem, WorkStatus};
 use rune::TextEdit;
@@ -161,7 +161,13 @@ pub struct WorkView {
     pub closed_shown: usize,
     /// Long prompts and notes shown whole, as "w-1:prompt".
     pub whole: HashSet<String>,
+    /// How tall each prompt or notes is drawn, by the same id, so only
+    /// text that runs past [`CLAMP_HEIGHT`] is held to it.
+    pub heights: HashMap<String, f32>,
 }
+
+/// How tall a prompt or notes is drawn before "Show all".
+pub const CLAMP_HEIGHT: f32 = 184.0;
 
 impl Default for WorkView {
     fn default() -> WorkView {
@@ -173,6 +179,7 @@ impl Default for WorkView {
             show_closed: false,
             closed_shown: CLOSED_PAGE,
             whole: HashSet::new(),
+            heights: HashMap::new(),
         }
     }
 }
@@ -262,11 +269,6 @@ pub fn group_open<'a>(items: impl IntoIterator<Item = &'a WorkItem>) -> OpenGrou
         group.push(item);
     }
     groups
-}
-
-/// Text long enough to clamp until asked for: over 8 lines or 600 characters.
-pub fn is_long(text: &str) -> bool {
-    text.chars().count() > 600 || text.split('\n').count() > 8
 }
 
 /// The line under an item's title: what it waits on, and its latest result's
@@ -362,7 +364,5 @@ mod tests {
             serde_json::json!({ "status": "waiting", "waitingOn": "you" }),
         );
         assert_eq!(summary(&waiting), (Some("you"), None));
-        assert!(is_long(&"a\n".repeat(9)));
-        assert!(!is_long("short"));
     }
 }

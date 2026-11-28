@@ -4,7 +4,6 @@ import type { WorkItem } from "@raphie/contracts";
 
 import {
   groupOpen,
-  isLong,
   matchesWork,
   workSource,
 } from "../src/domains/settings/application/work-list";
@@ -28,10 +27,12 @@ test("open items group as running, waiting, active and parked, newest change fir
     make("w-3", { status: "waiting" }),
     make("w-4", { status: "waiting", run: { startedAt: at } }),
     make("w-5", { status: "deferred" }),
+    // A status from a newer runtime.
+    make("w-6", { status: "paused" as WorkItem["status"], updatedAt: at - 1 }),
   ]);
   expect(groups.working.map((i) => i.id)).toEqual(["w-4"]);
   expect(groups.waiting.map((i) => i.id)).toEqual(["w-3"]);
-  expect(groups.active.map((i) => i.id)).toEqual(["w-2", "w-1"]);
+  expect(groups.active.map((i) => i.id)).toEqual(["w-2", "w-1", "w-6"]);
   expect(groups.parked.map((i) => i.id)).toEqual(["w-5"]);
 });
 
@@ -55,10 +56,4 @@ test("search matches every word across the title, notes, result and other bot", 
     "job",
   );
   expect(workSource(make("w-9"))).toBe("chat");
-});
-
-test("text is long past 8 lines or 600 characters", () => {
-  expect(isLong("short")).toBe(false);
-  expect(isLong("a\n".repeat(9))).toBe(true);
-  expect(isLong("a".repeat(601))).toBe(true);
 });

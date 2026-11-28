@@ -2219,6 +2219,8 @@ impl Ui {
                 self.work_form = WorkForm::default();
                 self.work_view = WorkView::default();
                 self.model.work_change_error = None;
+                // Run now's errors show here; one from Scheduled jobs does not.
+                self.model.job_error = None;
                 self.command(Command::LoadWork {
                     bot_id: bot_id.clone(),
                 });
@@ -3285,7 +3287,15 @@ impl Ui {
     /// Opens `id` on the Work page, closing the item open before; or closes it.
     pub fn toggle_work_item(&mut self, id: &str) {
         let view = &mut self.work_view;
-        view.open = (view.open.as_deref() != Some(id)).then(|| id.to_owned());
+        // A closed item opens again with its long texts held short, as on the web.
+        if let Some(was) = view.open.take() {
+            let prefix = format!("{was}:");
+            view.whole.retain(|key| !key.starts_with(&prefix));
+            if was == id {
+                return;
+            }
+        }
+        view.open = Some(id.to_owned());
     }
 
     /// Runs a work item's scheduled job now, from the Work page.
@@ -3342,7 +3352,13 @@ impl Ui {
         self.work_asked_at = clock;
         // Not while a change is on its way: its answer brings the lists.
         if !self.model.changing_work {
-            self.command(Command::LoadWork { bot_id });
+            self.command(Command::LoadWork {
+                bot_id: bot_id.clone(),
+            });
+        }
+        // A job saved meanwhile gets an item, which shows the job's prompt.
+        if !self.model.changing_job {
+            self.command(Command::LoadJobs { bot_id });
         }
         true
     }

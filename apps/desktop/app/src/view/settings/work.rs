@@ -19,7 +19,7 @@ use crate::theme::{Theme, font};
 use crate::view::Look;
 use crate::view::handoffs::markdown;
 use crate::widgets::{Field, Kind, Size, button, icon_button, one_line, pressable, text_field};
-use crate::work::{WorkSource, WorkView, group_open, is_long, summary};
+use crate::work::{CLAMP_HEIGHT, WorkSource, WorkView, group_open, summary};
 
 pub fn work(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
@@ -32,17 +32,7 @@ pub fn work(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El {
     let body = match s.model.work.get(bot_id) {
         Some(lists) => {
             let jobs = s.model.jobs.get(bot_id).map_or(&[][..], Vec::as_slice);
-            let mut body = list(s, &lists.open, &lists.closed, jobs, name, look);
-            // While the dialog is open it shows the error itself.
-            let error = s
-                .model
-                .work_change_error
-                .as_ref()
-                .or(s.model.job_error.as_ref());
-            if let (false, Some(error)) = (s.work_form.open, error) {
-                body.push(error_line(t, error).key("rd-work-error"));
-            }
-            body
+            list(s, &lists.open, &lists.closed, jobs, name, look)
         }
         None => vec![loading(s, bot_id, t)],
     };
@@ -187,6 +177,16 @@ fn list(
         filters = filters.child(filter(t, slug, label, count, view.source == source, source));
     }
     let mut body = vec![col().w_full().gap(10.0).child(toolbar).child(filters)];
+    // Above the list, so a failed change shows where it was made. While the
+    // dialog is open it shows the error itself.
+    let error = s
+        .model
+        .work_change_error
+        .as_ref()
+        .or(s.model.job_error.as_ref());
+    if let (false, Some(error)) = (s.work_form.open, error) {
+        body.push(error_line(t, error).key("rd-work-error"));
+    }
 
     let shown_open: Vec<&WorkItem> = open.iter().filter(|item| view.shows(item)).collect();
     let shown_closed: Vec<&WorkItem> = closed.iter().filter(|item| view.shows(item)).collect();
@@ -219,13 +219,12 @@ fn list(
         }
     }
     if !groups.parked.is_empty() {
-        let shown = view.show_parked || narrowed;
         body.push(folded(
             t,
             "parked",
             "Parked",
             &groups.parked,
-            shown,
+            view.show_parked,
             None,
             &cx,
             look,
@@ -233,13 +232,12 @@ fn list(
         ));
     }
     if !shown_closed.is_empty() {
-        let shown = view.show_closed || !view.query.text.trim().is_empty();
         body.push(folded(
             t,
             "done",
             "Done",
             &shown_closed,
-            shown,
+            view.show_closed,
             Some(view.closed_shown),
             &cx,
             look,
@@ -336,6 +334,10 @@ fn folded(
     look: &Look,
     toggle: fn(&mut Ui),
 ) -> El {
+    // A search or filter shows what it found in every group, so the group
+    // can't be folded meanwhile.
+    let forced = cx.view.narrowed();
+    let shown = shown || forced;
     let chevron = if shown {
         &icons::CHEVRON_DOWN
     } else {
@@ -367,7 +369,11 @@ fn folded(
         .key(format!("rd-work-section-{slug}"))
         .w_full()
         .gap(8.0)
-        .child(pressable(head, true, toggle));
+        .child(if forced {
+            section_title(t, title, items.len()).px(2.0)
+        } else {
+            pressable(head, true, toggle)
+        });
     if shown {
         let limit = limit.unwrap_or(items.len());
         let mut rows: Vec<El> = items
@@ -819,12 +825,14 @@ fn open_item(item: &WorkItem, cx: &Ctx, look: &Look) -> El {
                 ),
         );
     }
-    if let Some(job) = job {
-        body = body.child(long_text(item, "prompt", "Prompt", &job.prompt, cx, look));
-    }
-    // A job's item keeps the job's prompt as its notes: shown once.
-    let same = job.is_some_and(|job| job.prompt.trim() == item.notes.trim());
-    if !item.notes.is_empty() && !same {
+    // A job's item keeps (part of) the job's prompt as its notes: it shows
+    // the job's whole prompt once the jobs are in, else those.
+    if job_id.is_some() {
+        let prompt = job.map_or(item.notes.as_str(), |job| job.prompt.as_str());
+        if !prompt.is_empty() {
+            body = body.child(long_text(item, "prompt", "Prompt", prompt, cx, look));
+        }
+    } else if !item.notes.is_empty() {
         body = body.child(long_text(item, "notes", "Notes", &item.notes, cx, look));
     }
     col().w_full().child(head).child(body)
@@ -842,12 +850,32 @@ fn label(t: &Theme, content: &str) -> El {
 fn long_text(item: &WorkItem, part: &str, title: &str, source: &str, cx: &Ctx, look: &Look) -> El {
     let t = &look.theme;
     let id = format!("{}:{part}", item.id);
-    let long = is_long(source);
+    // Held short only once drawn taller than that.
+    let long = cx
+        .view
+        .heights
+        .get(&id)
+        .is_some_and(|height| *height > CLAMP_HEIGHT + 1.0);
     let whole = cx.view.whole.contains(&id);
-    let s = cx.ui;
-    let mut shown = col().w_full().child(markdown(s, source, look));
+    let measured = id.clone();
+    let clamped = long && !whole;
+    let text = col()
+        .w_full()
+        .child(markdown(cx.ui, source, look))
+        .on_layout(move |s: &mut Ui, rect: [f32; 4]| {
+            // While held short, only a height that keeps it long is taken,
+            // so the clamp can't undo itself.
+            if clamped && rect[3] <= CLAMP_HEIGHT + 1.0 {
+                return;
+            }
+            let heights = &mut s.work_view.heights;
+            if heights.get(&measured) != Some(&rect[3]) {
+                heights.insert(measured.clone(), rect[3]);
+            }
+        });
+    let mut shown = col().w_full().child(text);
     if long && !whole {
-        shown = shown.max_h(184.0).clip_fade(0.0, 0.0, 0.0, 56.0);
+        shown = shown.max_h(CLAMP_HEIGHT).clip_fade(0.0, 0.0, 0.0, 56.0);
     }
     let mut el = col()
         .key(format!("rd-work-{}-{part}", item.id))

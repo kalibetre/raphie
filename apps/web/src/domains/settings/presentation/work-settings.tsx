@@ -113,6 +113,8 @@ export function WorkSettings({
     return () => {
       window.cancelAnimationFrame(frame);
       window.clearTimeout(timer);
+      const target = document.getElementById(workItemAnchor(scrollTo));
+      if (target) delete target.dataset.focused;
     };
   }, [scrollTo]);
   const change = useWorkChange();
@@ -207,7 +209,7 @@ export function WorkSettings({
     items.length > 0 && (
       <section className="work-section" aria-label={title}>
         <h2 className="work-section-title">
-          {title} <span>{items.length}</span>
+          {title} <span className="work-section-count">{items.length}</span>
         </h2>
         <div className="work-list">{items.map(row)}</div>
       </section>
@@ -221,27 +223,37 @@ export function WorkSettings({
   ) =>
     items.length > 0 && (
       <section className="work-section" aria-label={title}>
-        <button
-          type="button"
-          className="work-section-title work-section-toggle"
-          aria-expanded={shownNow}
-          onClick={() => setShown(!shownNow)}
-        >
-          {shownNow ? (
-            <ChevronDown size={14} aria-hidden="true" />
+        {/* A search or filter shows what it found in every group, so
+            the group can't be folded meanwhile. */}
+        <h2 className="work-section-title">
+          {searching ? (
+            <>
+              {title} <span className="work-section-count">{items.length}</span>
+            </>
           ) : (
-            <ChevronRight size={14} aria-hidden="true" />
+            <button
+              type="button"
+              className="work-section-toggle"
+              aria-expanded={shownNow}
+              onClick={() => setShown(!shownNow)}
+            >
+              {shownNow ? (
+                <ChevronDown size={14} aria-hidden="true" />
+              ) : (
+                <ChevronRight size={14} aria-hidden="true" />
+              )}
+              {title} <span className="work-section-count">{items.length}</span>
+              {!shownNow && (
+                <span className="work-section-peek" aria-hidden="true">
+                  {items
+                    .slice(0, 3)
+                    .map((i) => i.title)
+                    .join(", ")}
+                </span>
+              )}
+            </button>
           )}
-          {title} <span>{items.length}</span>
-          {!shownNow && (
-            <span className="work-section-peek">
-              {items
-                .slice(0, 3)
-                .map((i) => i.title)
-                .join(", ")}
-            </span>
-          )}
-        </button>
+        </h2>
         {shownNow && (
           <div className="work-list">
             {items.slice(0, limit).map(row)}
@@ -263,7 +275,7 @@ export function WorkSettings({
     <>
       <div className="work-toolbar">
         <div className="work-search">
-          <Search size={14} aria-hidden="true" />
+          <Search className="work-search-icon" size={14} aria-hidden="true" />
           <Input
             type="search"
             aria-label="Search work"
@@ -298,11 +310,17 @@ export function WorkSettings({
               aria-pressed={source === key}
               onClick={() => setSource(key)}
             >
-              {label} <span>{count}</span>
+              {label} <span className="work-filter-count">{count}</span>
             </button>
           );
         })}
       </div>
+      {/* Above the list, so a failed change shows where it was made. */}
+      {!draft && error && (
+        <p role="alert" className="settings-error">
+          {error}
+        </p>
+      )}
       {nothingOpen && !searching ? (
         <p className="work-empty">
           Nothing open. {bot} opens an item when something you ask for will take
@@ -321,14 +339,9 @@ export function WorkSettings({
       {folded(
         "Done",
         closedItems,
-        showClosed || (searching && !!query.trim()),
+        showClosed || searching,
         setShowClosed,
         closedShown,
-      )}
-      {!draft && error && (
-        <p role="alert" className="settings-error">
-          {error}
-        </p>
       )}
       <Dialog
         open={!!draft}

@@ -1,13 +1,13 @@
 import type { ScheduledJob, WorkItem } from "@raphie/contracts";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { Button } from "../../../shared/ui/button";
 import { markdownComponents } from "../../conversations/presentation/markdown-components";
 import type { WorkChange } from "../application/work-draft";
-import { ago, isLong, workSource, workSummary } from "../application/work-list";
+import { ago, workSource, workSummary } from "../application/work-list";
 
 const statusLabel: Record<WorkItem["status"], string> = {
   active: "Active",
@@ -79,6 +79,23 @@ export function WorkItemRow({
 } & WorkRowActions) {
   const summary = workSummary(item);
   const closed = item.status === "done" || item.status === "dropped";
+  // Opening or closing swaps the control that was pressed for another, so
+  // keyboard focus follows to it rather than falling back to the page.
+  const article = useRef<HTMLElement>(null);
+  const toggled = useRef(false);
+  useEffect(() => {
+    if (!toggled.current) return;
+    toggled.current = false;
+    if (document.activeElement && document.activeElement !== document.body)
+      return;
+    article.current
+      ?.querySelector<HTMLElement>(open ? ".work-row-close" : ".work-row-line")
+      ?.focus();
+  }, [open]);
+  const toggle = () => {
+    toggled.current = true;
+    onToggle();
+  };
   const stamp = item.run
     ? "Working"
     : closed && item.closed
@@ -90,6 +107,7 @@ export function WorkItemRow({
           : ago(item.updatedAt, now);
   return (
     <article
+      ref={article}
       className="work-row"
       id={workItemAnchor(item.id)}
       aria-label={item.title}
@@ -102,7 +120,7 @@ export function WorkItemRow({
           bot={bot}
           job={job}
           pending={pending}
-          onToggle={onToggle}
+          onToggle={toggle}
           {...actions}
         />
       ) : (
@@ -110,7 +128,7 @@ export function WorkItemRow({
           type="button"
           className="work-row-line"
           aria-expanded={false}
-          onClick={onToggle}
+          onClick={toggle}
         >
           <span className="work-row-dot" aria-hidden="true" />
           <span className="work-row-title">
@@ -175,6 +193,7 @@ function OpenItem({
   const fromJob = item.origin?.kind === "job" ? item.origin.jobId : undefined;
   // A handoff's item reopens with its next request, not by hand.
   const handoff = workSource(item) === "handoff";
+  const hasActions = running || !!fromJob || !closed || (closed && !handoff);
   const facts = [
     item.status === "waiting" && item.waitingOn
       ? {
@@ -223,13 +242,14 @@ function OpenItem({
       <header className="work-row-head">
         <div className="work-row-head-title">
           <span className="work-row-dot" aria-hidden="true" />
-          <h3>
+          <h3 className="work-row-heading">
             <Source item={item} />
             {item.title}
           </h3>
           <Button
             variant="ghost"
             size="icon-sm"
+            className="work-row-close"
             aria-label={`Close ${item.title}`}
             aria-expanded
             onClick={onToggle}
@@ -237,92 +257,95 @@ function OpenItem({
             <ChevronUp size={15} aria-hidden="true" />
           </Button>
         </div>
-        <div className="automation-actions">
-          {running && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={pending}
-              onClick={onCancel}
-            >
-              Stop run
-            </Button>
-          )}
-          {fromJob ? (
-            <>
-              {!running && job && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={pending}
-                  onClick={() => onRunJob(fromJob)}
-                >
-                  Run now
-                </Button>
-              )}
-              <Button variant="ghost" size="sm" onClick={onEditJob}>
-                Edit job
-              </Button>
-            </>
-          ) : !closed ? (
-            <>
+        {hasActions && (
+          <div className="automation-actions">
+            {running && (
               <Button
                 variant="outline"
                 size="sm"
                 disabled={pending}
-                onClick={() => onChange({ status: "done" })}
+                onClick={onCancel}
               >
-                Mark done
+                Stop run
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={pending}
-                onClick={onEdit}
-              >
-                Edit
-              </Button>
-              {!handoff && !running && (
+            )}
+            {fromJob ? (
+              <>
+                {!running && job && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pending}
+                    onClick={() => onRunJob(fromJob)}
+                  >
+                    Run now
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" onClick={onEditJob}>
+                  Edit job
+                </Button>
+              </>
+            ) : !closed ? (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pending}
+                  onClick={() => onChange({ status: "done" })}
+                >
+                  Mark done
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"
                   disabled={pending}
-                  onClick={() =>
-                    onChange({
-                      status:
-                        item.status === "deferred" ? "active" : "deferred",
-                    })
-                  }
+                  onClick={onEdit}
                 >
-                  {item.status === "deferred" ? "Make active" : "Defer"}
+                  Edit
                 </Button>
-              )}
+                {!handoff && !running && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={pending}
+                    onClick={() =>
+                      onChange({
+                        status:
+                          item.status === "deferred" ? "active" : "deferred",
+                      })
+                    }
+                  >
+                    {item.status === "deferred" ? "Make active" : "Defer"}
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={pending}
+                  onClick={() => onChange({ status: "dropped" })}
+                >
+                  Drop
+                </Button>
+              </>
+            ) : handoff ? null : (
               <Button
                 variant="ghost"
                 size="sm"
                 disabled={pending}
-                onClick={() => onChange({ status: "dropped" })}
+                onClick={() => onChange({ status: "active" })}
               >
-                Drop
+                Reopen
               </Button>
-            </>
-          ) : handoff ? null : (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={pending}
-              onClick={() => onChange({ status: "active" })}
-            >
-              Reopen
-            </Button>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </header>
       <div className="work-row-body">
         <ul className="work-row-facts" aria-label="Details">
           {facts.map((fact) => (
             <li
               key={fact.key}
+              className="work-row-fact"
               data-tone={"tone" in fact ? fact.tone : undefined}
             >
               {fact.text}
@@ -337,26 +360,44 @@ function OpenItem({
             <p className="work-row-result-text">{item.result.text}</p>
           </section>
         )}
-        {job && <LongText label="Prompt" text={job.prompt} />}
-        {/* A job's item keeps the job's prompt as its notes: shown once. */}
-        {item.notes && item.notes.trim() !== job?.prompt.trim() && (
-          <LongText label="Notes" text={item.notes} />
-        )}
+        {/* A job's item keeps (part of) the job's prompt as its notes: it
+            shows the job's whole prompt once the jobs are in, else those. */}
+        {fromJob
+          ? (job?.prompt || item.notes) && (
+              <LongText label="Prompt" text={job?.prompt || item.notes} />
+            )
+          : item.notes && <LongText label="Notes" text={item.notes} />}
       </div>
     </>
   );
 }
 
-/** A prompt or notes as formatted text, clamped with a fade until asked for when long. */
+/**
+ * A prompt or notes as formatted text, held to a few lines with a fade when
+ * it runs longer than that once drawn.
+ */
 function LongText({ label, text }: { label: string; text: string }) {
-  const long = isLong(text);
   const [all, setAll] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element || all) return;
+    const measure = () =>
+      setOverflows(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text, all]);
   return (
     <section className="work-row-text" aria-label={label}>
       <p className="work-row-label">{label}</p>
       <div
+        ref={box}
         className="work-row-markdown markdown"
-        data-clamped={(long && !all) || undefined}
+        data-clamped={!all || undefined}
+        data-overflows={overflows || undefined}
       >
         <ReactMarkdown
           components={markdownComponents}
@@ -365,7 +406,7 @@ function LongText({ label, text }: { label: string; text: string }) {
           {text}
         </ReactMarkdown>
       </div>
-      {long && (
+      {overflows && (
         <Button
           variant="ghost"
           size="sm"

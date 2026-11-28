@@ -110,8 +110,46 @@ test("a job's item shows the job's prompt, how its last run ended, and sends cha
   expect(html).toContain("Last run Failed");
   expect(html).toContain("Run now");
   expect(html).toContain("Edit job");
-  // A long prompt is clamped until asked for.
+  // Held to a few lines; "Show all" appears once it is drawn too tall.
   expect(html).toContain('data-clamped="true"');
-  expect(html).toContain("Show all prompt");
   expect(html).not.toContain("Mark done");
+});
+
+test("a job's item shows its prompt once, from its notes until the jobs load", () => {
+  const prompt = "Check the prices.";
+  const jobItem = {
+    ...item,
+    status: "active" as const,
+    waitingOn: undefined,
+    notes: prompt,
+    origin: { kind: "job" as const, jobId: "job-1" },
+  };
+  const before = render(jobItem);
+  expect(before).toContain("Prompt");
+  expect(before).not.toContain(">Notes<");
+  expect(before).not.toContain("Run now");
+  // The runtime keeps only the start of a long prompt as notes.
+  const loaded = render({ ...jobItem, notes: "Check the" }, true, {
+    id: "job-1",
+    prompt,
+  } as ScheduledJob);
+  expect(loaded.match(/Check the/g)).toHaveLength(1);
+  expect(loaded).toContain("Check the prices.");
+  expect(loaded).toContain("Run now");
+});
+
+test("a closed handoff item has no actions row", () => {
+  const html = render({
+    ...item,
+    status: "done",
+    waitingOn: undefined,
+    closed: { at: now, by: "bot" },
+    origin: {
+      kind: "handoff-sent",
+      handoffId: "h-1",
+      bot: { id: "r", name: "Research" },
+    },
+  });
+  expect(html).not.toContain("automation-actions");
+  expect(html).not.toContain("Reopen");
 });

@@ -38,14 +38,14 @@ export function groupOpen(items: readonly WorkItem[]) {
   return {
     working: recent.filter((item) => item.run),
     waiting: recent.filter((item) => !item.run && item.status === "waiting"),
-    active: recent.filter((item) => !item.run && item.status === "active"),
+    // A status this app doesn't know yet counts as active.
+    active: recent.filter(
+      (item) =>
+        !item.run && item.status !== "waiting" && item.status !== "deferred",
+    ),
     parked: recent.filter((item) => !item.run && item.status === "deferred"),
   };
 }
-
-/** Text long enough to clamp until asked for: over 8 lines or 600 characters. */
-export const isLong = (text: string) =>
-  text.length > 600 || text.split("\n").length > 8;
 
 /** "now", "5m", "3h", "2d": how long ago `at` was. */
 export function ago(at: number, now: number) {
