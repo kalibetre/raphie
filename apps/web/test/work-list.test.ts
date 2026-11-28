@@ -27,12 +27,14 @@ test("open items group as running, waiting, active and parked, newest change fir
     make("w-3", { status: "waiting" }),
     make("w-4", { status: "waiting", run: { startedAt: at } }),
     make("w-5", { status: "deferred" }),
+    // A job changed last still follows the bot's own items.
+    make("w-7", { updatedAt: at + 9, origin: { kind: "job", jobId: "j" } }),
     // A status from a newer runtime.
     make("w-6", { status: "paused" as WorkItem["status"], updatedAt: at - 1 }),
   ]);
   expect(groups.working.map((i) => i.id)).toEqual(["w-4"]);
   expect(groups.waiting.map((i) => i.id)).toEqual(["w-3"]);
-  expect(groups.active.map((i) => i.id)).toEqual(["w-2", "w-1", "w-6"]);
+  expect(groups.active.map((i) => i.id)).toEqual(["w-2", "w-1", "w-6", "w-7"]);
   expect(groups.parked.map((i) => i.id)).toEqual(["w-5"]);
 });
 

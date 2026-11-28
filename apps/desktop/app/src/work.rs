@@ -251,10 +251,17 @@ pub struct OpenGroups<'a> {
 }
 
 /// Running first, then those waiting, then the rest that are active, then
-/// parked ones. A status this app doesn't know counts as active.
+/// parked ones. A status this app doesn't know counts as active. Within a
+/// group, as the bot ranks them: its own requests, waits and handoffs before
+/// scheduled jobs, each most recently changed first.
 pub fn group_open<'a>(items: impl IntoIterator<Item = &'a WorkItem>) -> OpenGroups<'a> {
     let mut recent: Vec<&WorkItem> = items.into_iter().collect();
-    recent.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
+    recent.sort_by_key(|item| {
+        (
+            WorkSource::of(item) == WorkSource::Job,
+            std::cmp::Reverse(item.updated_at),
+        )
+    });
     let mut groups = OpenGroups::default();
     for item in recent {
         let group = if item.run.is_some() {
@@ -326,12 +333,17 @@ mod tests {
                 serde_json::json!({ "status": "waiting", "run": { "startedAt": 1 } }),
             ),
             item("w-5", serde_json::json!({ "status": "deferred" })),
+            // A job changed last still follows the bot's own items.
+            item(
+                "w-6",
+                serde_json::json!({ "updatedAt": 9, "origin": { "kind": "job", "jobId": "j" } }),
+            ),
         ];
         let groups = group_open(&items);
         let ids = |group: &[&WorkItem]| group.iter().map(|i| i.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(&groups.working), ["w-4"]);
         assert_eq!(ids(&groups.waiting), ["w-3"]);
-        assert_eq!(ids(&groups.active), ["w-2", "w-1"]);
+        assert_eq!(ids(&groups.active), ["w-2", "w-1", "w-6"]);
         assert_eq!(ids(&groups.parked), ["w-5"]);
     }
 

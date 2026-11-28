@@ -30,11 +30,15 @@ export function matchesWork(item: WorkItem, query: string) {
 
 /**
  * Open items in the page's groups: running first, then those waiting, then
- * the rest that are active, then parked ones. Each group is most recently
- * changed first.
+ * the rest that are active, then parked ones. Within a group, as the bot
+ * ranks them (`byAttention` in the runtime): its own requests, waits and
+ * handoffs before scheduled jobs, each most recently changed first.
  */
 export function groupOpen(items: readonly WorkItem[]) {
-  const recent = [...items].sort((a, b) => b.updatedAt - a.updatedAt);
+  const job = (item: WorkItem) => (item.origin?.kind === "job" ? 1 : 0);
+  const recent = [...items].sort(
+    (a, b) => job(a) - job(b) || b.updatedAt - a.updatedAt,
+  );
   return {
     working: recent.filter((item) => item.run),
     waiting: recent.filter((item) => !item.run && item.status === "waiting"),

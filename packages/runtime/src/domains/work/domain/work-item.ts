@@ -120,7 +120,8 @@ export function openWorkContext(items: readonly WorkItem[]) {
 
 /**
  * Open items in `byAttention` order, or closed ones newest activity first,
- * those matching `query` when given. The bot and the Work page see one order.
+ * those matching `query` when given. The Work page ranks open items within
+ * each of its groups the same way.
  */
 export function listWork(
   items: readonly WorkItem[],
