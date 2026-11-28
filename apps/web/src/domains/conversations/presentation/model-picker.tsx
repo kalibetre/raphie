@@ -1,12 +1,5 @@
 import type { ModelSelection } from "@raphie/contracts";
-import {
-  Check,
-  ChevronDown,
-  Layers,
-  Search,
-  Sparkles,
-  Star,
-} from "lucide-react";
+import { Check, ChevronDown, Search, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../../../shared/ui/button";
@@ -16,16 +9,14 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../../shared/ui/popover";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../../../shared/ui/select";
 import { useRuntimeSettings } from "../../settings/infrastructure/use-runtime-settings";
-import { modelCatalog, shortModelName } from "../application/model-catalog";
+import {
+  modelCatalog,
+  modelKey,
+  shortModelName,
+} from "../application/model-catalog";
 import { useModelFavorites } from "../infrastructure/use-model-favorites";
+import { useRecentModels } from "../infrastructure/use-recent-models";
 import { ModelResults } from "./model-results";
 
 type Props = {
@@ -52,12 +43,12 @@ export function ModelPicker({
     if (openRequest && !disabled) setOpen(true);
   }
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const settings = useRuntimeSettings();
   const { favorites, toggle } = useModelFavorites();
+  const { recent, remember } = useRecentModels();
   const data = settings.data;
   const current = data?.models.find(
     (m) => m.id === model?.modelId && m.connectionId === model?.provider,
@@ -65,7 +56,14 @@ export function ModelPicker({
   const name =
     current?.name ?? model?.modelId.split("/").at(-1) ?? "Choose model";
   const shortName = current ? shortModelName(current.name, data?.models) : name;
-  const { families, matching } = modelCatalog(data, search, filter, favorites);
+  const catalog = modelCatalog(
+    data,
+    search,
+    favorites,
+    recent,
+    model ? modelKey({ connectionId: model.provider, id: model.modelId }) : "",
+  );
+  const via = catalog.showConnections ? current?.connectionName : undefined;
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
@@ -76,6 +74,9 @@ export function ModelPicker({
     setError(undefined);
     try {
       await onChoose(selection);
+      remember(
+        modelKey({ connectionId: selection.provider, id: selection.modelId }),
+      );
       setOpen(false);
     } catch (error) {
       setError(
@@ -107,12 +108,15 @@ export function ModelPicker({
             // The model name gives way first on a narrow composer.
             className="composer-model-trigger shrink focus-visible:ring-1"
             disabled={disabled || saving}
-            aria-label={`Choose model: ${name}`}
+            aria-label={`Choose model: ${name}${via ? ` via ${via}` : ""}`}
           />
         }
       >
         <Sparkles size={13} />
-        <span>{shortName}</span>
+        <span>
+          {shortName}
+          {via && <small className="composer-model-connection"> · {via}</small>}
+        </span>
         <ChevronDown size={12} />
       </PopoverTrigger>
       <PopoverContent
@@ -149,28 +153,6 @@ export function ModelPicker({
           choices[nextIndex]?.focus();
         }}
       >
-        <nav className="model-picker-rail" aria-label="Model filters">
-          <Button
-            variant="ghost"
-            size="sm"
-            type="button"
-            aria-label="Favorite models"
-            aria-pressed={filter === "favorites"}
-            onClick={() => setFilter("favorites")}
-          >
-            <Star size={16} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            type="button"
-            aria-label="All models"
-            aria-pressed={filter === "all"}
-            onClick={() => setFilter("all")}
-          >
-            <Layers size={16} />
-          </Button>
-        </nav>
         <div className="model-picker-main">
           <label className="model-picker-search">
             <Search size={15} />
@@ -178,45 +160,16 @@ export function ModelPicker({
               className="h-auto rounded-none border-0 bg-transparent px-0 py-0 shadow-none focus-visible:ring-0"
               ref={input}
               type="search"
-              aria-label="Find a model"
-              placeholder="Find a model…"
+              aria-label="Search models"
+              placeholder={
+                catalog.showConnections
+                  ? "Search models or connections"
+                  : "Search models"
+              }
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
           </label>
-          {families.length > 1 && (
-            <Select
-              value={
-                filter === "favorites" || filter === "all" ? "all" : filter
-              }
-              items={[
-                { value: "all", label: "All model families" },
-                ...families.map((family) => ({ value: family, label: family })),
-              ]}
-              onValueChange={(value) => {
-                if (value !== null) setFilter(value);
-              }}
-            >
-              <SelectTrigger
-                aria-label="Model family"
-                className="model-picker-family"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All model families</SelectItem>
-                {families.map((family) => (
-                  <SelectItem key={family} value={family}>
-                    {family}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          <div className="model-picker-heading">
-            {filter === "favorites" ? "Favorites" : "Your models"}
-            <span>{matching.length}</span>
-          </div>
           <ModelResults
             data={data}
             loading={settings.isPending}
@@ -224,8 +177,7 @@ export function ModelPicker({
             retry={() => void settings.refetch()}
             model={model}
             available={!!current}
-            matching={matching}
-            filter={filter}
+            catalog={catalog}
             search={search}
             favorites={favorites}
             disabled={saving || disabled}
@@ -244,7 +196,9 @@ export function ModelPicker({
                   <Check size={12} /> Saving…
                 </>
               ) : (
-                `Via ${current?.connectionName ?? "your connections"}`
+                !catalog.showConnections &&
+                current &&
+                `Via ${current.connectionName}`
               )}
             </span>
             <Button
@@ -256,7 +210,7 @@ export function ModelPicker({
                 onSettings();
               }}
             >
-              Manage connection ↗
+              Manage connections
             </Button>
           </div>
         </div>

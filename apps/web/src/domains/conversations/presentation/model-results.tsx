@@ -2,6 +2,7 @@ import type { ModelSelection, RuntimeSettings } from "@raphie/contracts";
 
 import { Button } from "../../../shared/ui/button";
 import { ScrollArea } from "../../../shared/ui/scroll-area";
+import type { modelCatalog } from "../application/model-catalog";
 import { ModelChoices } from "./model-choices";
 
 type Props = {
@@ -11,8 +12,7 @@ type Props = {
   retry: () => void;
   model: ModelSelection | null;
   available: boolean;
-  matching: RuntimeSettings["models"];
-  filter: string;
+  catalog: ReturnType<typeof modelCatalog>;
   search: string;
   favorites: string[];
   disabled: boolean;
@@ -38,8 +38,7 @@ function Results({
   retry,
   model,
   available,
-  matching,
-  filter,
+  catalog,
   search,
   favorites,
   disabled,
@@ -67,6 +66,20 @@ function Results({
         Connect a provider in Settings to choose a model.
       </p>
     );
+  const choices = (models: RuntimeSettings["models"]) => (
+    <ModelChoices
+      models={models}
+      allModels={data.models}
+      showConnections={catalog.showConnections}
+      provider={data.provider}
+      selected={model}
+      defaultModel={data.modelId}
+      favorites={favorites}
+      disabled={disabled}
+      onChoose={onChoose}
+      onFavorite={onFavorite}
+    />
+  );
   return (
     <>
       {model && !available && (
@@ -75,22 +88,29 @@ function Results({
           continue.
         </p>
       )}
-      <ModelChoices
-        models={matching}
-        provider={data.provider}
-        selected={model}
-        defaultModel={data.modelId}
-        favorites={favorites}
-        disabled={disabled}
-        onChoose={onChoose}
-        onFavorite={onFavorite}
-      />
-      {!matching.length && (
-        <p className="model-picker-message" role="status">
-          {filter === "favorites" && !search
-            ? "Star a model to keep it here."
-            : "No matching models."}
-        </p>
+      {catalog.searching ? (
+        catalog.results.length ? (
+          choices(catalog.results)
+        ) : (
+          <p className="model-picker-message" role="status">
+            No models match “{search.trim()}”.
+          </p>
+        )
+      ) : (
+        <>
+          {catalog.yours.length > 0 && (
+            <section aria-label="Your models">
+              <h3 className="model-picker-heading">Your models</h3>
+              {choices(catalog.yours)}
+            </section>
+          )}
+          {catalog.groups.map((group) => (
+            <section key={group.family} aria-label={group.label}>
+              <h3 className="model-picker-heading">{group.label}</h3>
+              {choices(group.models)}
+            </section>
+          ))}
+        </>
       )}
     </>
   );
