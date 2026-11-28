@@ -30,9 +30,9 @@ use crate::contracts::{
     DeviceTokenResponse, EditConnectionBody, ErrorBody, HandoffList, McpActionBody, McpConnection,
     McpList, MemoryPage, MemoryRecall, MemoryStatus, Page, RecallBody, Receipt, ReviseMemoryBody,
     RuntimeSettings, SandboxInfo, SandboxSettings, SaveDiscordBody, SaveMcpBody, SaveMemoryBody,
-    SaveSandboxBody, SaveTelegramBody, Scope, SelectHomeBody, SessionObservation, SessionSummary,
-    SessionTurn, SubmitMessage, TelegramPairingCode, TestConnectionBody, UnpairTelegramBody,
-    UpdateBotProfile,
+    SaveSandboxBody, SaveSlackBody, SaveTelegramBody, Scope, SelectHomeBody, SessionObservation,
+    SessionSummary, SessionTurn, SubmitMessage, TelegramPairingCode, TestConnectionBody,
+    UnpairTelegramBody, UpdateBotProfile,
 };
 use crate::contracts::{ActivityEvent, TelemetryBody, TraceDiagnostics};
 use crate::contracts::{AnswerSignInBody, ProviderSignIn, StartSignInBody};
@@ -870,6 +870,19 @@ impl ApiClient {
             }
             ChannelChange::RemoveDiscord => self
                 .post_json(&path("discord/remove"), &empty)
+                .await
+                .map(done),
+            ChannelChange::SaveSlack(update) => {
+                let body = SaveSlackBody {
+                    bot_token: update.bot_token.as_ref().map(Secret::expose),
+                    app_token: update.app_token.as_ref().map(Secret::expose),
+                    allowed_user_ids: &update.allowed_user_ids,
+                    channel_id: &update.channel_id,
+                };
+                self.post_json(&path("slack"), &body).await.map(done)
+            }
+            ChannelChange::RemoveSlack => self
+                .post_json(&path("slack/remove"), &empty)
                 .await
                 .map(done),
             ChannelChange::SaveTelegram(token) => {

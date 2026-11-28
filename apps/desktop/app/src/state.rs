@@ -42,7 +42,7 @@ use rune::{
     ClipboardContent, FileDialogOptions, Image, ImageCache, Key, KeyEvent, TextEdit, Tx, Waker,
 };
 
-use crate::channels::{DiscordForm, TelegramForm, UNSAVED};
+use crate::channels::{DiscordForm, SlackForm, TelegramForm, UNSAVED};
 use crate::format::now_ms;
 use crate::jobs::JobForm;
 use crate::mcp::McpForm;
@@ -470,6 +470,11 @@ pub struct Ui {
     sandbox_asked_at: f64,
     /// Settings → Channels: the Discord form and the Telegram panel.
     pub discord: DiscordForm,
+    /// The Slack form on Settings → Channels.
+    pub slack: SlackForm,
+    /// When the Slack app manifest was last copied: its button shows
+    /// "Copied" for a moment.
+    pub slack_manifest_copied: Option<i64>,
     pub telegram: TelegramForm,
     /// The frame clock when the Channels page last asked for the home
     /// channel, and for the channels.
@@ -672,6 +677,8 @@ impl Ui {
             sandbox: SandboxDraft::empty(),
             sandbox_asked_at: 0.0,
             discord: DiscordForm::new(),
+            slack: SlackForm::new(),
+            slack_manifest_copied: None,
             telegram: TelegramForm::new(),
             channels_asked_at: (0.0, 0.0),
             mcp: McpForm::new(),
@@ -872,7 +879,14 @@ impl Ui {
         if done {
             self.copied = None;
         }
-        done
+        // The Slack manifest's "Copied" goes back to its label the same way.
+        let manifest = self
+            .slack_manifest_copied
+            .is_some_and(|at| crate::format::now_ms() - at >= COPIED_FOR_MS);
+        if manifest {
+            self.slack_manifest_copied = None;
+        }
+        done || manifest
     }
 
     /// The question on top of the open dock, which typed words answer.
@@ -2270,6 +2284,7 @@ impl Ui {
                 // Folded forms each time: a typed token is never kept for
                 // a page that is not on screen.
                 self.discord = DiscordForm::new();
+                self.slack = SlackForm::new();
                 self.telegram = TelegramForm::new();
                 self.model.channel_messages.clear();
                 self.model.channel_errors.clear();
@@ -3936,6 +3951,46 @@ impl Ui {
         self.model.channel_errors.remove(&Channel::Discord);
     }
 
+    /// The Slack row's button: unfolds the form on the saved settings, or
+    /// folds it. A form with edits stays open and says how to leave it.
+    pub fn toggle_slack(&mut self) {
+        let Some(bot_id) = self.channels_bot() else {
+            return;
+        };
+        if !self.slack.open {
+            let saved = self.model.channels.get(&bot_id);
+            self.slack = SlackForm::of(saved.and_then(|c| c.slack.as_ref()));
+            self.model.channel_messages.remove(&Channel::Slack);
+        } else if self.slack.is_dirty() {
+            self.slack.error = Some(UNSAVED);
+        } else {
+            self.slack = SlackForm::new();
+        }
+    }
+
+    /// Sends the Slack form, or says what is wrong with it.
+    pub fn save_slack(&mut self) {
+        let Some(bot_id) = self.channels_bot() else {
+            return;
+        };
+        let saved = self
+            .model
+            .channels
+            .get(&bot_id)
+            .is_some_and(|c| c.slack.is_some());
+        let update = self.slack.update();
+        self.slack.error = update.problem(saved);
+        if self.slack.error.is_none() {
+            self.change_channel(ChannelChange::SaveSlack(update));
+        }
+    }
+
+    /// Folds the Slack form and drops its edits, typed tokens included.
+    pub fn cancel_slack(&mut self) {
+        self.slack = SlackForm::new();
+        self.model.channel_errors.remove(&Channel::Slack);
+    }
+
     /// The Telegram row's button: unfolds or folds its panel. A typed
     /// token keeps it open.
     pub fn toggle_telegram(&mut self) {
@@ -4560,6 +4615,9 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
                     // Replacing a form drops its typed token, which wipes it.
                     ChannelOutcome::DiscordSaved | ChannelOutcome::DiscordRemoved => {
                         ui.discord = DiscordForm::new();
+                    }
+                    ChannelOutcome::SlackSaved | ChannelOutcome::SlackRemoved => {
+                        ui.slack = SlackForm::new();
                     }
                     ChannelOutcome::TelegramSaved => ui.telegram.token.clear(),
                     ChannelOutcome::TelegramRemoved => ui.telegram = TelegramForm::new(),

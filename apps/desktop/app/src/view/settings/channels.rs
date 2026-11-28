@@ -1,17 +1,21 @@
-//! Settings → Channels: a bot's Discord and Telegram connections, and the
-//! home channel its scheduled results go to.
+//! Settings → Channels: a bot's Discord, Slack and Telegram connections,
+//! and the home channel its scheduled results go to.
 //!
-//! Mirrors `channel-settings.tsx`, `telegram-settings.tsx` and
-//! `home-channel-settings.tsx`, and the `.channel-*` and `.telegram-*`
+//! Mirrors `channel-settings.tsx`, `slack-settings.tsx`,
+//! `telegram-settings.tsx` and `home-channel-settings.tsx`, and the `.channel-*` and `.telegram-*`
 //! rules in `shared/styles/settings/automation.css`. What is typed lives in
 //! `crate::channels`; the checks in `raphie_core::channels`.
 //!
-//! One difference from the web: its sentence about the Discord Developer
-//! Portal has the link inside it; here the link is on a line of its own.
+//! One difference from the web: its sentences about the Discord Developer
+//! Portal and Slack's app page have the link inside them; here the link is
+//! on a line of its own.
 
-use raphie_core::channels::{Channel, ChannelChange, discord_summary, telegram_summary};
+use raphie_core::channels::{
+    Channel, ChannelChange, discord_summary, slack_manifest, slack_summary, telegram_summary,
+};
 use raphie_core::contracts::{
-    ChannelHomeSettings, ChannelPlatform, ChannelSettings, DiscordChannel, TelegramChannel,
+    ChannelHomeSettings, ChannelPlatform, ChannelSettings, DiscordChannel, SlackChannel,
+    TelegramChannel,
 };
 use raphie_core::engine::Command;
 use rune::{El, Icon, Span, Tx, col, row, text};
@@ -26,6 +30,7 @@ use crate::view::Look;
 use crate::widgets::{Field, Kind, Size, button, pressable, switch, text_field};
 
 const DISCORD_PORTAL: &str = "https://discord.com/developers/applications";
+const SLACK_APPS: &str = "https://api.slack.com/apps";
 
 pub fn channels(s: &Ui, bot_id: &str, look: &Look) -> El {
     let t = &look.theme;
@@ -36,7 +41,7 @@ pub fn channels(s: &Ui, bot_id: &str, look: &Look) -> El {
         .find(|bot| bot.id == bot_id)
         .map_or(bot_id, |bot| bot.name.as_str());
     let body = match s.model.channels.get(bot_id) {
-        Some(settings) => loaded(s, bot_id, settings, t),
+        Some(settings) => loaded(s, bot_id, name, settings, t),
         None => loading(s, bot_id, t),
     };
     page(
@@ -77,14 +82,15 @@ fn loading(s: &Ui, bot_id: &str, t: &Theme) -> El {
     )
 }
 
-/// One card: Discord, Telegram, then the home channel.
-fn loaded(s: &Ui, bot_id: &str, settings: &ChannelSettings, t: &Theme) -> El {
+/// One card: Discord, Slack, Telegram, then the home channel.
+fn loaded(s: &Ui, bot_id: &str, bot: &str, settings: &ChannelSettings, t: &Theme) -> El {
     group(
         t,
         "Channels",
         "Channels connect this bot to messaging services. Each bot has its own settings and conversations.",
         vec![
             discord(s, settings.discord.as_ref(), t),
+            slack(s, bot, settings.slack.as_ref(), t),
             telegram(s, bot_id, settings.telegram.as_ref(), t),
             home(s, bot_id, t),
         ],
@@ -381,6 +387,278 @@ fn discord_panel(s: &Ui, saved: Option<&DiscordChannel>, t: &Theme) -> El {
         button(t, Kind::Ghost, Size::Regular, None, "Cancel").key("rd-discord-cancel"),
         !busy,
         |s: &mut Ui| s.cancel_discord(),
+    ));
+    body.child(fields.child(buttons))
+}
+
+// ----- Slack -----
+
+fn slack(s: &Ui, bot: &str, saved: Option<&SlackChannel>, t: &Theme) -> El {
+    let form = &s.slack;
+    let busy = s.model.changing_channel;
+    let toggle = pressable(
+        button(
+            t,
+            Kind::Outline,
+            Size::Small,
+            None,
+            toggle_label(form.open, saved.is_some()),
+        )
+        .key("rd-slack-toggle"),
+        !busy,
+        |s: &mut Ui| s.toggle_slack(),
+    );
+    let message = s.model.channel_messages.get(&Channel::Slack);
+    block(
+        t,
+        &icons::HASH,
+        "Slack",
+        &slack_summary(saved),
+        toggle,
+        message.map(|message| ("rd-slack-message", message.as_str())),
+        form.open.then(|| slack_panel(s, bot, saved, t)),
+    )
+}
+
+/// A link on a line of its own that opens the browser.
+fn link(t: &Theme, key: &str, words: &'static str, label: &str, url: &'static str) -> El {
+    text(words)
+        .key(key.to_owned())
+        .role("link")
+        .label(label.to_owned())
+        .font(font(12.0, 400.0))
+        .color(t.foreground)
+        .spans(vec![Span::new(0, words.len()).underline(t.foreground)])
+        .focusable(true)
+        .self_start()
+        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_page(url, tx))
+}
+
+fn slack_panel(s: &Ui, bot: &str, saved: Option<&SlackChannel>, t: &Theme) -> El {
+    let form = &s.slack;
+    let busy = s.model.changing_channel;
+    // What is wrong with the form first, then what the runtime refused.
+    let error = form
+        .error
+        .map(str::to_owned)
+        .or_else(|| s.model.channel_errors.get(&Channel::Slack).cloned());
+    let submit = |s: &mut Ui, _: &mut Tx| s.save_slack();
+    let keep = |label: &'static str, kept: &'static str| if saved.is_some() { kept } else { label };
+
+    let mut body = panel(t, "rd-slack-settings").child(note(
+        t,
+        "Raphie connects through Socket Mode, so nothing is exposed to the internet. Both tokens are encrypted on the runtime host and are never shown again. Leave a token blank to keep the saved one.",
+    ));
+    if saved.is_some_and(|slack| slack.conflict) && error.is_none() {
+        body = body.child(
+            alert(
+                t,
+                "rd-slack-conflict",
+                "Slack app already in use",
+                "This Slack app is connected to another bot. Remove it from that bot first, then save here to connect, or remove it from this bot.",
+            )
+            .mt(14.0),
+        );
+    }
+
+    let copied = s.slack_manifest_copied.is_some();
+    let manifest = slack_manifest(bot);
+    let app = field(vec![
+        caption(t, "Slack app"),
+        note(
+            t,
+            "At api.slack.com/apps, choose Create New App, then From a manifest, and paste this manifest. It turns on Socket Mode, the /home command, and the scopes and events Raphie needs.",
+        ),
+        link(
+            t,
+            "rd-slack-apps",
+            "api.slack.com/apps",
+            "Slack API apps (opens your browser)",
+            SLACK_APPS,
+        ),
+        button(
+            t,
+            Kind::Outline,
+            Size::Small,
+            Some(if copied { &icons::CHECK } else { &icons::COPY }),
+            if copied {
+                "Copied"
+            } else {
+                "Copy app manifest"
+            },
+        )
+        .key("rd-slack-manifest")
+        .self_start()
+        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
+            tx.copy(manifest.clone());
+            s.slack_manifest_copied = Some(crate::format::now_ms());
+            // Back to its label once the moment has passed.
+            tx.wake_after(std::time::Duration::from_millis(
+                crate::state::COPIED_FOR_MS as u64 + 50,
+            ));
+        }),
+    ]);
+
+    let token = |key: &'static str,
+                 label: &'static str,
+                 kept: &'static str,
+                 hint: &'static str,
+                 edit: &rune::TextEdit,
+                 access: fn(&mut Ui) -> &mut rune::TextEdit| {
+        field(vec![
+            caption(t, keep(label, kept)),
+            note(t, hint),
+            text_field(
+                t,
+                Field {
+                    key,
+                    label,
+                    placeholder: "",
+                    // A secure field: it draws dots, never the token.
+                    edit,
+                    disabled: busy,
+                    compact: true,
+                },
+                access,
+                submit,
+            ),
+        ])
+    };
+    let bot_token = token(
+        "rd-slack-bot-token",
+        "Bot token",
+        "Bot token (leave blank to keep)",
+        "Install the app to your workspace, then copy its Bot User OAuth Token (xoxb-…).",
+        &form.bot_token,
+        |s: &mut Ui| &mut s.slack.bot_token,
+    );
+    let app_token = token(
+        "rd-slack-app-token",
+        "App-level token",
+        "App-level token (leave blank to keep)",
+        "Turn on Socket Mode and create an app-level token with the connections:write scope (xapp-…).",
+        &form.app_token,
+        |s: &mut Ui| &mut s.slack.app_token,
+    );
+
+    let mut users = vec![
+        caption(t, "Allowed Slack member IDs"),
+        note(
+            t,
+            "Only these members can message this bot, and only the member who started an action can approve it. If the list is empty, nobody can use it.",
+        ),
+    ];
+    for (index, edit) in form.user_ids.iter().enumerate() {
+        let label = format!("Allowed Slack member ID {}", index + 1);
+        users.push(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text_field(
+                        t,
+                        Field {
+                            key: &format!("rd-slack-user-{index}"),
+                            label: &label,
+                            placeholder: "",
+                            edit,
+                            disabled: busy,
+                            compact: true,
+                        },
+                        move |s: &mut Ui| &mut s.slack.user_ids[index],
+                        submit,
+                    )
+                    .grow(1.0)
+                    .min_w(0.0),
+                )
+                .child(pressable(
+                    button(t, Kind::Ghost, Size::Small, None, "Remove")
+                        .key(format!("rd-slack-user-{index}-remove"))
+                        .label(format!("Remove member ID {}", index + 1)),
+                    !busy,
+                    move |s: &mut Ui| {
+                        if index < s.slack.user_ids.len() {
+                            s.slack.user_ids.remove(index);
+                        }
+                    },
+                )),
+        );
+    }
+    users.push(
+        pressable(
+            button(t, Kind::Outline, Size::Small, None, "Add member ID").key("rd-slack-add-user"),
+            !busy && form.user_ids.len() < 100,
+            |s: &mut Ui| s.slack.user_ids.push(rune::TextEdit::new("")),
+        )
+        .self_start(),
+    );
+
+    let channel = field(vec![
+        caption(t, "Channel ID (optional)"),
+        text_field(
+            t,
+            Field {
+                key: "rd-slack-channel",
+                label: "Channel ID (optional)",
+                placeholder: "",
+                edit: &form.channel_id,
+                disabled: busy,
+                compact: true,
+            },
+            |s: &mut Ui| &mut s.slack.channel_id,
+            submit,
+        ),
+        note(
+            t,
+            "Leave blank to allow direct messages and @mentions in any channel the app is in. Set a channel ID to restrict access to that channel and its threads.",
+        ),
+    ]);
+
+    let mut fields = col()
+        .w_full()
+        .mt(16.0)
+        .gap(14.0)
+        .child(app)
+        .child(bot_token)
+        .child(app_token)
+        .child(field(users))
+        .child(channel);
+    if let Some(error) = &error {
+        fields = fields.child(alert(
+            t,
+            "rd-slack-alert",
+            "Slack settings need attention",
+            error,
+        ));
+    }
+    let mut buttons = actions().child(pressable(
+        button(
+            t,
+            Kind::Primary,
+            Size::Regular,
+            None,
+            if busy {
+                "Saving…"
+            } else {
+                "Save and connect"
+            },
+        )
+        .key("rd-slack-save"),
+        !busy,
+        |s: &mut Ui| s.save_slack(),
+    ));
+    if saved.is_some() {
+        buttons = buttons.child(pressable(
+            button(t, Kind::Ghost, Size::Regular, None, "Remove Slack").key("rd-slack-remove"),
+            !busy,
+            |s: &mut Ui| s.change_channel(ChannelChange::RemoveSlack),
+        ));
+    }
+    buttons = buttons.child(pressable(
+        button(t, Kind::Ghost, Size::Regular, None, "Cancel").key("rd-slack-cancel"),
+        !busy,
+        |s: &mut Ui| s.cancel_slack(),
     ));
     body.child(fields.child(buttons))
 }

@@ -1762,6 +1762,27 @@ pub struct DiscordChannel {
     pub conflict: bool,
 }
 
+/// `SlackChannel` in `packages/contracts/src/bots/channels.ts`: a bot's
+/// Slack connection. Its tokens are never part of it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SlackChannel {
+    /// The Slack members who may message the bot.
+    pub allowed_user_ids: Vec<String>,
+    /// The one channel the bot answers @mentions in; empty for any channel
+    /// it is in.
+    #[serde(default)]
+    pub channel_id: String,
+    #[serde(default)]
+    pub team_name: String,
+    pub connected: bool,
+    #[serde(default)]
+    pub token_configured: bool,
+    /// Another bot on this runtime already uses this Slack app.
+    #[serde(default)]
+    pub conflict: bool,
+}
+
 /// `TelegramProblem`: why a saved Telegram connection is not receiving.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -1799,6 +1820,8 @@ pub struct TelegramChannel {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct ChannelSettings {
     pub discord: Option<DiscordChannel>,
+    #[serde(default)]
+    pub slack: Option<SlackChannel>,
     #[serde(default)]
     pub telegram: Option<TelegramChannel>,
 }
@@ -1846,6 +1869,18 @@ pub(crate) struct SaveDiscordBody<'a> {
     pub channel_id: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bot_token: Option<&'a str>,
+}
+
+/// The body of `POST /api/channels/slack` (`SaveSlackChannel`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SaveSlackBody<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bot_token: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_token: Option<&'a str>,
+    pub allowed_user_ids: &'a [String],
+    pub channel_id: &'a str,
 }
 
 /// The body of `POST /api/channels/telegram` (`SaveTelegramChannel`).

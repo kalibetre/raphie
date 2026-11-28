@@ -26,6 +26,10 @@ Both the runtime and the web app are organised by domain, with layers (`domain`,
 - Source roots hold entrypoints only.
 - Do not hand-edit generated route trees.
 
+## Web and desktop parity
+
+The web workspace (`apps/web`) and the desktop app (`apps/desktop`) are two clients of the same runtime and must stay at feature parity. Any feature, setting, screen or behaviour added to or changed in one is added to or changed in the other in the same pull request, with tests and a look at both. A change that only one client can show yet is not finished. Each desktop file names its web source at the top; see [desktop development](apps/docs/src/content/docs/contribute/desktop-development.mdx).
+
 ## UI work
 
 - Use shadcn components built on Base UI. Do not add Radix or native controls where a shadcn one exists.

@@ -3033,6 +3033,125 @@ fn a_discord_conflict_is_explained_and_the_portal_opens_in_the_browser() {
 }
 
 #[test]
+fn slack_is_listed_and_connects_with_both_tokens_never_shown() {
+    let mut rt = render_sized(scenes::settings_channels_empty, false, (1280.0, 2000.0));
+    assert!(screen_text(&rt).contains("Slack"));
+    click(&mut rt, "rd-slack-toggle");
+    assert!(rt.find("rd-slack-settings").is_some());
+    // The manifest is copied, named after the bot.
+    click(&mut rt, "rd-slack-manifest");
+    assert!(rt.state.slack_manifest_copied.is_some());
+    assert_eq!(
+        element(&rt, "rd-slack-manifest").label.as_deref(),
+        Some("Copied")
+    );
+    click(&mut rt, "rd-slack-apps");
+    assert_eq!(rt.state.opened, ["https://api.slack.com/apps"]);
+
+    // Nothing is saved yet: both tokens are needed, and checked here.
+    click(&mut rt, "rd-slack-save");
+    assert_eq!(
+        element(&rt, "rd-slack-alert-message").text.as_deref(),
+        Some("Enter both Slack tokens.")
+    );
+    rt.update(|ui, _| {
+        ui.slack.bot_token = TextEdit::new("xoxb-slack-not-a-real-token").secure();
+        ui.slack.app_token = TextEdit::new("xoxp-wrong-kind-of-token").secure();
+    });
+    settle(&mut rt);
+    click(&mut rt, "rd-slack-save");
+    assert_eq!(
+        element(&rt, "rd-slack-alert-message").text.as_deref(),
+        Some("Enter an app-level token (xapp-…).")
+    );
+    rt.update(|ui, _| {
+        ui.slack.app_token = TextEdit::new("xapp-1-slack-not-a-real-token").secure();
+    });
+    settle(&mut rt);
+    click(&mut rt, "rd-slack-add-user");
+    rt.update(|ui, _| ui.slack.user_ids[0] = TextEdit::new(" U012AB3CD "));
+    settle(&mut rt);
+    let text = screen_text(&rt);
+    assert!(
+        !text.contains("slack-not-a-real-token"),
+        "tokens draw as dots"
+    );
+    assert!(changes(&rt).is_empty());
+    click(&mut rt, "rd-slack-save");
+    let [ChannelChange::SaveSlack(update)] = changes(&rt)[..] else {
+        panic!("one Slack save");
+    };
+    assert_eq!(update.allowed_user_ids, ["U012AB3CD"]);
+    assert_eq!(
+        update.bot_token.as_ref().map(|t| t.expose()),
+        Some("xoxb-slack-not-a-real-token")
+    );
+    assert!(!format!("{:?}", rt.state.sent).contains("slack-not-a-real-token"));
+
+    // Success folds the form, forgets the tokens and says so.
+    deliver(
+        &mut rt,
+        Event::ChannelChanged {
+            bot_id: "default".into(),
+            outcome: ChannelOutcome::SlackSaved,
+            settings: Some(scenes::channel_settings(false)),
+            pairing: None,
+        },
+    );
+    assert!(rt.find("rd-slack-settings").is_none());
+    assert!(rt.state.slack.bot_token.text.is_empty());
+    assert_eq!(
+        element(&rt, "rd-slack-message").text.as_deref(),
+        Some("Slack settings saved.")
+    );
+    assert!(screen_text(&rt).contains("Connected to Northwind"));
+}
+
+#[test]
+fn saved_slack_settings_keep_their_tokens_and_can_be_removed() {
+    let mut rt = render_sized(scenes::settings_channels_slack, false, (1280.0, 2000.0));
+    assert_eq!(rt.state.slack.user_ids.len(), 1);
+    assert!(screen_text(&rt).contains("Bot token (leave blank to keep)"));
+    // A bad channel id is caught here; a blank token keeps the saved one.
+    rt.update(|ui, _| ui.slack.channel_id = TextEdit::new("general"));
+    settle(&mut rt);
+    click(&mut rt, "rd-slack-save");
+    assert_eq!(
+        element(&rt, "rd-slack-alert-message").text.as_deref(),
+        Some("Enter a channel ID, such as C012AB3CD.")
+    );
+    // A form with edits stays open and says how to leave it.
+    click(&mut rt, "rd-slack-toggle");
+    assert_eq!(
+        element(&rt, "rd-slack-alert-message").text.as_deref(),
+        Some("Save your changes or choose Cancel to discard them.")
+    );
+    rt.update(|ui, _| ui.slack.channel_id = TextEdit::new("C012AB3CD"));
+    settle(&mut rt);
+    click(&mut rt, "rd-slack-save");
+    let [ChannelChange::SaveSlack(update)] = changes(&rt)[..] else {
+        panic!("one Slack save");
+    };
+    assert_eq!(update.bot_token, None);
+    assert_eq!(update.app_token, None);
+    assert_eq!(update.channel_id, "C012AB3CD");
+    deliver(
+        &mut rt,
+        Event::ChannelChangeFailed {
+            channel: Channel::Slack,
+            message: "Slack rejected the bot token.".into(),
+        },
+    );
+    assert_eq!(
+        element(&rt, "rd-slack-alert-message").text.as_deref(),
+        Some("Slack rejected the bot token.")
+    );
+    assert!(rt.find("rd-discord-alert").is_none(), "not Discord's error");
+    click(&mut rt, "rd-slack-remove");
+    assert_eq!(changes(&rt).last(), Some(&&ChannelChange::RemoveSlack));
+}
+
+#[test]
 fn telegram_connects_pairs_revokes_and_pauses() {
     let mut rt = render_sized(scenes::settings_channels_empty, false, (1280.0, 1800.0));
     click(&mut rt, "rd-telegram-toggle");

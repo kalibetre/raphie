@@ -1,13 +1,13 @@
-//! What is typed on Settings → Channels: the Discord form and the Telegram
-//! token.
+//! What is typed on Settings → Channels: the Discord and Slack forms and
+//! the Telegram token.
 //!
 //! Mirrors the form state in `apps/web/src/domains/settings/presentation/
-//! channel-settings.tsx` and `telegram-settings.tsx`. The checks on what
+//! channel-settings.tsx`, `slack-settings.tsx` and `telegram-settings.tsx`. The checks on what
 //! was typed live in the core (`raphie_core::channels`).
 
 use raphie_core::auth::Secret;
-use raphie_core::channels::DiscordUpdate;
-use raphie_core::contracts::DiscordChannel;
+use raphie_core::channels::{DiscordUpdate, SlackUpdate};
+use raphie_core::contracts::{DiscordChannel, SlackChannel};
 use rune::TextEdit;
 
 /// What the web says when a form with edits is closed by its button.
@@ -93,6 +93,84 @@ impl Default for DiscordForm {
     }
 }
 
+/// The Slack form. Both tokens are secure fields, like Discord's.
+pub struct SlackForm {
+    /// Whether the form is unfolded under the Slack row.
+    pub open: bool,
+    pub bot_token: TextEdit,
+    pub app_token: TextEdit,
+    /// One field per allowed Slack member.
+    pub user_ids: Vec<TextEdit>,
+    pub channel_id: TextEdit,
+    /// The ids and channel the form started from, to tell edits from them.
+    started: (Vec<String>, String),
+    /// What is wrong with the form, found before anything was sent.
+    pub error: Option<&'static str>,
+}
+
+impl SlackForm {
+    /// A folded, empty form.
+    pub fn new() -> SlackForm {
+        SlackForm {
+            open: false,
+            bot_token: TextEdit::new("").secure(),
+            app_token: TextEdit::new("").secure(),
+            user_ids: Vec::new(),
+            channel_id: TextEdit::new(""),
+            started: (Vec::new(), String::new()),
+            error: None,
+        }
+    }
+
+    /// An unfolded form showing the saved settings, if there are any.
+    pub fn of(saved: Option<&SlackChannel>) -> SlackForm {
+        let (ids, channel) = match saved {
+            Some(slack) => (slack.allowed_user_ids.clone(), slack.channel_id.clone()),
+            None => (Vec::new(), String::new()),
+        };
+        SlackForm {
+            open: true,
+            user_ids: ids.iter().map(|id| TextEdit::new(id.clone())).collect(),
+            channel_id: TextEdit::new(channel.clone()),
+            started: (ids, channel),
+            ..SlackForm::new()
+        }
+    }
+
+    /// Whether anything differs from what the form started with.
+    pub fn is_dirty(&self) -> bool {
+        let typed: Vec<String> = self.user_ids.iter().map(|f| f.text.clone()).collect();
+        !self.bot_token.text.is_empty()
+            || !self.app_token.text.is_empty()
+            || typed != self.started.0
+            || self.channel_id.text != self.started.1
+    }
+
+    /// What a save would send: ids trimmed and blank rows left out.
+    pub fn update(&self) -> SlackUpdate {
+        let secret = |field: &TextEdit| {
+            (!field.text.trim().is_empty()).then(|| Secret::new(field.text.trim()))
+        };
+        SlackUpdate {
+            bot_token: secret(&self.bot_token),
+            app_token: secret(&self.app_token),
+            allowed_user_ids: self
+                .user_ids
+                .iter()
+                .map(|field| field.text.trim().to_owned())
+                .filter(|id| !id.is_empty())
+                .collect(),
+            channel_id: self.channel_id.text.trim().to_owned(),
+        }
+    }
+}
+
+impl Default for SlackForm {
+    fn default() -> SlackForm {
+        SlackForm::new()
+    }
+}
+
 /// The Telegram panel: whether it is unfolded, and a typed bot token.
 pub struct TelegramForm {
     pub open: bool,
@@ -146,6 +224,27 @@ mod tests {
         assert_eq!(form.update().allowed_user_ids, ["1001"]);
         form.user_ids[1] = TextEdit::new(" 1002 ");
         assert_eq!(form.update().allowed_user_ids, ["1001", "1002"]);
+    }
+
+    #[test]
+    fn a_slack_form_sends_only_the_tokens_typed() {
+        let saved = SlackChannel {
+            allowed_user_ids: vec!["U012AB3CD".into()],
+            channel_id: "C012AB3CD".into(),
+            team_name: "Acme".into(),
+            connected: true,
+            token_configured: true,
+            conflict: false,
+        };
+        let mut form = SlackForm::of(Some(&saved));
+        assert!(form.open && !form.is_dirty());
+        assert_eq!(form.update().bot_token, None);
+        assert_eq!(form.update().allowed_user_ids, ["U012AB3CD"]);
+        form.app_token = TextEdit::new(" xapp-1-A0123456789-abc ").secure();
+        assert!(form.is_dirty());
+        let update = form.update();
+        assert_eq!(update.bot_token, None);
+        assert_eq!(update.app_token.unwrap().expose(), "xapp-1-A0123456789-abc");
     }
 
     #[test]
