@@ -82,18 +82,14 @@
     padding: 9px 14px;
     position: relative;
   }
-  .message-user time {
-    position: absolute;
-    right: calc(100% + 10px);
-    bottom: 8px;
-    font-size: 11px;
-    color: var(--faint);
-    opacity: 0;
-    transition: opacity 0.15s;
-    white-space: nowrap;
+  /* The owner's message and the actions under it, on the right. */
+  .message-user-group {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
   }
-  .message-user:hover time {
-    opacity: 1;
+  .message-user-group > .reply-actions {
+    margin: 6px 0 0;
   }
   .message-user .markdown > :first-child {
     margin-top: 0;
@@ -150,37 +146,6 @@
     outline-offset: 4px;
     border-radius: 10px;
   }
-  /* A message's actions, over its top corner while it is pointed at. */
-  .message-actions {
-    position: absolute;
-    top: -14px;
-    right: 6px;
-    z-index: 1;
-    display: flex;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--card);
-    box-shadow: var(--shadow);
-    opacity: 0;
-    transition: opacity 0.15s;
-  }
-  .message:hover > .message-actions,
-  .message:focus-within > .message-actions {
-    opacity: 1;
-  }
-  /* Without hover, as on a phone, they sit under the message. */
-  @media (hover: none) {
-    .message-actions {
-      position: static;
-      width: fit-content;
-      margin: 6px 0 0 auto;
-      border: 0;
-      box-shadow: none;
-      background: transparent;
-      opacity: 1;
-    }
-  }
   /* Under a finished reply: Copy, Reply and its time, while it is pointed
      at or focused; always there without hover, as on a phone. */
   .reply-actions {
@@ -193,7 +158,9 @@
     transition: opacity 0.15s;
   }
   .message-assistant:hover > .reply-actions,
-  .message-assistant:focus-within > .reply-actions {
+  .message-assistant:focus-within > .reply-actions,
+  .message-user-group:hover > .reply-actions,
+  .message-user-group:focus-within > .reply-actions {
     opacity: 1;
   }
   @media (hover: none) {

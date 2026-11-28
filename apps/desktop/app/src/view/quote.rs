@@ -1,8 +1,9 @@
 //! Quotes in the chat: the bar inside a message that quotes an earlier one,
-//! the action that quotes a message, and the quote waiting above the draft.
+//! the actions under a message that quote it, and the quote waiting above
+//! the draft.
 //!
 //! Mirrors `apps/web/src/domains/conversations/presentation/quote.tsx` and
-//! the `.message-quote`, `.message-actions` and `.composer-quote` rules in
+//! the `.message-quote`, `.reply-actions` and `.composer-quote` rules in
 //! `chat.css`.
 
 use raphie_core::contracts::{Quote, QuoteAuthor};
@@ -79,54 +80,26 @@ pub fn bar(s: &Ui, quote: &Quote, look: &Look) -> El {
     })
 }
 
-/// The action that quotes a message, shown while the message is pointed at.
-pub fn action(key: String, turn_id: &str, author: QuoteAuthor, text_: &str, t: &Theme) -> El {
-    let (turn_id, text_) = (turn_id.to_owned(), text_.to_owned());
-    let button = row()
-        .key(key)
-        .role("button")
-        .label("Quote")
-        .px(7.0)
-        .py(3.0)
-        .gap(4.0)
-        .center_y()
-        .radius(7.0)
-        .fill(t.card)
-        .border(1.0, t.border)
-        .hover(t.hover)
-        .focus_ring(2.0, 2.0, t.accent)
-        // Hidden until the message is pointed at or focused.
-        .group_opacity(0.0, 1.0)
-        .child(
-            icon(&icons::CORNER_UP_LEFT, 12.0)
-                .color(t.muted_foreground)
-                .a11y_hidden(),
-        )
-        .child(
-            text("Quote")
-                .font(font(11.5, 500.0))
-                .color(t.muted_foreground)
-                .a11y_hidden(),
-        );
-    // One handler: a second would replace the first. Quoting puts the caret
-    // in the draft that will quote.
-    button.on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
-        s.quote(&turn_id, author, &text_);
-        tx.focus("rd-composer", false);
-    })
-}
-
-/// Under a finished reply, shown while it is pointed at: copy its text,
-/// reply to it (the next message quotes it), and when it was said, with what
-/// it cost on hover. A reply with no words has only its time. Mirrors
+/// Under a message, shown while it is pointed at: copy its text, reply to it
+/// (the next message quotes it), and when it was said, with what it cost on
+/// hover. A message with no words has only its time, and one that cannot be
+/// quoted yet (`quotable` false, as a queued message) has no Reply. Mirrors
 /// `reply-actions.tsx` on the web.
 pub fn reply_actions(
     s: &Ui,
     turn_id: &str,
+    author: QuoteAuthor,
     text_: &str,
+    quotable: bool,
     said: Option<(i64, Option<String>)>,
     t: &Theme,
 ) -> El {
+    let (who, row_key) = match author {
+        QuoteAuthor::Bot => ("bot", "reply"),
+        QuoteAuthor::Owner => ("owner", "turn"),
+    };
+    // The owner's message and the reply share a turn; Copied marks one.
+    let copy_key = format!("{who}-{turn_id}");
     let button = |key: String, label: &'static str, glyph: &'static rune::Icon| {
         row()
             .key(key)
@@ -142,11 +115,11 @@ pub fn reply_actions(
             .child(icon(glyph, 12.0).color(t.muted_foreground).a11y_hidden())
     };
     let copied = text_.to_owned();
-    let copy_id = turn_id.to_owned();
     // Just copied: a check for a moment, as on the web.
     let just_copied = s.copied.as_ref().is_some_and(|(id, at)| {
-        id == turn_id && crate::format::now_ms() - at < crate::state::COPIED_FOR_MS
+        *id == copy_key && crate::format::now_ms() - at < crate::state::COPIED_FOR_MS
     });
+    let copy_id = copy_key;
     let (copy_label, copy_glyph) = if just_copied {
         ("Copied", &icons::CHECK)
     } else {
@@ -154,44 +127,49 @@ pub fn reply_actions(
     };
     let (reply_id, reply_text) = (turn_id.to_owned(), text_.to_owned());
     let mut actions = row()
-        .key(format!("rd-reply-actions-{turn_id}"))
+        .key(format!("rd-{row_key}-actions-{turn_id}"))
         .mt(6.0)
-        .ml(-4.0)
         .gap(2.0)
         .center_y()
         // Hidden until the message is pointed at or focused.
         .group_opacity(0.0, 1.0);
-    // A reply with no words has only its time.
+    // Copy's icon flush with the reply's left edge, past its padding; under
+    // the owner's bubble the time ends the row, flush on the right.
+    if author == QuoteAuthor::Bot {
+        actions = actions.ml(-4.0);
+    }
+    // A message with no words has only its time.
     if !text_.trim().is_empty() {
-        actions = actions
-            .child(
-                button(format!("rd-copy-bot-{turn_id}"), copy_label, copy_glyph).on_press_tx(
-                    move |s: &mut Ui, tx: &mut Tx| {
-                        tx.copy(copied.clone());
-                        s.copied = Some((copy_id.clone(), crate::format::now_ms()));
-                        // Back to Copy once the moment has passed.
-                        tx.wake_after(std::time::Duration::from_millis(
-                            crate::state::COPIED_FOR_MS as u64 + 50,
-                        ));
-                    },
-                ),
-            )
-            .child(
+        actions = actions.child(
+            button(format!("rd-copy-{who}-{turn_id}"), copy_label, copy_glyph).on_press_tx(
+                move |s: &mut Ui, tx: &mut Tx| {
+                    tx.copy(copied.clone());
+                    s.copied = Some((copy_id.clone(), crate::format::now_ms()));
+                    // Back to Copy once the moment has passed.
+                    tx.wake_after(std::time::Duration::from_millis(
+                        crate::state::COPIED_FOR_MS as u64 + 50,
+                    ));
+                },
+            ),
+        );
+        if quotable {
+            actions = actions.child(
                 button(
-                    format!("rd-quote-bot-{turn_id}"),
+                    format!("rd-quote-{who}-{turn_id}"),
                     "Reply",
                     &icons::CORNER_UP_LEFT,
                 )
                 // Replying puts the caret in the draft that will quote.
                 .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
-                    s.quote(&reply_id, QuoteAuthor::Bot, &reply_text);
+                    s.quote(&reply_id, author, &reply_text);
                     tx.focus("rd-composer", false);
                 }),
             );
+        }
     }
     if let Some((at, usage)) = said {
         let mut time = text(crate::format::clock(at))
-            .key(format!("rd-reply-time-{turn_id}"))
+            .key(format!("rd-{row_key}-time-{turn_id}"))
             .font(font(11.5, 400.0))
             .color(t.faint)
             .single_line()

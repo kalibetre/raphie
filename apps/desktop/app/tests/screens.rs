@@ -6385,6 +6385,16 @@ fn a_message_is_quoted_from_its_action_and_sent_with_the_quote() {
         // Each message offers Quote: the bot's and the owner's.
         assert!(rt.find(&format!("rd-quote-bot-{first}")).is_some());
         assert!(rt.find(&format!("rd-quote-owner-{first}")).is_some());
+        // The owner's Copy, Reply and time sit under their bubble, as a
+        // reply's do, ending at its right edge.
+        assert!(rt.find(&format!("rd-copy-owner-{first}")).is_some());
+        let line = element(&rt, &format!("rd-turn-{first}")).rect;
+        let actions = element(&rt, &format!("rd-turn-actions-{first}")).rect;
+        assert!(actions[1] > line[1], "{actions:?} {line:?}");
+        assert!(
+            (actions[0] + actions[2] - (line[0] + line[2])).abs() < 1.0,
+            "{actions:?} {line:?}"
+        );
         click(&mut rt, &format!("rd-quote-bot-{first}"));
         assert_eq!(
             rt.state.quoting.as_ref().map(|q| q.author),
@@ -6910,7 +6920,7 @@ fn copying_a_reply_shows_a_check_for_a_moment() {
     click(&mut rt, key);
     assert_eq!(
         rt.state.copied.as_ref().map(|(id, _)| id.as_str()),
-        Some("t1")
+        Some("bot-t1")
     );
     assert_eq!(element(&rt, key).label.as_deref(), Some("Copied"));
     // Once the moment has passed, the next poll puts it back by itself.

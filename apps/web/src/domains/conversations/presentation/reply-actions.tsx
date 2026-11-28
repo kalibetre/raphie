@@ -5,9 +5,9 @@ import { copyText } from "../../../shared/browser/clipboard";
 import { Button } from "../../../shared/ui/button";
 
 /**
- * Under a finished reply, shown while it is pointed at: copy its text, reply
- * to it (the next message quotes it), and when it was said, with what it
- * cost on hover.
+ * Under a message (a finished reply or the owner's own), shown while it is
+ * pointed at: copy its text, reply to it (the next message quotes it), and
+ * when it was said, with what it cost on hover.
  */
 export function ReplyActions({
   text,

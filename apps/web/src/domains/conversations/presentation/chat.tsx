@@ -46,7 +46,7 @@ import {
   remarkMentions,
   remarkSkills,
 } from "./handoffs/mention-markdown";
-import { messageId, QuoteAction, QuoteBar, showMessage } from "./quote";
+import { messageId, QuoteBar, showMessage } from "./quote";
 import { ReplyActions } from "./reply-actions";
 import { SelfUpdateNotes } from "./self-update-notes";
 import { ShownCard } from "./shown-card";
@@ -365,53 +365,58 @@ export function Chat({
       return (
         <div key={message.id} className="turn-user">
           {divider}
-          <article
-            className="message message-user"
-            id={turn ? messageId(turn.id, "owner") : undefined}
-            data-queued={turn?.queueMode ? true : undefined}
-          >
-            {turn?.quote && (
-              <QuoteBar quote={turn.quote} botName={author.name} />
-            )}
-            <div className="markdown">
-              <ReactMarkdown
-                components={mentions.components}
-                remarkPlugins={mentions.plugins}
-              >
-                {text}
-              </ReactMarkdown>
-            </div>
-            {turn?.attachments?.length ? (
-              <ul
-                className="message-attachments"
-                aria-label="Message attachments"
-              >
-                {turn.attachments.map((file) => (
-                  <li key={file.id}>
-                    <AttachmentCard
-                      file={file}
-                      workspace={workspace}
-                      onError={() =>
-                        setControlError(
-                          "Could not download this attachment. Please retry.",
-                        )
-                      }
-                    />
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+          <div className="message-user-group">
+            <article
+              className="message message-user"
+              id={turn ? messageId(turn.id, "owner") : undefined}
+              data-queued={turn?.queueMode ? true : undefined}
+            >
+              {turn?.quote && (
+                <QuoteBar quote={turn.quote} botName={author.name} />
+              )}
+              <div className="markdown">
+                <ReactMarkdown
+                  components={mentions.components}
+                  remarkPlugins={mentions.plugins}
+                >
+                  {text}
+                </ReactMarkdown>
+              </div>
+              {turn?.attachments?.length ? (
+                <ul
+                  className="message-attachments"
+                  aria-label="Message attachments"
+                >
+                  {turn.attachments.map((file) => (
+                    <li key={file.id}>
+                      <AttachmentCard
+                        file={file}
+                        workspace={workspace}
+                        onError={() =>
+                          setControlError(
+                            "Could not download this attachment. Please retry.",
+                          )
+                        }
+                      />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </article>
+            {/* Copy, Reply and when it was sent, under it as under a reply. */}
             {turn && (
-              <time dateTime={new Date(turn.createdAt).toISOString()}>
-                {time(turn.createdAt)}
-              </time>
-            )}
-            {turn && onQuote && text.trim() && !turn.queueMode && (
-              <QuoteAction
-                onQuote={() => onQuote(quoteOf(turn.id, "owner", text))}
+              <ReplyActions
+                text={text}
+                at={turn.createdAt}
+                time={time(turn.createdAt)}
+                onReply={
+                  onQuote && !turn.queueMode
+                    ? () => onQuote(quoteOf(turn.id, "owner", text))
+                    : undefined
+                }
               />
             )}
-          </article>
+          </div>
           {turn?.queueMode && (
             <div className="message-queue-controls">
               <span>
