@@ -69,8 +69,8 @@ _Avoid_: Conversation; session as something the owner picks or starts.
 
 **Work item**: Something a bot is keeping track of for longer than one turn:
 a request with follow-ups, a scheduled job, or a handoff, sent or received. It has a
-title, a status, notes and its latest result, and the bot keeps its list of
-open work items in mind in every turn of the chat. The bot opens and closes
+title, a status, notes and its latest result. Each message in the chat tells
+the bot how many items are open, and it looks them up when it needs them. The bot opens and closes
 work items itself; the owner can also open, rename, close or drop one. Work
 that needs a background session keeps that one session for as long as the item
 is open, so follow-ups keep its context. Requests settled in one turn never

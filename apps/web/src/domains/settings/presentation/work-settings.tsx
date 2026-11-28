@@ -361,7 +361,7 @@ export function WorkSettings({
             <DialogDescription>
               {draft?.id
                 ? `Update what ${bot} is keeping track of.`
-                : `Something for ${bot} to keep track of. It sees new items with your next message.`}
+                : `Something for ${bot} to keep track of. It looks items up when your messages call for it.`}
             </DialogDescription>
           </DialogHeader>
           <form

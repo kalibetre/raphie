@@ -1,11 +1,5 @@
 import type { WorkActor, WorkItem, WorkStatus } from "@raphie/contracts";
 
-/** The most open items listed with each message; `work_list` shows the rest. */
-export const MAX_LISTED = 20;
-
-/** About 1,500 tokens: the most the list adds to a message. */
-const MAX_LIST_CHARS = 6_000;
-
 export const LIMITS = {
   title: 80,
   waitingOn: 120,
@@ -94,28 +88,44 @@ function moreLine(left: readonly WorkItem[], hint: string) {
 }
 
 /**
- * The open items, sent with each of the chat's messages, in `byAttention`
- * order: at most `MAX_LISTED` and about 1,500 tokens, saying how many more
- * there are. Empty when nothing is open.
+ * One line sent with each of the chat's messages: how many items are open
+ * and where they stand, so the bot knows to look them up with work_list or
+ * work_read. The items themselves stay out of the history, which would
+ * otherwise hold a copy of the list for every message. Empty when nothing
+ * is open.
  */
 export function openWorkContext(items: readonly WorkItem[]) {
-  const open = items.filter((item) => isOpen(item.status)).sort(byAttention);
+  const open = items.filter((item) => isOpen(item.status));
   if (!open.length) return "";
-  const lines: string[] = [];
-  let size = 0;
-  for (const item of open.slice(0, MAX_LISTED)) {
-    const line = workLine(item);
-    if (size + line.length > MAX_LIST_CHARS) break;
-    lines.push(line);
-    size += line.length + 1;
-  }
-  const left = open.slice(lines.length);
-  return (
-    `[Open work (${open.length}); work_read shows one in full]\n` +
-    lines.join("\n") +
-    (left.length ? `\n${moreLine(left, "use work_list")}` : "") +
-    "\n"
-  );
+  const count = (n: number, one: string, many = one) =>
+    n ? [`${n} ${n === 1 ? one : many}`] : [];
+  const running = open.filter((item) => item.run);
+  const resting = open.filter((item) => !item.run);
+  // A job's item counts as a job whatever its status: a paused one is not
+  // blocked on the owner.
+  const jobs = resting.filter((item) => item.origin?.kind === "job");
+  const own = resting.filter((item) => item.origin?.kind !== "job");
+  const parts = [
+    ...count(running.length, "running"),
+    ...count(own.filter((item) => item.status === "waiting").length, "waiting"),
+    ...count(own.filter((item) => item.status === "active").length, "active"),
+    ...count(jobs.length, "scheduled job", "scheduled jobs"),
+    ...count(
+      own.filter((item) => item.status === "deferred").length,
+      "deferred",
+    ),
+  ];
+  return `[Open work: ${open.length} item${open.length === 1 ? "" : "s"} (${parts.join(", ")}); work_list shows them.]\n`;
+}
+
+/**
+ * A title as two titles are compared: case, spacing, punctuation and
+ * Unicode form aside, after the same cut the title gets when stored. A
+ * title of only symbols is compared as written.
+ */
+export function titleKey(title: string) {
+  const stored = clip(title, LIMITS.title).normalize("NFKC").toLowerCase();
+  return stored.replace(/[^\p{L}\p{N}]+/gu, " ").trim() || stored.trim();
 }
 
 /**

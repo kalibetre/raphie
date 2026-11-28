@@ -922,8 +922,9 @@ test("the result's turn sees the sender's item already settled", async () => {
     const request = seen.findLast((text) =>
       text.includes("Compare memory backends"),
     )!;
-    expect(request).toContain("handed to Research");
-    expect(request).not.toContain("waiting on Research to finish");
+    // The count with the result already has the item no longer waiting.
+    const line = request.split("\n").find((l) => l.startsWith("[Open work"));
+    expect(line).toStartWith("[Open work: 1 item (1 active)");
   } finally {
     await app.close();
   }
