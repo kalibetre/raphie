@@ -2216,6 +2216,10 @@ pub struct WorkResult {
     pub at: i64,
     #[serde(default)]
     pub turn_id: Option<String>,
+    /// How the run behind it ended: "completed", "failed" or "cancelled".
+    /// A result the bot or owner wrote has none.
+    #[serde(default)]
+    pub outcome: Option<String>,
 }
 
 /// `WorkItem` in `packages/contracts/src/bots/work.ts`: something a bot is

@@ -20,8 +20,16 @@ export type WorkItem = {
   sourceTurnId?: string;
   /** The bot's short running notes. */
   notes: string;
-  /** The latest result, and the chat turn that carried it. */
-  result?: { text: string; at: number; turnId?: string };
+  /**
+   * The latest result, and the chat turn that carried it. `outcome` is how
+   * the run behind it ended; a result the bot or owner wrote has none.
+   */
+  result?: {
+    text: string;
+    at: number;
+    turnId?: string;
+    outcome?: "completed" | "failed" | "cancelled";
+  };
   /**
    * Where it came from, when not from the chat: a scheduled job, or a task
    * handed to another bot (`handoff-sent`) or from one (`handoff-received`).

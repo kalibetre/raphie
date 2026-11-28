@@ -53,7 +53,7 @@ use crate::profile::{NEW_BOT, ProfileDraft};
 use crate::sandbox::SandboxDraft;
 use crate::sections::{BotSection, Page};
 use crate::skills::{SkillEditor, SkillsMode, SkillsView};
-use crate::work::WorkForm;
+use crate::work::{WorkForm, WorkView};
 
 /// The fixture's web host: the default for a first launch from a checkout.
 /// The test fixture's web host (`bun run dev:web:fixture`), which the dev
@@ -456,6 +456,8 @@ pub struct Ui {
     jobs_asked_at: f64,
     /// The "New item" or "Edit item" dialog on Settings → Work.
     pub work_form: WorkForm,
+    /// The Work page's search, filter and what it shows open.
+    pub work_view: WorkView,
     /// When the Work page last asked for its items, on the frame clock.
     work_asked_at: f64,
     /// The frame clock when the Workspace page last asked for its folder.
@@ -647,6 +649,7 @@ impl Ui {
             job: JobForm::new_at(0),
             jobs_asked_at: 0.0,
             work_form: WorkForm::default(),
+            work_view: WorkView::default(),
             work_asked_at: 0.0,
             delegates_open: false,
             open_reports: HashSet::new(),
@@ -1608,18 +1611,22 @@ impl Ui {
     }
 
     /// Brings the item a link asked for into view, once the Work page has it.
-    fn reveal_work_item(&mut self, tx: &mut Tx) {
+    pub fn reveal_work_item(&mut self, tx: &mut Tx) {
         let (Some(id), false) = (&self.work_focus, self.work_focus_shown) else {
             return;
         };
-        let loaded = self.model.work.values().any(|lists| {
+        let found = self.model.work.values().find_map(|lists| {
+            let closed = lists.closed.iter().position(|item| &item.id == id);
             lists
                 .open
                 .iter()
-                .chain(&lists.closed)
-                .any(|item| &item.id == id)
+                .find(|item| &item.id == id)
+                .or_else(|| closed.map(|at| &lists.closed[at]))
+                .map(|item| (item.clone(), closed))
         });
-        if loaded {
+        if let Some((item, closed)) = found {
+            // Opened, with its group unfolded, then brought into view.
+            self.work_view.reveal(&item, closed);
             tx.scroll_into_view(format!("rd-work-{id}"));
             self.work_focus_shown = true;
         }
@@ -2210,8 +2217,15 @@ impl Ui {
             }
             if *section == BotSection::Work {
                 self.work_form = WorkForm::default();
+                self.work_view = WorkView::default();
                 self.model.work_change_error = None;
+                // Run now's errors show here; one from Scheduled jobs does not.
+                self.model.job_error = None;
                 self.command(Command::LoadWork {
+                    bot_id: bot_id.clone(),
+                });
+                // A job's item shows the job's prompt.
+                self.command(Command::LoadJobs {
                     bot_id: bot_id.clone(),
                 });
             }
@@ -3270,6 +3284,44 @@ impl Ui {
         }
     }
 
+    /// Opens `id` on the Work page, closing the item open before; or closes it.
+    pub fn toggle_work_item(&mut self, id: &str) {
+        let view = &mut self.work_view;
+        // A closed item opens again with its long texts held short, as on the web.
+        if let Some(was) = view.open.take() {
+            let prefix = format!("{was}:");
+            view.whole.retain(|key| !key.starts_with(&prefix));
+            if was == id {
+                return;
+            }
+        }
+        view.open = Some(id.to_owned());
+    }
+
+    /// Runs a work item's scheduled job now, from the Work page.
+    pub fn run_work_job(&mut self, job_id: &str) {
+        let Some(bot_id) = self.work_bot() else {
+            return;
+        };
+        if self.model.begin_change_job() {
+            self.command(Command::ChangeJob {
+                bot_id,
+                id: job_id.to_owned(),
+                action: JobAction::Run,
+            });
+        }
+    }
+
+    /// Leaves Work for Scheduled jobs, where a job's item is changed.
+    pub fn edit_work_job(&mut self) {
+        if let Some(bot_id) = self.work_bot() {
+            self.open_settings(Some(Page::Bot {
+                bot_id,
+                section: BotSection::Jobs,
+            }));
+        }
+    }
+
     /// Marks an item done, drops it, or reopens it.
     pub fn set_work_status(&mut self, id: &str, status: WorkStatus) {
         let Some(bot_id) = self.work_bot() else {
@@ -3300,7 +3352,13 @@ impl Ui {
         self.work_asked_at = clock;
         // Not while a change is on its way: its answer brings the lists.
         if !self.model.changing_work {
-            self.command(Command::LoadWork { bot_id });
+            self.command(Command::LoadWork {
+                bot_id: bot_id.clone(),
+            });
+        }
+        // A job saved meanwhile gets an item, which shows the job's prompt.
+        if !self.model.changing_job {
+            self.command(Command::LoadJobs { bot_id });
         }
         true
     }

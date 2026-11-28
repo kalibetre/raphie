@@ -80,7 +80,7 @@
     color: var(--muted-foreground);
   }
   /* A work item a link asked for, marked for a moment on the Work page. */
-  .work-item[data-focused] {
+  .work-row[data-focused] {
     outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
     outline-offset: 3px;
   }

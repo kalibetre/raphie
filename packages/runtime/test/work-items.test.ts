@@ -1109,6 +1109,8 @@ test("background work runs in the item's own session and its result comes back t
     assert.equal(result.status, "done");
     assert.equal(item.result?.turnId, result.id);
     assert.match(item.result!.text, /Find three venues/);
+    // The item keeps how its run ended, for the Work page.
+    assert.equal(item.result?.outcome, "completed");
 
     // A follow-up keeps the item's session.
     await say("start it");
@@ -1180,6 +1182,7 @@ test("the owner cancels background work, and closing an item mid-run keeps its r
     await until(async () => !(await app.work.get("w-1"))?.run);
     assert.equal((await results()).length, 1);
     assert.match((await app.work.get("w-1"))!.result!.text, /cancelled/);
+    assert.equal((await app.work.get("w-1"))!.result!.outcome, "cancelled");
   } finally {
     release.resolve();
     await done();

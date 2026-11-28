@@ -172,7 +172,12 @@ Each item has a short id such as `w-12`, a title, and a status. It is **active**
 - **Handoffs** are items on both sides: a task the bot hands another bot from your chat waits on that bot, and a task it receives runs in its own session; see [Handoffs](/guides/handoffs/#as-work-items).
 - **Closed items** are kept, listed apart from open ones.
 
-The bot opens, updates and closes items itself. Under **Settings → Work**, you can add an item, edit its title and notes, mark it done, drop it, or reopen a closed one. A scheduled job's item changes only with its job under **Scheduled jobs**. A handoff's item reopens when the bot sends a follow-up. The bot reads your changes with your next message.
+The bot opens, updates and closes items itself. **Settings → Work**, in the web workspace and the desktop app, lists them one line each: the title, then what the item waits on and its latest result.
+
+- **Groups:** **Working now** for items with background work running, then **Waiting**, then **Open**. **Parked** (deferred items) and **Done** (finished and dropped ones, newest first) stay folded until you open them, or while a search or filter is on, when they show what it found. Within a group, items come in the order the bot sees them: its own requests, waits and handoffs before scheduled jobs, the most recently changed first.
+- **Finding one:** search matches every word you type against an item's title, notes, latest result, what it waits on, its id and the other bot of a handoff. **All**, **From chat**, **Jobs** and **Handoffs** narrow the list to where items came from; their counts are of open items.
+- **Opening one:** press an item to see its actions, its details, its latest result and its notes. Only one item is open at a time. Its title and actions stay at the top while you scroll its notes. A scheduled job's item shows the job's prompt instead of notes. Notes or a prompt taller than about ten lines is cut short until you choose **Show all**.
+- **Changing one:** you can add an item, edit its title and notes, mark it done, defer it, drop it, or reopen a closed one. A scheduled job's item changes only with its job: **Run now** runs it and **Edit job** opens **Scheduled jobs**. A handoff's item reopens when the bot sends a follow-up. The bot reads your changes with your next message.
 
 ### Reminders for work items
 
@@ -196,8 +201,8 @@ Say “Snooze the design doc reminder until Monday at 9 am” to move the remind
 
 For work that takes a while, such as research, comparing options or drafting something long, the bot can start it in the background instead of in its reply. The work runs in the item's own session, apart from your chat, so the chat stays quick and the item keeps its own context: a follow-up on the same item continues where the last run left off.
 
-- **While it runs:** the item shows **Working** under **Settings → Work**, and you can keep talking to the bot. **Stop** in the chat stops only the chat's reply; **Cancel run** on the item stops its background work.
-- **When it ends:** the bot tells you what came back, in a message of its own. Under its name, a tab names the item and quotes the request that started it, with a stamp: **Done**, **Failed** or **Cancelled**. Pressing the tab opens that item under **Settings → Work**. **Reply**, under the message while you point at it, quotes the whole reply. The item keeps the result as its latest.
+- **While it runs:** the item shows **Working** under **Settings → Work**, and you can keep talking to the bot. **Stop** in the chat stops only the chat's reply; **Stop run** on the item stops its background work.
+- **When it ends:** the bot tells you what came back, in a message of its own. Under its name, a tab names the item and quotes the request that started it, with a stamp: **Done**, **Failed** or **Cancelled**. Pressing the tab opens that item under **Settings → Work**. **Reply**, under the message while you point at it, quotes the whole reply. The item keeps the result as its latest, and its details say how the last run ended.
 - **Closing a running item**, on the Work page or by asking the bot, stops its work, and the chat isn't told what came of it; the item still keeps the result.
 - **Approvals and questions** from background work dock on the composer with the chat's own, under the work item's title (see [Questions and approvals](#questions-and-approvals)), and the end of the chat marks each one. Once you answer one, or it runs out of time, the mark becomes a receipt in the chat where that happened, and stays for a day. They also count at the top of the sidebar. This covers every open work item with a session of its own: background runs, scheduled jobs and tasks other bots hand this one. A receipt stays even after its item is closed.
 - An item runs one piece of background work at a time. Its session is kept while the item exists.

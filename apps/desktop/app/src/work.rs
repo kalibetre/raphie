@@ -1,9 +1,12 @@
-//! The "New item" and "Edit item" dialog on Settings → Work.
+//! Settings → Work: how the list is searched, filtered and grouped, what
+//! the page shows open, and the "New item" and "Edit item" dialog.
 //!
-//! Mirrors the draft in `apps/web/src/domains/settings/presentation/
-//! work-settings.tsx`.
+//! Mirrors `apps/web/src/domains/settings/application/work-list.ts` and the
+//! draft in `apps/web/src/domains/settings/presentation/work-settings.tsx`.
 
-use raphie_core::contracts::{WorkChange, WorkItem};
+use std::collections::{HashMap, HashSet};
+
+use raphie_core::contracts::{WorkChange, WorkItem, WorkStatus};
 use rune::TextEdit;
 
 use crate::jobs::{local_fields, local_moment};
@@ -121,5 +124,257 @@ impl WorkForm {
     /// Whether there is a title to save.
     pub fn is_complete(&self) -> bool {
         !self.title.text.trim().is_empty()
+    }
+}
+
+/// How many closed items show before "Show more".
+pub const CLOSED_PAGE: usize = 20;
+
+/// Where an item came from, as the Work page filters it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkSource {
+    Chat,
+    Job,
+    Handoff,
+}
+
+impl WorkSource {
+    pub fn of(item: &WorkItem) -> WorkSource {
+        match item.origin.as_ref().map(|o| o.kind.as_str()) {
+            Some("job") => WorkSource::Job,
+            Some(kind) if kind.starts_with("handoff") => WorkSource::Handoff,
+            _ => WorkSource::Chat,
+        }
+    }
+}
+
+/// What the Work page shows: its search, filter, the one open item, and
+/// which folded groups and long texts are unfolded.
+pub struct WorkView {
+    pub query: TextEdit,
+    /// `None` for every source.
+    pub source: Option<WorkSource>,
+    /// The item shown open; one at a time.
+    pub open: Option<String>,
+    pub show_parked: bool,
+    pub show_closed: bool,
+    pub closed_shown: usize,
+    /// Long prompts and notes shown whole, as "w-1:prompt".
+    pub whole: HashSet<String>,
+    /// How tall each prompt or notes is drawn, by the same id, so only
+    /// text that runs past [`CLAMP_HEIGHT`] is held to it.
+    pub heights: HashMap<String, f32>,
+}
+
+/// How tall a prompt or notes is drawn before "Show all".
+pub const CLAMP_HEIGHT: f32 = 184.0;
+
+impl Default for WorkView {
+    fn default() -> WorkView {
+        WorkView {
+            query: TextEdit::new(""),
+            source: None,
+            open: None,
+            show_parked: false,
+            show_closed: false,
+            closed_shown: CLOSED_PAGE,
+            whole: HashSet::new(),
+            heights: HashMap::new(),
+        }
+    }
+}
+
+impl WorkView {
+    /// Whether the search or a filter narrows the list.
+    pub fn narrowed(&self) -> bool {
+        !self.query.text.trim().is_empty() || self.source.is_some()
+    }
+
+    /// Whether `item` passes the filter and the search.
+    pub fn shows(&self, item: &WorkItem) -> bool {
+        self.source
+            .is_none_or(|source| WorkSource::of(item) == source)
+            && matches(item, &self.query.text)
+    }
+
+    /// Opens `item` as a link asks: the list cleared of filters, and its
+    /// group unfolded far enough to show it at `closed_at` among the closed.
+    pub fn reveal(&mut self, item: &WorkItem, closed_at: Option<usize>) {
+        self.query = TextEdit::new("");
+        self.source = None;
+        self.open = Some(item.id.clone());
+        if item.status == WorkStatus::Deferred {
+            self.show_parked = true;
+        }
+        if let Some(at) = closed_at {
+            self.show_closed = true;
+            self.closed_shown = self.closed_shown.max(at + 1);
+        }
+    }
+}
+
+/// True when the item's title, notes, result, waiting reason, id or other
+/// bot has every word of `query`, ignoring case.
+pub fn matches(item: &WorkItem, query: &str) -> bool {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return true;
+    }
+    let other = item
+        .origin
+        .as_ref()
+        .and_then(|o| o.bot.as_ref())
+        .map(|bot| bot.name.as_str());
+    let text = [
+        Some(item.id.as_str()),
+        Some(item.title.as_str()),
+        Some(item.notes.as_str()),
+        item.waiting_on.as_deref(),
+        item.result.as_ref().map(|r| r.text.as_str()),
+        other,
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("\n")
+    .to_lowercase();
+    words.iter().all(|word| text.contains(word.as_str()))
+}
+
+/// Open items in the page's groups, each most recently changed first.
+#[derive(Default)]
+pub struct OpenGroups<'a> {
+    pub working: Vec<&'a WorkItem>,
+    pub waiting: Vec<&'a WorkItem>,
+    pub active: Vec<&'a WorkItem>,
+    pub parked: Vec<&'a WorkItem>,
+}
+
+/// Running first, then those waiting, then the rest that are active, then
+/// parked ones. A status this app doesn't know counts as active. Within a
+/// group, as the bot ranks them: its own requests, waits and handoffs before
+/// scheduled jobs, each most recently changed first.
+pub fn group_open<'a>(items: impl IntoIterator<Item = &'a WorkItem>) -> OpenGroups<'a> {
+    let mut recent: Vec<&WorkItem> = items.into_iter().collect();
+    recent.sort_by_key(|item| {
+        (
+            WorkSource::of(item) == WorkSource::Job,
+            std::cmp::Reverse(item.updated_at),
+        )
+    });
+    let mut groups = OpenGroups::default();
+    for item in recent {
+        let group = if item.run.is_some() {
+            &mut groups.working
+        } else {
+            match item.status {
+                WorkStatus::Waiting => &mut groups.waiting,
+                WorkStatus::Deferred => &mut groups.parked,
+                _ => &mut groups.active,
+            }
+        };
+        group.push(item);
+    }
+    groups
+}
+
+/// The line under an item's title: what it waits on, and its latest result's
+/// (else its notes') first line of prose, past Markdown headings and without
+/// list marks or emphasis.
+pub fn summary(item: &WorkItem) -> (Option<&str>, Option<String>) {
+    let waiting = (item.status == WorkStatus::Waiting)
+        .then_some(item.waiting_on.as_deref())
+        .flatten();
+    let source = item
+        .result
+        .as_ref()
+        .map_or(item.notes.as_str(), |r| r.text.as_str());
+    let said = source
+        .lines()
+        .map(|line| {
+            let line = line.trim_start();
+            let line = ["- ", "* ", "+ ", "> "]
+                .iter()
+                .find_map(|mark| line.strip_prefix(mark))
+                .or_else(|| {
+                    let digits = line.find(|c: char| !c.is_ascii_digit())?;
+                    (digits > 0).then(|| line[digits..].strip_prefix(". "))?
+                })
+                .unwrap_or(line);
+            line.replace(['*', '_', '`'], "").trim().to_owned()
+        })
+        .find(|line| !line.is_empty() && !line.starts_with('#'));
+    (waiting, said)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: &str, extra: serde_json::Value) -> WorkItem {
+        let mut value = serde_json::json!({
+            "id": id, "title": id, "status": "active", "notes": "",
+            "opened": { "at": 1, "by": "owner" }, "updatedAt": 1,
+        });
+        for (key, field) in extra.as_object().unwrap() {
+            value[key] = field.clone();
+        }
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn open_items_group_by_where_they_stand_newest_change_first() {
+        let items = [
+            item("w-1", serde_json::json!({})),
+            item("w-2", serde_json::json!({ "updatedAt": 2 })),
+            item("w-3", serde_json::json!({ "status": "waiting" })),
+            item(
+                "w-4",
+                serde_json::json!({ "status": "waiting", "run": { "startedAt": 1 } }),
+            ),
+            item("w-5", serde_json::json!({ "status": "deferred" })),
+            // A job changed last still follows the bot's own items.
+            item(
+                "w-6",
+                serde_json::json!({ "updatedAt": 9, "origin": { "kind": "job", "jobId": "j" } }),
+            ),
+        ];
+        let groups = group_open(&items);
+        let ids = |group: &[&WorkItem]| group.iter().map(|i| i.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&groups.working), ["w-4"]);
+        assert_eq!(ids(&groups.waiting), ["w-3"]);
+        assert_eq!(ids(&groups.active), ["w-2", "w-1", "w-6"]);
+        assert_eq!(ids(&groups.parked), ["w-5"]);
+    }
+
+    #[test]
+    fn search_matches_every_word_across_an_item() {
+        let it = item(
+            "w-7",
+            serde_json::json!({
+                "title": "Kitchen quotes", "notes": "Ortega is fastest",
+                "origin": { "kind": "handoff-sent", "handoffId": "h", "bot": { "id": "b", "name": "Researcher" } },
+            }),
+        );
+        assert!(matches(&it, "kitchen ORTEGA"));
+        assert!(matches(&it, "researcher"));
+        assert!(matches(&it, "w-7"));
+        assert!(!matches(&it, "kitchen plumbing"));
+        assert!(matches(&it, "  "));
+        assert_eq!(WorkSource::of(&it), WorkSource::Handoff);
+    }
+
+    #[test]
+    fn the_summary_is_the_first_line_of_prose() {
+        let it = item(
+            "w-1",
+            serde_json::json!({ "notes": "## What to check\n\n- **Acme** pricing\n" }),
+        );
+        assert_eq!(summary(&it).1.as_deref(), Some("Acme pricing"));
+        let waiting = item(
+            "w-2",
+            serde_json::json!({ "status": "waiting", "waitingOn": "you" }),
+        );
+        assert_eq!(summary(&waiting), (Some("you"), None));
     }
 }

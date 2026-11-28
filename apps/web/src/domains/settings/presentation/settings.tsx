@@ -136,7 +136,11 @@ export function Settings({
         ) : section === "workspace" ? (
           <WorkspaceFiles onSandbox={() => onParent("sandbox")} />
         ) : section === "work" ? (
-          <WorkSettings bot={name} focus={item} />
+          <WorkSettings
+            bot={name}
+            focus={item}
+            onJobs={() => onParent("jobs")}
+          />
         ) : section === "jobs" ? (
           <JobSettings />
         ) : section === "memory" ? (
