@@ -18,7 +18,9 @@ use crate::contracts::{
 pub struct ToolStep {
     /// The tool call's id (or the event's, when the journal has none).
     pub id: String,
-    /// The MCP server the tool belongs to, if it is an MCP tool.
+    /// The saved MCP connection the tool came from, by its id.
+    pub connection: Option<String>,
+    /// The namespace of a connection set in the environment.
     pub server: Option<String>,
     pub tool: String,
     pub started_at: i64,
@@ -56,12 +58,13 @@ pub fn tool_steps(
                     .summary
                     .strip_suffix(" started")
                     .unwrap_or(&event.summary);
-                let (server, tool) = split_mcp_name(name);
+                let (connection, server, tool) = split_mcp_name(name);
                 steps.push(ToolStep {
                     id: event
                         .operation_id
                         .clone()
                         .unwrap_or_else(|| event.id.to_string()),
+                    connection,
                     server: server.map(str::to_owned),
                     tool: tool.to_owned(),
                     started_at: event.at,
@@ -120,15 +123,38 @@ pub fn tool_steps(
     steps
 }
 
-/// `mcp_<server>_<tool>` is an MCP tool; anything else is a built-in tool.
-fn split_mcp_name(name: &str) -> (Option<&str>, &str) {
+/// A saved connection's tools are named for its id, `mcp_c_<id>_<tool>`;
+/// `mcp_<server>_<tool>` is a connection set in the environment; anything
+/// else is a built-in tool. Gives the connection's id, the server, and the
+/// tool.
+fn split_mcp_name(name: &str) -> (Option<String>, Option<&str>, &str) {
+    let saved = name
+        .strip_prefix("mcp_c_")
+        .and_then(|rest| rest.split_once('_'))
+        .filter(|(hex, tool)| {
+            hex.len() == 32
+                && hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+                && !tool.is_empty()
+        });
+    if let Some((hex, tool)) = saved {
+        // The id as saved, from the hyphenless form in the name.
+        let id = format!(
+            "{}-{}-{}-{}-{}",
+            &hex[..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..]
+        );
+        return (Some(id), None, tool);
+    }
     let parts = name
         .strip_prefix("mcp_")
         .and_then(|rest| rest.split_once('_'))
         .filter(|(server, tool)| !server.is_empty() && !tool.is_empty());
     match parts {
-        Some((server, tool)) => (Some(server), tool),
-        None => (None, name),
+        Some((server, tool)) => (None, Some(server), tool),
+        None => (None, None, name),
     }
 }
 
@@ -198,6 +224,7 @@ pub fn steps_by_turn<'a>(
         if let Some((_, steps)) = owner {
             steps.push(ToolStep {
                 id: approval.id.clone(),
+                connection: None,
                 server: Some(approval.server.clone()),
                 tool: approval.tool.clone(),
                 started_at: approval.created_at,
@@ -318,6 +345,17 @@ pub fn active_run_label(
     steps: &[ToolStep],
     activity: &[SessionActivity],
 ) -> String {
+    active_run_label_saying(live, steps, activity, None)
+}
+
+/// `active_run_label`, with `doing` saying in words what a running step is
+/// doing; without it, the label names the tool.
+pub fn active_run_label_saying(
+    live: Option<&LiveConversation>,
+    steps: &[ToolStep],
+    activity: &[SessionActivity],
+    doing: Option<&dyn Fn(&ToolStep) -> String>,
+) -> String {
     let latest = activity.iter().rev().find(|event| {
         matches!(
             event.kind.as_str(),
@@ -337,6 +375,9 @@ pub fn active_run_label(
         let step = steps
             .iter()
             .find(|step| Some(&step.id) == event.operation_id.as_ref());
+        if let (Some(step), Some(doing)) = (step, doing) {
+            return format!("{}…", doing(step));
+        }
         return match step {
             Some(ToolStep {
                 server: Some(server),
@@ -705,6 +746,43 @@ mod tests {
                 none(),
             ),
         ]
+    }
+
+    #[test]
+    fn a_saved_connections_tool_is_named_for_its_connection() {
+        let started = |name: &str| {
+            event(
+                1,
+                1,
+                Some("t"),
+                Some("op"),
+                "tool.started",
+                &format!("{name} started"),
+                serde_json::json!({}),
+            )
+        };
+        let saved = tool_steps(
+            "t",
+            &[started("mcp_c_0a575b9aefcd4d5ba880b653eed0dada_search")],
+            &[],
+        );
+        assert_eq!(
+            saved[0].connection.as_deref(),
+            Some("0a575b9a-efcd-4d5b-a880-b653eed0dada")
+        );
+        assert_eq!(
+            (saved[0].server.as_deref(), saved[0].tool.as_str()),
+            (None, "search")
+        );
+        let env = tool_steps("t", &[started("mcp_calendar_list_events")], &[]);
+        assert_eq!(
+            (
+                env[0].connection.as_deref(),
+                env[0].server.as_deref(),
+                env[0].tool.as_str()
+            ),
+            (None, Some("calendar"), "list_events")
+        );
     }
 
     #[test]

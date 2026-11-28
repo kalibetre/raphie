@@ -27,7 +27,7 @@ const SLACK = 2000;
 export function selfUpdateNotes(steps: ToolStep[]): SelfUpdateNote[] {
   return steps.flatMap((step) => {
     const kind = TOOLS[step.tool as keyof typeof TOOLS];
-    return kind && step.doneAt && !step.server
+    return kind && step.doneAt && !step.server && !step.connection
       ? [{ kind, id: step.id, startedAt: step.startedAt, doneAt: step.doneAt }]
       : [];
   });

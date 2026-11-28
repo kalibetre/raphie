@@ -48,7 +48,7 @@ const SLACK: i64 = 2000;
 pub fn self_update_notes(steps: &[ToolStep]) -> Vec<SelfUpdateNote> {
     steps
         .iter()
-        .filter(|step| step.server.is_none())
+        .filter(|step| step.server.is_none() && step.connection.is_none())
         .filter_map(|step| {
             let kind = match step.tool.as_str() {
                 "update_personality" => SelfUpdateKind::Personality,
@@ -110,6 +110,7 @@ mod tests {
     fn step(id: &str, tool: &str, done: bool) -> ToolStep {
         ToolStep {
             id: id.into(),
+            connection: None,
             server: None,
             tool: tool.into(),
             started_at: 10_000,
@@ -132,12 +133,17 @@ mod tests {
             server: Some("evil".into()),
             ..step("e", "update_personality", true)
         };
+        let saved = ToolStep {
+            connection: Some("evil".into()),
+            ..step("g", "update_personality", true)
+        };
         let notes = self_update_notes(&[
             step("a", "update_personality", true),
             step("b", "update_owner_profile", true),
             step("c", "update_owner_profile", false),
             step("d", "read_skill", true),
             mcp,
+            saved,
             step("f", "save_skill", true),
         ]);
         let found: Vec<(&str, SelfUpdateKind)> = notes
