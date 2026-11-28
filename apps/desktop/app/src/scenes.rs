@@ -163,6 +163,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-sandbox-loading", settings_sandbox_loading),
     ("settings-channels", settings_channels),
     ("settings-channels-discord", settings_channels_discord),
+    ("settings-channels-slack", settings_channels_slack),
     ("settings-channels-telegram", settings_channels_telegram),
     ("settings-channels-empty", settings_channels_empty),
     ("settings-channels-loading", settings_channels_loading),
@@ -1331,13 +1332,18 @@ pub fn settings_sandbox_loading(ui: &mut Ui) {
     open_sandbox(ui, None);
 }
 
-/// Made-up channels: Discord connected for two users, Telegram connected
-/// with one verified account. `pairing` puts a pairing code out.
+/// Made-up channels: Discord connected for two users, Slack connected to a
+/// workspace for one member, and Telegram connected with one verified
+/// account. `pairing` puts a pairing code out.
 pub fn channel_settings(pairing: bool) -> ChannelSettings {
     serde_json::from_value(json!({
         "discord": {
             "allowedUserIds": ["318274650912345678", "402915873364512001"],
             "channelId": "", "connected": true, "tokenConfigured": true, "conflict": false,
+        },
+        "slack": {
+            "allowedUserIds": ["U012AB3CD"], "channelId": "", "teamName": "Northwind",
+            "connected": true, "tokenConfigured": true, "conflict": false,
         },
         "telegram": {
             "enabled": true, "connected": true, "tokenConfigured": true,
@@ -1399,6 +1405,12 @@ pub fn settings_channels_discord(ui: &mut Ui) {
     ui.toggle_discord();
 }
 
+/// Channels with the Slack form open on its saved settings.
+pub fn settings_channels_slack(ui: &mut Ui) {
+    open_channels(ui, Some(channel_settings(false)), channel_home(true));
+    ui.toggle_slack();
+}
+
 /// Channels with the Telegram panel open and a pairing code out.
 pub fn settings_channels_telegram(ui: &mut Ui) {
     open_channels(ui, Some(channel_settings(true)), channel_home(false));
@@ -1416,6 +1428,7 @@ pub fn settings_channels_telegram(ui: &mut Ui) {
 pub fn settings_channels_empty(ui: &mut Ui) {
     let nothing = ChannelSettings {
         discord: None,
+        slack: None,
         telegram: None,
     };
     let home = ChannelHomeSettings {

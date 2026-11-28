@@ -26,12 +26,17 @@ Both the runtime and the web app are organised by domain, with layers (`domain`,
 - Source roots hold entrypoints only.
 - Do not hand-edit generated route trees.
 
+## Web and desktop parity
+
+The web workspace (`apps/web`) and the desktop app (`apps/desktop`) are two clients of the same runtime and must stay at feature parity. Any feature, setting, screen or behaviour added to or changed in one is added to or changed in the other in the same pull request, tested in both and checked on screen in both. A change that works in only one client is not finished. The only exceptions are the deliberate differences listed in [desktop development](apps/docs/src/content/docs/contribute/desktop-development.mdx), where each desktop file also names its web source at the top.
+
 ## UI work
 
-- Use shadcn components built on Base UI. Do not add Radix or native controls where a shadcn one exists.
-- Scope CSS to explicit class names. Never use `> div` or bare element descendant selectors, since they have stretched unrelated controls before.
-- Use the shared scroll area for scrolling regions; see [UI conventions](apps/docs/src/content/docs/contribute/ui-conventions.mdx).
-- Before reporting UI work as finished, look at every changed screen in light and dark mode at 2x zoom and at a mobile width. DOM metrics and small screenshots miss misalignment.
+- Web: use shadcn components built on Base UI. Do not add Radix or native controls where a shadcn one exists.
+- Web: scope CSS to explicit class names. Never use `> div` or bare element descendant selectors, since they have stretched unrelated controls before.
+- Web: use the shared scroll area for scrolling regions; see [UI conventions](apps/docs/src/content/docs/contribute/ui-conventions.mdx).
+- Desktop: match the web's look; take snapshots with the headless scenes (see desktop development).
+- Both: before reporting UI work as finished, look at every changed screen in light and dark mode at 2x zoom and at a mobile width. DOM metrics and small screenshots miss misalignment.
 
 ## Running and testing safely
 

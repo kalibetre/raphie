@@ -29,4 +29,13 @@ test("the manifest names the app after the bot, within Slack's limits", () => {
     `    display_name: ${"A".repeat(80)}\n`,
   );
   expect(slackManifest("   ")).toContain("  name: Raphie\n");
+
+  // Names YAML would read as a number, boolean or date stay text.
+  for (const name of ["007", "1.5", "true", "No", "2026-11-28"])
+    expect(slackManifest(name)).toContain(`  name: "${name}"\n`);
+
+  // Cut by characters, never mid-emoji, as the desktop app cuts.
+  expect(slackManifest("🎂".repeat(40))).toContain(
+    `  name: "${"🎂".repeat(35)}"\n`,
+  );
 });
