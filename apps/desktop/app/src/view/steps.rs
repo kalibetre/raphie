@@ -10,11 +10,15 @@
 use std::f32::consts::FRAC_PI_2;
 
 use raphie_core::contracts::{Channel, Decision, Scope, SessionApproval};
+use std::collections::HashMap;
+
 use raphie_core::projections::{
     ApprovalState, StepState, ToolStep, approval_state, format_duration, pretty, step_state,
 };
-use raphie_core::tool_phrases::{steps_summary, tool_phrase};
-use rune::{El, Icon, LiveRegion, ScrollSpec, TextCase, col, el, icon, row, text};
+use raphie_core::tool_phrases::{
+    is_plumbing, service_name, steps_summary, tool_phrase, tool_words,
+};
+use rune::{El, Icon, LiveRegion, ScrollSpec, Span, TextCase, col, el, icon, row, text};
 use rune_kit::Loader;
 
 use super::Look;
@@ -35,6 +39,9 @@ pub struct Run<'a> {
     /// Whether a pending approval is decided here. In a chat, the dock on
     /// the composer decides it, and the steps only mark that it waits.
     pub decide: bool,
+    /// Whether what the bot said before each call shows with it. A running
+    /// turn shows its words above the steps instead.
+    pub notes: bool,
 }
 
 pub struct Working {
@@ -42,52 +49,205 @@ pub struct Working {
     pub elapsed: String,
 }
 
-pub fn tool_steps(s: &Ui, run: &Run, now: i64, look: &Look) -> El {
+/// The owner's name for each of the selected bot's saved connections, by id.
+pub fn connection_names(s: &Ui) -> HashMap<String, String> {
+    s.model
+        .bot_id
+        .as_ref()
+        .and_then(|bot_id| s.model.mcp.get(bot_id))
+        .map(|items| {
+            items
+                .iter()
+                .map(|connection| (connection.id.clone(), connection.name.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The owner's name for the connection a step's tool came from.
+fn named<'a>(names: &'a HashMap<String, String>, step: &ToolStep) -> Option<&'a str> {
+    step.connection
+        .as_ref()
+        .and_then(|id| names.get(id))
+        .map(String::as_str)
+}
+
+/// Settled work is one quiet line in the bot's words; unfolding it lists
+/// what the bot did, and the tools, arguments and timings wait behind
+/// "Technical details". A pending approval decided here forces the tools
+/// open because it needs the owner.
+pub fn tool_steps(s: &Ui, run: &Run, now: i64, look: &Look) -> Option<El> {
+    let working = run.working.is_some();
     let needs_you = run
         .steps
         .iter()
-        .any(|step| step_state(step, now, run.working.is_some()) == StepState::Pending);
-    // Settled work stays folded; a pending approval decided here forces it
-    // open because it needs the owner.
-    let expanded = (needs_you && run.decide) || s.open_runs.contains(run.turn_id);
+        .any(|step| step_state(step, now, working) == StepState::Pending);
+    let names = connection_names(s);
+    // How the bot works shows only in the details, unless it went wrong.
+    let did: Vec<&ToolStep> = run
+        .steps
+        .iter()
+        .filter(|step| !is_plumbing(step) || step_state(step, now, working) != StepState::Done)
+        .collect();
+    let said = run.notes && run.steps.iter().any(|step| step.note.is_some());
+    if !working && !needs_you && did.is_empty() && !said {
+        return None;
+    }
+    let deciding = needs_you && run.decide;
+    let expanded = deciding || s.open_runs.contains(run.turn_id);
     let mut block = col()
         .key(format!("rd-steps-{}", run.turn_id))
         .role("group")
         .label("Tool activity")
         .w_full()
-        .child(header(run, needs_you, expanded, look));
+        .child(header(run, &did, &names, needs_you, expanded, look));
     if expanded && !run.steps.is_empty() {
-        let mut list = col().w_full().mt(6.0);
-        for (index, step) in run.steps.iter().enumerate() {
-            let last = index + 1 == run.steps.len();
-            // What the bot said before the call leads it. A running turn
-            // shows its words above the steps instead.
-            if let (Some(note), None) = (&step.note, &run.working) {
-                list = list.child(
-                    text(note.clone())
-                        .key(format!("rd-step-note-{}", step.id))
-                        .font(font(13.0, 400.0).italic())
-                        .color(look.theme.muted_foreground)
-                        .wrap()
-                        .selectable(true)
-                        .pl(30.0)
-                        .pb(6.0),
-                );
-            }
-            list = list.child(step_row(s, step, last, now, run, look));
-        }
-        block = block.child(list);
+        block = block.child(if deciding {
+            technical(s, run, now, look).mt(6.0)
+        } else {
+            detail(s, run, &did, &names, now, look)
+        });
     }
     // Screen readers hear a run start to need the owner.
     if needs_you {
         block = block.live_region(LiveRegion::Polite);
     }
-    block
+    Some(block)
 }
 
-/// "Used 2 tools · 4s", "Running calendar · list…  12s elapsed" or
-/// "Waiting for your approval": press it to unfold the steps.
-fn header(run: &Run, needs_you: bool, expanded: bool, look: &Look) -> El {
+/// What the bot did, each with what it said first, then the technical
+/// details behind a toggle (the web's `.steps-detail`).
+fn detail(
+    s: &Ui,
+    run: &Run,
+    did: &[&ToolStep],
+    names: &HashMap<String, String>,
+    now: i64,
+    look: &Look,
+) -> El {
+    let t = &look.theme;
+    let working = run.working.is_some();
+    let mut list = col().w_full().gap(8.0);
+    for step in run.steps {
+        if let (true, Some(note)) = (run.notes, &step.note) {
+            list = list.child(
+                text(note.clone())
+                    .key(format!("rd-step-note-{}", step.id))
+                    .font(font(13.0, 400.0).italic())
+                    .color(t.muted_foreground)
+                    .wrap()
+                    .selectable(true),
+            );
+        }
+        if !did.iter().any(|d| d.id == step.id) {
+            continue;
+        }
+        let state = step_state(step, now, working);
+        let mut item = col().key(format!("rd-did-{}", step.id)).w_full().gap(1.0);
+        // One thing done is already the header's line.
+        if did.len() > 1 {
+            item = item.child(
+                text(tool_phrase(step, named(names, step)))
+                    .font(font(13.0, 400.0))
+                    .color(t.foreground)
+                    .wrap(),
+            );
+        }
+        if let Some(note) = did_note(step, state, named(names, step), now) {
+            let ink = match state {
+                StepState::Pending => t.attention,
+                StepState::Uncertain | StepState::Rejected => t.error,
+                _ => t.muted_foreground,
+            };
+            item = item.child(text(note).font(font(12.0, 400.0)).color(ink).wrap());
+        }
+        list = list.child(item);
+    }
+    let turn_id = run.turn_id.to_owned();
+    let open = s.technical_runs.contains(run.turn_id);
+    let label = if open {
+        "Hide technical details"
+    } else {
+        "Technical details"
+    };
+    let toggle = row().child(
+        text(label)
+            .key(format!("rd-technical-{}", run.turn_id))
+            .role("button")
+            .font(font(12.0, 400.0))
+            .color(t.muted_foreground)
+            // One span over the whole label draws the underline.
+            .spans(vec![
+                Span::new(0, label.len()).underline(t.muted_foreground),
+            ])
+            .focusable(true)
+            .focus_ring(2.0, 2.0, t.accent)
+            .on_press(move |s: &mut Ui| Ui::toggle(&mut s.technical_runs, &turn_id)),
+    );
+    let mut detail = col()
+        .w_full()
+        .gap(8.0)
+        .mt(4.0)
+        .ml(7.0)
+        .pl(13.0)
+        .border_sides([0.0, 0.0, 0.0, 1.0], t.border)
+        .child(list)
+        .child(toggle);
+    if open {
+        detail = detail.child(technical(s, run, now, look));
+    }
+    detail
+}
+
+/// What the owner may want to know about one thing the bot did: the
+/// service and tool it used, and anything about it that was not routine.
+fn did_note(step: &ToolStep, state: StepState, service: Option<&str>, now: i64) -> Option<String> {
+    let approval = step.approval.as_ref();
+    let used = (step.server.is_some() || step.connection.is_some())
+        .then(|| format!("{} · {}", service_name(step, service), tool_words(step)));
+    let how = match state {
+        StepState::Pending => Some("needs your approval"),
+        StepState::Uncertain => Some("outcome unknown"),
+        StepState::Rejected => Some(
+            if approval.is_some_and(|a| approval_state(a, now) == ApprovalState::Expired) {
+                "approval expired"
+            } else {
+                "you declined"
+            },
+        ),
+        StepState::Running => Some("in progress"),
+        // Only a decision the owner made is worth repeating to them.
+        StepState::Done
+            if approval.is_some_and(|a| a.decided_via.is_some() || a.decided_app.is_some()) =>
+        {
+            Some("you approved")
+        }
+        StepState::Done => None,
+    };
+    let notes: Vec<String> = used.into_iter().chain(how.map(str::to_owned)).collect();
+    (!notes.is_empty()).then(|| notes.join(" · "))
+}
+
+/// Every tool call with its arguments, result and timing.
+fn technical(s: &Ui, run: &Run, now: i64, look: &Look) -> El {
+    let mut list = col().w_full();
+    for (index, step) in run.steps.iter().enumerate() {
+        let last = index + 1 == run.steps.len();
+        list = list.child(step_row(s, step, last, now, run, look));
+    }
+    list
+}
+
+/// "Updated a work item and searched Jira", "Checking Jira…  12s elapsed"
+/// or "Waiting for your approval": press it to unfold what the bot did.
+fn header(
+    run: &Run,
+    did: &[&ToolStep],
+    names: &HashMap<String, String>,
+    needs_you: bool,
+    expanded: bool,
+    look: &Look,
+) -> El {
     let t = &look.theme;
     let count = run.steps.len();
     let label = if needs_you && run.decide {
@@ -99,11 +259,9 @@ fn header(run: &Run, needs_you: bool, expanded: bool, look: &Look) -> El {
     } else {
         // Settled work says what the bot did, in its words; the details keep
         // the tools, arguments and timings.
-        steps_summary(
-            run.steps
-                .iter()
-                .map(|step| (step.tool.as_str(), step.server.as_deref())),
-        )
+        steps_summary(did.iter().copied(), |step| {
+            named(names, step).map(str::to_owned)
+        })
     };
     // From the first step's start to the last step's end, on hover.
     let first = run.steps.first().map_or(0, |step| step.started_at);
@@ -125,7 +283,8 @@ fn header(run: &Run, needs_you: bool, expanded: bool, look: &Look) -> El {
     } else if run.working.is_some() {
         Loader::new().size(14.0).color(ink).build(&look.kit)
     } else {
-        icon(&icons::CHECK, 14.0).color(t.accent)
+        // A quiet dot: settled work needs nothing from the owner.
+        el().size(6.0, 6.0).mx(4.0).radius(3.0).fill(t.accent)
     };
     let weight = if needs_you { 560.0 } else { 400.0 };
     let mut header = row()
@@ -226,14 +385,14 @@ fn step_row(s: &Ui, step: &ToolStep, last: bool, now: i64, run: &Run, look: &Loo
         },
         _ => "running".to_owned(),
     };
-    let mut name = row().gap(6.0).center_y().grow(1.0).min_w(0.0).child(
-        text(tool_phrase(&step.tool, step.server.as_deref()))
-            .font(font(13.0, 400.0))
-            .color(t.foreground),
-    );
-    if let Some(server) = &step.server {
+    let mut name = row().gap(6.0).center_y().grow(1.0).min_w(0.0);
+    if step.server.is_some() || step.connection.is_some() {
+        let service = step
+            .connection
+            .as_ref()
+            .and_then(|id| connection_names(s).remove(id));
         name = name.child(
-            text(server.clone())
+            text(service_name(step, service.as_deref()))
                 .font(font(13.0, 400.0))
                 .color(t.muted_foreground),
         );

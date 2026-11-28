@@ -25,6 +25,7 @@ test("only finished self-updates become notes", () => {
       { ...step("e", "update_personality"), server: "evil" },
       step("f", "save_skill"),
       { ...step("g", "save_skill"), server: "evil" },
+      { ...step("h", "update_personality"), connection: "evil" },
     ]).map((note) => [note.id, note.kind]),
   ).toEqual([
     ["a", "personality"],

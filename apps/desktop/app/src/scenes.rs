@@ -77,6 +77,7 @@ pub const SCENES: &[Scene] = &[
     ("model-picker-family", model_picker_family),
     ("tools", tools),
     ("tools-unfinished", tools_unfinished),
+    ("tools-connected", tools_connected),
     ("reply-failed", reply_failed),
     ("streaming", streaming),
     ("working", working),
@@ -2586,6 +2587,60 @@ pub fn tools(ui: &mut Ui) {
     conversation(ui);
     ui.open_runs.insert("t2".into());
     ui.open_steps.insert("op-1".into());
+}
+
+/// "Show me how to list files in Rust." with its steps open: it said what it
+/// would do before each call, and searched a saved connection the owner
+/// named Jira.
+pub fn tools_connected(ui: &mut Ui) {
+    let said = |text: &str| {
+        json!({"stopReason": "toolUse", "content": [{"type": "text", "text": text}],
+            "usage": {"totalTokens": 640, "cost": {"total": 0.0031}}})
+    };
+    let mut events = finished_activity()
+        .into_iter()
+        .map(|mut event| {
+            match event["id"].as_i64() {
+                Some(2) => {
+                    event["detailsJson"] =
+                        said("I’ll read your notes first, then look for the ticket.")
+                            .to_string()
+                            .into();
+                }
+                Some(5 | 6) => {
+                    let summary = event["summary"].as_str().unwrap_or_default().replace(
+                        "mcp_docs_search",
+                        "mcp_c_0a575b9aefcd4d5ba880b653eed0dada_search",
+                    );
+                    event["summary"] = summary.into();
+                }
+                _ => {}
+            }
+            event
+        })
+        .collect::<Vec<_>>();
+    // The second call's words, said just before it.
+    events.insert(
+        4,
+        activity(
+            40,
+            -298_100,
+            "t2",
+            None,
+            "model.completed",
+            "model completed",
+            said("Your notes don’t name it. I’ll search Jira for the ticket."),
+        ),
+    );
+    conversation_with(ui, events);
+    let bot_id = ui.model.bot_id.clone().unwrap_or_default();
+    let jira = from_json(json!({
+        "id": "0a575b9a-efcd-4d5b-a880-b653eed0dada", "name": "Jira", "source": "saved",
+        "transport": "http", "address": "https://example.test/mcp", "enabled": true,
+        "connected": true, "toolCount": 3
+    }));
+    ui.model.mcp.insert(bot_id, vec![jira]);
+    ui.open_runs.insert("t2".into());
 }
 
 /// The finished reply's second tool call without its end in the journal,

@@ -494,6 +494,9 @@ pub struct Ui {
     pub open_runs: HashSet<String>,
     /// Tool steps whose arguments and result are unfolded.
     pub open_steps: HashSet<String>,
+    /// Runs whose technical details (each tool, its arguments and result)
+    /// are unfolded, by turn id.
+    pub technical_runs: HashSet<String>,
     /// Days of schedule cards whose events already over are unfolded.
     pub open_card_days: HashSet<String>,
     /// The frame clock (seconds) when the view last refreshed its "elapsed"
@@ -683,6 +686,7 @@ impl Ui {
             parked_profiles: HashMap::new(),
             open_runs: HashSet::new(),
             open_steps: HashSet::new(),
+            technical_runs: HashSet::new(),
             open_card_days: HashSet::new(),
             ticked_at: 0.0,
             images: None,
@@ -742,6 +746,13 @@ impl Ui {
         self.model_picker.open = false;
         self.draft_mode = ApprovalMode::Ask;
         self.permissions_open = false;
+        // A chat names connected tools after the owner's connections; Settings
+        // keeps them fresh after that.
+        if !self.model.mcp.contains_key(bot_id) {
+            self.command(Command::LoadMcp {
+                bot_id: bot_id.to_owned(),
+            });
+        }
         self.model.select_bot(bot_id.to_owned());
         self.command(Command::SelectBot {
             bot_id: bot_id.to_owned(),

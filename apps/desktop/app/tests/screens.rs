@@ -667,7 +667,7 @@ fn finished_replies_show_their_tools_time_and_cost() {
         assert!(rt.find("rd-meta-t2").is_some());
         assert!(!text.contains("tokens"), "{text}");
         // What the bot did, in its words, under the reply.
-        assert!(text.contains("Used read_file, used docs"), "{text}");
+        assert!(text.contains("Used read_file and searched Docs"), "{text}");
         let reply = element(&rt, "rd-reply-t2").rect;
         let toggle = element(&rt, "rd-steps-toggle-t2").rect;
         assert!(toggle[1] > reply[1], "the steps are inside the reply");
@@ -675,11 +675,17 @@ fn finished_replies_show_their_tools_time_and_cost() {
 
         click(&mut rt, "rd-steps-toggle-t2");
         let text = screen_text(&rt);
+        // What it did, in its words; the tools wait behind a toggle.
         assert!(
-            text.contains("read_file") && text.contains("search"),
+            text.contains("Used read_file") && text.contains("Docs · search"),
             "{text}"
         );
-        assert!(!text.contains("notes/rust.md"), "details start folded");
+        assert!(rt.find("rd-step-op-1").is_none(), "tools start folded");
+        click(&mut rt, "rd-technical-t2");
+        assert!(
+            !screen_text(&rt).contains("notes/rust.md"),
+            "details start folded"
+        );
         click(&mut rt, "rd-step-toggle-op-1");
         assert!(screen_text(&rt).contains("notes/rust.md"));
         click(&mut rt, "rd-steps-toggle-t2");
@@ -688,11 +694,48 @@ fn finished_replies_show_their_tools_time_and_cost() {
 }
 
 #[test]
+fn a_saved_connections_tools_go_by_the_name_the_owner_gave_it() {
+    let rt = render(
+        |ui| {
+            scenes::conversation(ui);
+            let bot_id = ui.model.bot_id.clone().expect("a bot");
+            let observation = ui
+                .model
+                .conversation
+                .as_mut()
+                .and_then(|c| c.observation.as_mut())
+                .expect("an observation");
+            // Its tools are named for its id, not for its name.
+            for event in &mut observation.activity {
+                event.summary = event.summary.replace(
+                    "mcp_docs_search",
+                    "mcp_c_0a575b9aefcd4d5ba880b653eed0dada_search",
+                );
+            }
+            let jira = serde_json::from_value(serde_json::json!({
+                "id": "0a575b9a-efcd-4d5b-a880-b653eed0dada",
+                "name": "Jira", "source": "saved", "transport": "http",
+                "address": "https://example.test/mcp", "enabled": true,
+                "connected": true, "toolCount": 3
+            }))
+            .expect("a connection");
+            ui.model.mcp.insert(bot_id, vec![jira]);
+        },
+        false,
+    );
+    let text = screen_text(&rt);
+    assert!(text.contains("Used read_file and searched Jira"), "{text}");
+    assert!(!text.contains("0a575b9a"), "{text}");
+}
+
+#[test]
 fn a_finished_reply_shows_no_step_as_running() {
     // The second call's end is missing from the journal, as when a nested
     // call leaves with its caller.
     for dark in [false, true] {
-        let rt = render(scenes::tools_unfinished, dark);
+        // The scene opens the steps; the tools wait behind a toggle.
+        let mut rt = render(scenes::tools_unfinished, dark);
+        click(&mut rt, "rd-technical-t2");
         let text = screen_text(&rt);
         assert!(text.contains("finished"), "{text}");
         assert!(!text.contains("running"), "{text}");
@@ -745,7 +788,7 @@ fn failed_runs_of_a_scheduled_job_in_a_row_read_as_one() {
 fn a_running_task_can_be_stopped_and_a_queued_message_steered() {
     let mut rt = render(scenes::working, false);
     let text = screen_text(&rt);
-    assert!(text.contains("Running calendar · list_events…"), "{text}");
+    assert!(text.contains("Checking Calendar…"), "{text}");
     assert!(text.contains("elapsed"), "{text}");
     assert!(text.contains("Queued"), "{text}");
     assert!(rt.find("rd-send").is_none(), "nothing typed: Stop only");
@@ -6821,9 +6864,9 @@ fn a_pending_approval_is_decided_in_the_dock_not_in_the_chat() {
     assert!(inside(&rt, &format!("rd-approve-{id}"), "rd-dock"));
     assert!(inside(&rt, &format!("rd-reject-{id}"), "rd-dock"));
     // The chat's steps stay folded, and unfolding them offers no decision.
-    assert!(!screen_text(&rt).contains("needs approval"));
+    assert!(!screen_text(&rt).contains("needs your approval"));
     click(&mut rt, "rd-steps-toggle-t1");
-    assert!(screen_text(&rt).contains("needs approval"));
+    assert!(screen_text(&rt).contains("needs your approval"));
     let approvals = rt
         .elements()
         .into_iter()

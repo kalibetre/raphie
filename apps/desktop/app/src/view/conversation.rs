@@ -11,8 +11,8 @@ use raphie_core::contracts::{
 };
 use raphie_core::model::Conversation;
 use raphie_core::projections::{
-    ToolStep, active_run_label, completed_at, format_cost, format_duration, run_notes, run_usage,
-    steps_by_turn,
+    ToolStep, active_run_label_saying, completed_at, format_cost, format_duration, run_notes,
+    run_usage, steps_by_turn,
 };
 use rune::{El, LiveRegion, ScrollSpec, col, icon, row, text};
 use rune_kit::{Loader, Markdown};
@@ -24,7 +24,7 @@ use super::cards;
 use super::compaction;
 use super::handoffs;
 use super::self_updates;
-use super::steps::{Run, Working, code_box, tool_steps};
+use super::steps::{Run, Working, code_box, connection_names, tool_steps};
 use super::work_tab;
 use crate::avatar::bot_avatar;
 use crate::format;
@@ -32,6 +32,7 @@ use crate::icons;
 use crate::state::Ui;
 use crate::theme::{Theme, font};
 use crate::widgets::{Kind, Size, button, pressable};
+use raphie_core::tool_phrases::tool_doing;
 
 /// The widest the conversation column gets, padding included, as on the web
 /// (`max-width: 780px; padding: 28px`).
@@ -288,8 +289,9 @@ fn owner_turn(
             steps,
             working: None,
             decide: false,
+            notes: true,
         };
-        block.push(tool_steps(s, &run, now, look));
+        block.extend(tool_steps(s, &run, now, look));
     }
     if !working
         && !in_reply
@@ -546,8 +548,11 @@ fn reply(
             steps,
             working: None,
             decide: false,
+            notes: true,
         };
-        reply = reply.child(tool_steps(s, &run, now, look).mt(6.0));
+        if let Some(steps) = tool_steps(s, &run, now, look) {
+            reply = reply.child(steps.mt(6.0));
+        }
     }
     if done && let Some(notes) = self_updates::notes(s, steps, t) {
         reply = reply.child(notes);
@@ -790,11 +795,24 @@ fn active_run(
     let run = Run {
         turn_id: &turn.id,
         steps,
-        working: (!asking).then(|| Working {
-            label: active_run_label(observation.live.as_ref(), steps, &own),
-            elapsed: format_duration(now - turn.created_at),
+        working: (!asking).then(|| {
+            let names = connection_names(s);
+            let doing = |step: &ToolStep| {
+                let named = step.connection.as_ref().and_then(|id| names.get(id));
+                tool_doing(step, named.map(String::as_str))
+            };
+            Working {
+                label: active_run_label_saying(
+                    observation.live.as_ref(),
+                    steps,
+                    &own,
+                    Some(&doing),
+                ),
+                elapsed: format_duration(now - turn.created_at),
+            }
         }),
         decide: false,
+        notes: false,
     };
     let mut block = col().key("rd-working").w_full();
     // Each step that called tools, then the one being written.
@@ -825,8 +843,10 @@ fn active_run(
         }
         block = block.child(said);
     }
-    if !asking || !steps.is_empty() {
-        block = block.child(tool_steps(s, &run, now, look));
+    if (!asking || !steps.is_empty())
+        && let Some(steps) = tool_steps(s, &run, now, look)
+    {
+        block = block.child(steps);
     }
     // Cards the turn has shown so far, then what it is waiting to hear.
     for shown in observation
