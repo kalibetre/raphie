@@ -30,6 +30,8 @@ pub struct ToolStep {
     pub failed: bool,
     /// The owner decision this call needed, if any.
     pub approval: Option<SessionApproval>,
+    /// What the bot said before it made this call, in its own words.
+    pub note: Option<String>,
 }
 
 /// The tool calls of run `run_id` (a turn id), in order.
@@ -43,10 +45,12 @@ pub fn tool_steps(
     approvals: &[SessionApproval],
 ) -> Vec<ToolStep> {
     let mut steps: Vec<ToolStep> = Vec::new();
+    let mut note: Option<String> = None;
     for event in activity {
         let in_run = event.run_id.as_deref() == Some(run_id);
         // `match` on a tuple reads like a table: which run, which event.
         match (in_run, event.kind.as_str()) {
+            (true, "model.completed") => note = step_note(event),
             (true, "tool.started") => {
                 let name = event
                     .summary
@@ -66,6 +70,9 @@ pub fn tool_steps(
                     result: None,
                     failed: false,
                     approval: None,
+                    // One message's words lead its first call, not every
+                    // call it made.
+                    note: note.take(),
                 });
             }
             (true, "tool.completed") => {
@@ -125,6 +132,33 @@ fn split_mcp_name(name: &str) -> (Option<&str>, &str) {
     }
 }
 
+/// What the bot said along the way in run `run_id`: the text of each model
+/// step that went on to call tools, in order. The run's reply is not among
+/// them.
+pub fn run_notes(run_id: &str, activity: &[SessionActivity]) -> Vec<String> {
+    activity
+        .iter()
+        .filter(|event| event.run_id.as_deref() == Some(run_id) && event.kind == "model.completed")
+        .filter_map(step_note)
+        .collect()
+}
+
+/// The text of a model step that called tools; a reply has none.
+fn step_note(event: &SessionActivity) -> Option<String> {
+    let details = details(event);
+    if details["stopReason"] != "toolUse" {
+        return None;
+    }
+    let text: String = details["content"]
+        .as_array()?
+        .iter()
+        .filter(|part| part["type"] == "text")
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
 /// An event's `details_json`, or an empty object if it is not JSON.
 fn details(event: &SessionActivity) -> Value {
     serde_json::from_str(&event.details_json).unwrap_or(Value::Null)
@@ -172,6 +206,7 @@ pub fn steps_by_turn<'a>(
                 result: None,
                 failed: false,
                 approval: Some(approval.clone()),
+                note: None,
             });
         }
     }
@@ -670,6 +705,56 @@ mod tests {
                 none(),
             ),
         ]
+    }
+
+    #[test]
+    fn what_the_bot_said_before_a_call_leads_that_call() {
+        use serde_json::json;
+        let none = || json!({});
+        let said = |id: i64, text: &str, stop: &str| {
+            event(
+                id,
+                id,
+                Some("r"),
+                None,
+                "model.completed",
+                "model completed",
+                json!({"stopReason": stop, "content": [
+                    {"type": "text", "text": text},
+                    {"type": "toolCall", "id": "x"}
+                ]}),
+            )
+        };
+        let start = |id: i64, op: &str, run: &str| {
+            event(
+                id,
+                id,
+                Some(run),
+                Some(op),
+                "tool.started",
+                "call started",
+                none(),
+            )
+        };
+        let activity = vec![
+            said(1, "I'll look it up.", "toolUse"),
+            start(2, "a", "r"),
+            start(3, "b", "r"),
+            said(4, "", "toolUse"),
+            start(5, "c", "r"),
+            said(6, "Trying the other path.", "toolUse"),
+            start(7, "d", "other"),
+            said(8, "Here are the results.", "stop"),
+        ];
+        let notes: Vec<Option<String>> = tool_steps("r", &activity, &[])
+            .into_iter()
+            .map(|step| step.note)
+            .collect();
+        assert_eq!(notes, vec![Some("I'll look it up.".into()), None, None]);
+        assert_eq!(
+            run_notes("r", &activity),
+            vec!["I'll look it up.", "Trying the other path."]
+        );
     }
 
     #[test]

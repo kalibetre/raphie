@@ -33,7 +33,7 @@ const state: Snapshot = {
   live: { "session-1": { text: "Hel", generating: true, usage: null } },
 };
 
-test("TanStack AI consumes authoritative partial and completed transcripts without duplicate replies", async () => {
+test("TanStack AI consumes authoritative transcripts without duplicate replies", async () => {
   let publish!: (state: Snapshot) => void;
   let detached = 0;
   const adapter = chatAdapter("session-1", (listener) => {
@@ -46,10 +46,7 @@ test("TanStack AI consumes authoritative partial and completed transcripts witho
   client.subscribe();
   publish(state);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(client.getMessages().length, 2);
-  assert.deepEqual(client.getMessages()[1].parts, [
-    { type: "text", content: "Hel" },
-  ]);
+  assert.equal(client.getMessages().length, 1);
   const completed = {
     ...state,
     turns: [
@@ -90,7 +87,7 @@ test("reconnect reconstructs only the selected conversation and omits stale live
   }
 });
 
-test("a pending reply stays visible between model steps and yields to the final answer", async () => {
+test("a running turn's step text never stands in for its reply", async () => {
   let publish!: (state: Snapshot) => void;
   const client = new ChatClient({
     connection: chatAdapter("session-1", (listener) => {
@@ -107,45 +104,19 @@ test("a pending reply stays visible between model steps and yields to the final 
   const reply = () => client.getMessages().find((m) => m.id === "turn:reply");
   try {
     await show(state);
-    assert.deepEqual(reply()?.parts, [{ type: "text", content: "Hel" }]);
-    await show({
-      ...state,
-      live: { "session-1": { text: "Hel", generating: false, usage: null } },
-    } as Snapshot);
-    assert.deepEqual(reply()?.parts, [{ type: "text", content: "Hel" }]);
-    await show({
-      ...state,
-      live: { "session-1": { text: "", generating: true, usage: null } },
-    } as Snapshot);
-    assert.deepEqual(reply()?.parts, [{ type: "text", content: "Hel" }]);
+    assert.equal(reply(), undefined);
     await show({
       ...state,
       live: { "session-1": { text: "Final", generating: true, usage: null } },
     } as Snapshot);
-    assert.deepEqual(reply()?.parts, [{ type: "text", content: "Final" }]);
+    assert.equal(reply(), undefined);
     await show({
       ...state,
-      live: { "session-1": { text: "Final", generating: false, usage: null } },
-    } as Snapshot);
-    assert.deepEqual(reply()?.parts, [{ type: "text", content: "Final" }]);
-    const completed = {
-      ...state,
       turns: [{ ...state.turns[0], status: "done", answer: "Final answer" }],
-    } as Snapshot;
-    await show(completed);
+    } as Snapshot);
     assert.deepEqual(reply()?.parts, [
       { type: "text", content: "Final answer" },
     ]);
-    await show({
-      ...completed,
-      turns: [
-        ...completed.turns,
-        { ...state.turns[0], id: "next-turn", text: "Another question" },
-      ],
-      live: { "session-1": { text: "Final", generating: false, usage: null } },
-    } as Snapshot);
-    assert.equal(client.getMessages().length, 3);
-    assert(!client.getMessages().some((m) => m.id === "next-turn:reply"));
   } finally {
     client.unsubscribe();
   }

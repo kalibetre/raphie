@@ -16,6 +16,8 @@ export type ToolStep = {
   result?: string;
   failed?: boolean;
   approval?: Approval;
+  /** What the bot said before it made this call, in its own words. */
+  note?: string;
 };
 
 export function activeRunLabel(
@@ -69,8 +71,11 @@ export function toolSteps(
   approvals: Approval[],
 ): ToolStep[] {
   const steps: ToolStep[] = [];
+  let note: string | undefined;
   for (const event of activity) {
-    if (event.runId === runId && event.type === "tool.started") {
+    if (event.runId === runId && event.type === "model.completed") {
+      note = stepNote(event);
+    } else if (event.runId === runId && event.type === "tool.started") {
       const name = event.summary.replace(/ started$/, "");
       // A saved connection's tools are named for its id: mcp_c_<id>_<tool>.
       const saved = /^mcp_c_([0-9a-f]{32})_(.+)$/.exec(name);
@@ -82,7 +87,10 @@ export function toolSteps(
         tool: saved?.[2] ?? mcp?.[2] ?? name,
         startedAt: event.at,
         args: event.detailsJson === "{}" ? undefined : event.detailsJson,
+        note,
       });
+      // One message's words lead its first call, not every call it made.
+      note = undefined;
     } else if (event.runId === runId && event.type === "tool.completed") {
       const step = steps.find((s) => s.id === event.operationId);
       if (step) step.doneAt = event.at;
@@ -100,6 +108,31 @@ export function toolSteps(
     }
   }
   return steps;
+}
+
+/**
+ * What the bot said along the way in a run: the text of each model step that
+ * went on to call tools, in order. The run's reply is not among them.
+ */
+export function runNotes(runId: string, activity: ActivityEvent[]) {
+  return activity.flatMap((event) =>
+    event.runId === runId && event.type === "model.completed"
+      ? (stepNote(event) ?? [])
+      : [],
+  );
+}
+
+/** The text of a model step that called tools; a reply has none. */
+function stepNote(event: ActivityEvent) {
+  const { stopReason, content } = details(event);
+  if (stopReason !== "toolUse" || !Array.isArray(content)) return undefined;
+  const text = content
+    .flatMap((part: { type?: unknown; text?: unknown }) =>
+      part?.type === "text" && typeof part.text === "string" ? [part.text] : [],
+    )
+    .join("")
+    .trim();
+  return text || undefined;
 }
 
 /** A connection's id as saved, from the hyphenless form in a tool name. */

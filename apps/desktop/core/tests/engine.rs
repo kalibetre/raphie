@@ -313,7 +313,9 @@ fn the_conversation_streams_live_text_and_pages_history() {
             .observation
             .send_replace(observation_json(&turns, Some(live), "writing"));
         driver.until("live text", |m, _| {
-            m.conversation.as_ref().and_then(|c| c.live_text()) == Some(live)
+            m.conversation
+                .as_ref()
+                .is_some_and(|c| c.writing("t6") == live)
         });
     }
     turns[1]["status"] = "done".into();
@@ -324,7 +326,7 @@ fn the_conversation_streams_live_text_and_pages_history() {
     driver.until("the finished reply", |m, _| {
         m.conversation
             .as_ref()
-            .is_some_and(|c| c.live_text().is_none() && c.turns()[1].answer.is_some())
+            .is_some_and(|c| c.turns()[1].answer.is_some())
     });
     assert_eq!(
         driver.model.conversation.as_ref().unwrap().stream,

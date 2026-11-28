@@ -469,6 +469,12 @@
     color: var(--muted-foreground);
     font-size: 12px;
   }
+  .did-said {
+    color: var(--muted-foreground);
+    font-style: italic;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   .did-pending .did-note {
     color: var(--attention);
   }

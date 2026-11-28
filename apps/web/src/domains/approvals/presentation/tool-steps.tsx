@@ -59,6 +59,7 @@ export function ToolSteps({
   activeLabel,
   elapsed,
   decide = true,
+  notes = true,
 }: {
   steps: ToolStep[];
   working: boolean;
@@ -69,6 +70,11 @@ export function ToolSteps({
    * composer decides it, and the steps only mark that it waits.
    */
   decide?: boolean;
+  /**
+   * Whether what the bot said before each call shows with it. A running turn
+   * shows its words above the steps instead.
+   */
+  notes?: boolean;
 }) {
   const names = useConnectionNames();
   const service = (step: ToolStep) =>
@@ -80,7 +86,8 @@ export function ToolSteps({
   const did = steps.filter(
     (s) => !isPlumbing(s) || stepState(s, working) !== "done",
   );
-  if (!working && !needsYou && !did.length) return null;
+  const said = notes ? steps.filter((s) => s.note) : [];
+  if (!working && !needsYou && !did.length && !said.length) return null;
   const first = steps[0]?.startedAt;
   const last = Math.max(...steps.map((s) => s.doneAt ?? s.startedAt));
   const label = needsYou
@@ -134,26 +141,37 @@ export function ToolSteps({
           />
         ) : (
           <div className="steps-detail">
-            {did.length > 0 && (
+            {(did.length > 0 || said.length > 0) && (
               <ul className="steps-did">
-                {did.map((step) => (
-                  <li
-                    key={step.id}
-                    className={`did did-${stepState(step, working)}`}
-                  >
-                    {/* One thing done is already the header's line. */}
-                    {did.length > 1 && (
-                      <span className="did-what">
-                        {toolPhrase(step, service(step))}
-                      </span>
-                    )}
-                    <DidNote
-                      step={step}
-                      working={working}
-                      service={service(step)}
-                    />
-                  </li>
-                ))}
+                {steps.flatMap((step) => [
+                  ...(notes && step.note
+                    ? [
+                        <li key={`${step.id}:said`} className="did-said">
+                          {step.note}
+                        </li>,
+                      ]
+                    : []),
+                  ...(did.includes(step)
+                    ? [
+                        <li
+                          key={step.id}
+                          className={`did did-${stepState(step, working)}`}
+                        >
+                          {/* One thing done is already the header's line. */}
+                          {did.length > 1 && (
+                            <span className="did-what">
+                              {toolPhrase(step, service(step))}
+                            </span>
+                          )}
+                          <DidNote
+                            step={step}
+                            working={working}
+                            service={service(step)}
+                          />
+                        </li>,
+                      ]
+                    : []),
+                ])}
               </ul>
             )}
             <button

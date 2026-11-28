@@ -1,5 +1,6 @@
 import type { SessionAsk, SessionCard } from "@raphie/contracts";
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
+import ReactMarkdown from "react-markdown";
 
 import type { Snapshot } from "../../../infrastructure/http/api-client";
 import { ToolSteps } from "../../approvals/presentation/tool-steps";
@@ -7,11 +8,17 @@ import { useConnectionNames } from "../../settings/infrastructure/use-bot-automa
 import {
   activeRunLabel,
   formatDuration,
+  runNotes,
   type ToolStep,
 } from "../application/run-projection";
 import { toolDoing } from "../application/tool-phrases";
 import { AskMarker } from "./ask-marker";
 import { ShownCard } from "./shown-card";
+
+type Markdown = Pick<
+  ComponentProps<typeof ReactMarkdown>,
+  "components" | "remarkPlugins"
+>;
 
 export function ActiveRun({
   turn,
@@ -20,6 +27,7 @@ export function ActiveRun({
   asks = [],
   cards = [],
   title,
+  markdown,
 }: {
   turn: Snapshot["turns"][number];
   state: Snapshot;
@@ -30,10 +38,27 @@ export function ActiveRun({
   cards?: SessionCard[];
   /** Who asks its questions: the bot's name. */
   title: string;
+  /** How the bot's words are drawn, as in its replies. */
+  markdown?: Markdown;
 }) {
   const names = useConnectionNames();
   const [now, setNow] = useState(Date.now());
   const asking = asks.some((a) => a.status === "pending");
+  const live = state.live[turn.conversationId];
+  const notes = runNotes(turn.id, state.activity);
+  // The step being written. Its words stay after it ends until the journal
+  // has them as a note, so they never blink out in between. The last words
+  // seen may be cut short, so any new note replaces them.
+  const [writing, setWriting] = useState({ text: "", notes: 0 });
+  if (
+    live?.generating &&
+    (live.text !== writing.text || notes.length !== writing.notes)
+  )
+    setWriting({ text: live.text, notes: notes.length });
+  const current =
+    writing.text.trim() && notes.length === writing.notes
+      ? writing.text
+      : undefined;
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -44,18 +69,38 @@ export function ActiveRun({
       role="status"
       aria-label="Current agent activity"
     >
+      {(notes.length > 0 || current) && (
+        <div className="run-said">
+          {notes.map((note, index) => (
+            <div key={index} className="markdown run-note">
+              <ReactMarkdown {...markdown}>{note}</ReactMarkdown>
+            </div>
+          ))}
+          {current && (
+            <div className="markdown run-writing">
+              <ReactMarkdown {...markdown}>{current}</ReactMarkdown>
+            </div>
+          )}
+        </div>
+      )}
       {/* While it waits on a question the dock asks it: no spinner here. */}
       {asking ? (
         steps.length > 0 && (
-          <ToolSteps steps={steps} working={false} decide={false} />
+          <ToolSteps
+            steps={steps}
+            working={false}
+            decide={false}
+            notes={false}
+          />
         )
       ) : (
         <ToolSteps
           steps={steps}
           working
           decide={false}
+          notes={false}
           activeLabel={activeRunLabel(
-            state.live[turn.conversationId],
+            live,
             steps,
             state.activity.filter((e) => e.runId === turn.id),
             (step) =>

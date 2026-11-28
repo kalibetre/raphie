@@ -190,17 +190,32 @@ fn signing_out_keeps_only_the_origin() {
 }
 
 #[test]
-fn live_text_shows_while_generating() {
+fn a_running_turn_keeps_what_it_wrote_until_its_next_step() {
     let mut model = Model::new();
     open(&mut model, "s-1");
-    model.apply(Event::Observation {
-        session_id: "s-1".into(),
-        observation: observation(&[turn("t1", 1)], Some("Hel")),
-    });
-    assert_eq!(
-        model.conversation.as_ref().unwrap().live_text(),
-        Some("Hel")
-    );
+    let running = turn_json("t1", 1, "q", None, "pending");
+    let show = |model: &mut Model, live: Option<&str>| {
+        model.apply(Event::Observation {
+            session_id: "s-1".into(),
+            observation: observation(std::slice::from_ref(&running), live),
+        })
+    };
+    show(&mut model, Some("Hel"));
+    let writing = |model: &Model| {
+        model
+            .conversation
+            .as_ref()
+            .unwrap()
+            .writing("t1")
+            .to_owned()
+    };
+    assert_eq!(writing(&model), "Hel");
+    // The step ends: its words stay until the next one starts.
+    show(&mut model, None);
+    assert_eq!(writing(&model), "Hel");
+    show(&mut model, Some(""));
+    assert_eq!(writing(&model), "");
+    assert_eq!(model.conversation.as_ref().unwrap().writing("t2"), "");
 }
 
 #[test]

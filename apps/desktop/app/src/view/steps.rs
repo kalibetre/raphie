@@ -60,6 +60,20 @@ pub fn tool_steps(s: &Ui, run: &Run, now: i64, look: &Look) -> El {
         let mut list = col().w_full().mt(6.0);
         for (index, step) in run.steps.iter().enumerate() {
             let last = index + 1 == run.steps.len();
+            // What the bot said before the call leads it. A running turn
+            // shows its words above the steps instead.
+            if let (Some(note), None) = (&step.note, &run.working) {
+                list = list.child(
+                    text(note.clone())
+                        .key(format!("rd-step-note-{}", step.id))
+                        .font(font(13.0, 400.0).italic())
+                        .color(look.theme.muted_foreground)
+                        .wrap()
+                        .selectable(true)
+                        .pl(30.0)
+                        .pb(6.0),
+                );
+            }
             list = list.child(step_row(s, step, last, now, run, look));
         }
         block = block.child(list);

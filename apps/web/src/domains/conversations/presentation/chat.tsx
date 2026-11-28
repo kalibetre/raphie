@@ -276,6 +276,10 @@ export function Chat({
             asks={asks.filter((a) => a.turnId === turn.id)}
             cards={cards.filter((c) => c.turnId === turn.id)}
             title={author.name}
+            markdown={{
+              components: mentions.components,
+              remarkPlugins: mentions.plugins,
+            }}
           />
         ))}
       {drawReceipts(receipts.last)}

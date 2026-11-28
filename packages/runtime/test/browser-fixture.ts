@@ -498,10 +498,16 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
               .join(""),
           )
         : `Let’s make some room for the day.\n\n1. **Choose one priority.** Start with the work that matters most.\n2. **Leave a little breathing room.** Keep a gap between meetings.\n3. **Close the loop.** Write down your next step before you finish.\n\nWhat would you like to focus on first?`;
+  // "narrate" makes a step say what it is about to do before its call.
+  const narration =
+    useTool && /narrate/i.test(input)
+      ? "I’ll check your calendar for tomorrow before I answer."
+      : "";
   const message: AssistantMessage = {
     role: "assistant",
     content: useTool
       ? [
+          ...(narration ? [{ type: "text" as const, text: "" }] : []),
           {
             type: "toolCall",
             id: "test-call",
@@ -565,8 +571,9 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
       });
       return;
     }
-    if (!useTool) {
-      for (const delta of text.match(/.{1,8}/gs) ?? []) {
+    const said = useTool ? narration : text;
+    if (said) {
+      for (const delta of said.match(/.{1,8}/gs) ?? []) {
         await delay(90);
         if (options?.signal?.aborted) break;
         const content = message.content[0];
