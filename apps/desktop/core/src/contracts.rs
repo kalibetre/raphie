@@ -882,6 +882,9 @@ pub struct SessionTurn {
     pub status: TurnStatus,
     /// The finished reply (Markdown), if any.
     pub answer: Option<String>,
+    /// Files the bot sent with its reply, in the order sent.
+    #[serde(default)]
+    pub reply_files: Vec<Attachment>,
     #[serde(default)]
     pub cancelled: Option<bool>,
     /// Why the reply failed, when it did.

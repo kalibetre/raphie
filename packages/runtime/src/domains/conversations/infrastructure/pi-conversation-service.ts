@@ -245,6 +245,7 @@ export const chatWorkflow = defineTask<
             turnId: turn.id,
             threadId: destination,
             connectionId: turn.replyTo?.connectionId,
+            ...(turn.replyFiles?.length ? { files: turn.replyFiles } : {}),
             text: turn.scheduled
               ? `Scheduled: ${turn.scheduled.name}\n\n${text}`
               : turn.handoff?.kind === "result"
@@ -1078,6 +1079,10 @@ export class ChatService implements ConversationCommands {
         card.conversationId = chat.id;
         card.turnId = id;
       }
+      // So do the files it sent.
+      const replyFiles = input.fromTurnId
+        ? state.turns.find((t) => t.id === input.fromTurnId)?.replyFiles
+        : undefined;
       // The owner sees the post at once. The model reads it once the chat
       // isn't replying, so it never lands in the middle of a reply; held
       // posts go with it, oldest first.
@@ -1091,6 +1096,7 @@ export class ChatService implements ConversationCommands {
         createdAt: Date.now(),
         status: "done",
         answer: input.text,
+        ...(replyFiles?.length ? { replyFiles } : {}),
         work: input.work,
         ...(input.scheduled ? { scheduled: input.scheduled } : {}),
         // When it was posted, since a later message may carry it.

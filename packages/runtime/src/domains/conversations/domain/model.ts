@@ -58,6 +58,8 @@ export type ChatTurn = {
   createdAt: number;
   status: "pending" | "done" | "error";
   answer: string | null;
+  /** Files the bot sent with its reply (`send_file`), in the order sent. */
+  replyFiles?: Attachment[];
   submissionId?: string;
   queueMode?: "followUp" | "steer";
   cancelled?: boolean;
@@ -95,5 +97,7 @@ export type ChatDelivery = {
   threadId: string;
   connectionId?: string;
   text: string;
+  /** The reply's files, sent after its text. */
+  files?: Attachment[];
   status: "pending" | "sending" | "sent" | "uncertain";
 };

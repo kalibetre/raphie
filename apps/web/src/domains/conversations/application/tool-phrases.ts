@@ -32,6 +32,7 @@ const phrases: Record<string, [done: string, doing: string]> = {
   work_list: ["Checked my work items", "Checking my work items"],
   web_search: ["Searched the web", "Searching the web"],
   read_document: ["Read a document", "Reading a document"],
+  send_file: ["Sent a file", "Sending a file"],
   read_skill: ["Read a skill", "Reading a skill"],
   save_skill: ["Saved a skill", "Saving a skill"],
   handoff_create: ["Handed off a task", "Handing off a task"],

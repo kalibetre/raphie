@@ -1,5 +1,6 @@
-//! An image attachment shown enlarged over the whole window, after a press
-//! on its picture. The web has no such view yet; this is the desktop's.
+//! An image shown enlarged over the whole window, after a press on its
+//! picture: the owner's attachments and the images the bot sent. The web
+//! opens the bot's images in a dialog (`reply-files.tsx`).
 //!
 //! The picture is fitted inside the window, whole, on a dark backdrop with
 //! its name below. A press anywhere, the close button or Escape (handled in

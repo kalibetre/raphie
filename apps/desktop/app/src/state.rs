@@ -4356,7 +4356,12 @@ impl Ui {
             .collect();
         if let Some(conversation) = &self.model.conversation {
             for turn in conversation.turns() {
-                let images = turn.attachments.iter().filter(|file| is_image(file));
+                // The owner's files and those the bot sent back.
+                let images = turn
+                    .attachments
+                    .iter()
+                    .chain(&turn.reply_files)
+                    .filter(|file| is_image(file));
                 wanted.extend(images.map(|file| file.id.clone()));
             }
         }

@@ -291,12 +291,38 @@ test("Slack replies are Markdown in chunks Slack accepts", async () => {
     text: "x".repeat(25_000),
   } as never);
   assert.equal(parts.length, 3);
-  const first = decodeChatSdkOperation(parts[0]!);
+  const first = await decodeChatSdkOperation(parts[0]!);
   assert.equal(first.threadId, `slack:${DM}:`);
   assert.deepEqual(first.message, {
     markdown: "x".repeat(10_000),
     files: undefined,
   });
+
+  // Files the bot sent go with the last part, read from the archive when sent.
+  const archive = { read: async (id: string) => new TextEncoder().encode(id) };
+  const withFiles = await render({
+    source: "chat",
+    threadId: `slack:${DM}:`,
+    text: "x".repeat(15_000),
+    files: [
+      { id: "a1", name: "chart.png", size: 2, mimeType: "image/png" },
+      { id: "b2", name: "report.pdf", size: 2 },
+    ],
+  } as never);
+  assert.equal(withFiles.length, 2);
+  assert.ok(!withFiles[0]!.includes("chart.png"));
+  // Only references are stored: the bytes stay in the archive.
+  assert.ok(!withFiles[1]!.includes("base64"));
+  const last = await decodeChatSdkOperation(withFiles[1]!, archive);
+  assert.deepEqual(
+    (last.message as { files: { filename: string; data: Buffer }[] }).files.map(
+      (file) => [file.filename, file.data.toString()],
+    ),
+    [
+      ["chart.png", "a1"],
+      ["report.pdf", "b2"],
+    ],
+  );
 });
 
 test("Slack over Socket Mode: allow-listed DMs reach the bot, replies post back, /home selects the DM", async () => {

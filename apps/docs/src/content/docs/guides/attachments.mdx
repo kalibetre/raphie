@@ -1,6 +1,6 @@
 ---
 title: Attachments
-description: Send files with a message, find them in the bot's workspace, and know what the model actually receives.
+description: Send files with a message, get files back from the bot, find them in its workspace, and know what the model actually receives.
 sidebar:
   order: 8
 ---
@@ -66,6 +66,20 @@ Image formats are detected from the file's bytes, not its name. Images are sent 
 
 `read_document` converts documents of up to 8 MiB to text locally, in a separate worker that gives up after 15 seconds, and returns the text in chunks of 16,000 characters. For PDFs with scanned pages it falls back to plain text extraction of up to 200 pages and says which pages came back empty.
 
+## Files from the bot
+
+A bot can send you a file from its workspace with its reply, such as a chart it drew, a spreadsheet or a report. It saves the file in its workspace and calls its `send_file` tool; you don't need to ask for the tool by name.
+
+| Where           | Images (PNG, JPEG, GIF, WebP)                                                                 | Other files              |
+| --------------- | --------------------------------------------------------------------------------------------- | ------------------------ |
+| Web and desktop | In the reply, fitted to the column and up to 420 pixels tall. Select one to see it full size. | A card with **Download** |
+| Slack, Discord  | Uploaded with the reply, where the app shows them                                             | Uploaded with the reply  |
+| Telegram        | PNG and JPEG as photos in the chat; GIF and WebP as documents                                 | A document to download   |
+
+Each image also has a **Download** button. What you get is a copy of the file as it was when the bot sent it, kept in the bot's attachment archive like your own uploads: if the bot later edits or deletes its workspace copy, the download still returns what it sent.
+
+A reply carries up to four files of up to 8 MiB each. A file that a task from another bot produces stays in the workspace, because only that reply's text goes back to the other bot. The default sandbox has only just-bash's built-in commands and no programs that draw images or build spreadsheets, so for those the bot needs the Container sandbox or a tool that returns the file.
+
 ## Limits
 
 | Limit                       | Value                                                                                                                           |
@@ -75,7 +89,7 @@ Image formats are detected from the file's bytes, not its name. Images are sent 
 | Message text                | 4,000 characters                                                                                                                |
 | Default sandbox (just-bash) | The whole workspace must fit in 8 MiB and 1,024 entries, so large uploads may not fit. Use the container sandbox for more room. |
 | OCR                         | None. Text inside images and scanned pages is not extracted.                                                                    |
-| Channels                    | Telegram, Discord and Slack chat accept text only.                                                                              |
+| Channels                    | Telegram, Discord and Slack chat accept text only. Files the bot sends do reach them; see above.                                |
 
 If an upload doesn't fit in the workspace, it fails without changing existing files or messages.
 

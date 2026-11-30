@@ -281,6 +281,7 @@ export class PiClientQueries implements ClientQueries {
       ...(t.origin ? { origin: t.origin } : {}),
       text: t.text,
       ...(t.attachments?.length ? { attachments: t.attachments } : {}),
+      ...(t.replyFiles?.length ? { replyFiles: t.replyFiles } : {}),
       createdAt: t.createdAt,
       status: t.status,
       answer: t.answer,

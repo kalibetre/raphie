@@ -110,15 +110,15 @@ When a bot needs you to decide something, its [question](/guides/conversations/#
 
 ## Not supported
 
-| Not supported                                        | What you see                                                 |
-| ---------------------------------------------------- | ------------------------------------------------------------ |
-| Photos, files, voice, stickers and other attachments | A reply saying only text is supported                        |
-| Edited messages                                      | A notice; the edit is not resubmitted, so send a new message |
-| Markdown in replies                                  | Plain text                                                   |
-| Forum topics                                         | A notice in the topic; no turn starts                        |
-| Broadcast channels and anonymous admin posts         | Ignored                                                      |
-| Webhooks                                             | Raphie uses long polling only                                |
-| Linking a group to the bot's chat                    | Each group has its own session                               |
+| Not supported                                        | What you see                                                                                                                      |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Photos, files, voice, stickers and other attachments | A reply saying only text is supported. Files the bot sends do arrive: PNG and JPEG images as photos, anything else as a document. |
+| Edited messages                                      | A notice; the edit is not resubmitted, so send a new message                                                                      |
+| Markdown in replies                                  | Plain text                                                                                                                        |
+| Forum topics                                         | A notice in the topic; no turn starts                                                                                             |
+| Broadcast channels and anonymous admin posts         | Ignored                                                                                                                           |
+| Webhooks                                             | Raphie uses long polling only                                                                                                     |
+| Linking a group to the bot's chat                    | Each group has its own session                                                                                                    |
 
 ## Security notes
 

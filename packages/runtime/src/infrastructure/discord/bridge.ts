@@ -324,7 +324,7 @@ export function createDiscordBridge(
     app.deliveries.forConnection(config.applicationId),
     discordRenderer(app.files),
     async (payload) => {
-      const operation = decodeDiscordOperation(payload);
+      const operation = await decodeDiscordOperation(payload, app.files);
       const message = operation.messageId
         ? await adapter.editMessage(
             operation.threadId,

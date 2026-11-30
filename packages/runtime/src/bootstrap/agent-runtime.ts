@@ -46,6 +46,7 @@ import {
   createAskTools,
 } from "../domains/asks/infrastructure/pi-asks.ts";
 import { Files } from "../domains/attachments/infrastructure/local-attachment-store.ts";
+import { createSendFileTools } from "../domains/attachments/infrastructure/send-file-tools.ts";
 import {
   CardService,
   createCardTools,
@@ -582,6 +583,7 @@ export class Gateway {
         : createWorkspaceTools(this.workspace, session, this.toolApprovals),
     );
     this.registry.install(createDocumentTools(this.workspace, session));
+    this.registry.install(createSendFileTools(this.workspace, this.files));
   }
 
   async saveSandboxSettings(input: SaveSandboxSettings) {

@@ -96,6 +96,8 @@ export type Turn = {
   createdAt: number;
   status: "pending" | "done" | "error";
   answer: string | null;
+  /** Files the bot sent with its reply, in the order sent. */
+  replyFiles?: Attachment[];
   queueMode?: "followUp" | "steer";
   cancelled?: boolean;
   /** Set when the turn failed (`status: "error"`, not cancelled). */

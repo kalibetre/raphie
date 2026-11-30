@@ -1,8 +1,9 @@
-// Local browser acceptance fixture: real Pi/SQLite/HTTP; no external services.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+// Local browser acceptance fixture: real Pi/SQLite/HTTP; no external services.
+import { deflateSync } from "node:zlib";
 
 import { BACKGROUND_CONTEXT as durableContext } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -447,7 +448,17 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
                 : "1. List the merged pull requests.\n2. Group them by area.",
             },
           }
-        : null;
+        : /send me the chart/i.test(input)
+          ? {
+              name: "send_file",
+              arguments: { path: "/workspace/fixture/weekly-chart.png" },
+            }
+          : /send me the report/i.test(input)
+            ? {
+                name: "send_file",
+                arguments: { path: "/workspace/fixture/weekly-report.pdf" },
+              }
+            : null;
   // "my schedule", "my week", "AF board", "my review", "fizzy board" and
   // "card 107" show the kinds of card.
   const card = fixtureCard(input);
@@ -698,6 +709,16 @@ const app = await Gateway.open({
     },
   },
 });
+// "send me the chart" and "send me the report" send these.
+await app.workspace
+  .putFile("/workspace/fixture/weekly-chart.png", fixtureChart())
+  .catch(() => {});
+await app.workspace
+  .putFile(
+    "/workspace/fixture/weekly-report.pdf",
+    new TextEncoder().encode("%PDF-1.4\n% Fixture weekly report\n%%EOF\n"),
+  )
+  .catch(() => {});
 if (process.env.RAPHIE_FIXTURE_WORKSPACE_FILES === "true") {
   await app.workspace.execute(
     "fixture",
@@ -1130,3 +1151,66 @@ await collector.close();
 memory.close();
 settings.close();
 await rm(directory, { recursive: true, force: true });
+
+/** A 640×360 bar chart as a PNG, drawn without any image library. */
+function fixtureChart() {
+  const width = 640;
+  const height = 360;
+  const bars = [0.42, 0.68, 0.55, 0.81, 0.63, 0.9, 0.74];
+  const rows: number[] = [];
+  for (let y = 0; y < height; y++) {
+    rows.push(0);
+    for (let x = 0; x < width; x++) {
+      const slot = Math.floor((x - 40) / 80);
+      const inBar =
+        slot >= 0 &&
+        slot < bars.length &&
+        (x - 40) % 80 >= 14 &&
+        (x - 40) % 80 < 66 &&
+        y > 330 - bars[slot]! * 280 &&
+        y < 330;
+      const axis = y === 330 && x >= 30 && x < 610;
+      const [red, green, blue] = inBar
+        ? [74, 122, 87]
+        : axis
+          ? [111, 107, 97]
+          : [253, 252, 248];
+      rows.push(red, green, blue);
+    }
+  }
+  const crc = (bytes: Uint8Array) => {
+    let c = ~0;
+    for (const byte of bytes) {
+      c ^= byte;
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+    }
+    return ~c >>> 0;
+  };
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = new Uint8Array(12 + data.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, data.length);
+    out.set(new TextEncoder().encode(type), 4);
+    out.set(data, 8);
+    view.setUint32(8 + data.length, crc(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  header.set([8, 2, 0, 0, 0], 8);
+  const parts = [
+    new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", new Uint8Array(deflateSync(new Uint8Array(rows)))),
+    chunk("IEND", new Uint8Array()),
+  ];
+  const png = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    png.set(part, at);
+    at += part.length;
+  }
+  return png;
+}

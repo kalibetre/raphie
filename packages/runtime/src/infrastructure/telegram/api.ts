@@ -167,6 +167,12 @@ export function createTelegramApi(
         60_000,
       );
     },
+    sendPhoto: (chatId: string, filename: string, data: Uint8Array) => {
+      const form = new FormData();
+      form.set("chat_id", chatId);
+      form.set("photo", new Blob([data as BlobPart]), filename);
+      return call<{ message_id: number }>("sendPhoto", form, undefined, 60_000);
+    },
     answerCallbackQuery: (id: string, text: string) =>
       call<true>("answerCallbackQuery", {
         callback_query_id: id,
