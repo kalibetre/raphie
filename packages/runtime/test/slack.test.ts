@@ -32,6 +32,7 @@ import {
   type SlackConnectionState,
   slackRetryDelay,
 } from "../src/infrastructure/slack/bridge.ts";
+import { forwarded } from "../src/infrastructure/slack/forwarded.ts";
 import { chatModel } from "./chat-model.ts";
 
 const OWNER = "U0OWNER";
@@ -935,7 +936,7 @@ test("One Slack app serves one bot, whatever bot token each bot is given", async
   }
 });
 
-test("Images and files sent to the bot in Slack reach it as uploads", async () => {
+test("Images, files and forwarded messages sent to the bot in Slack reach it", async () => {
   const slack = fakeSlack();
   const directory = await mkdtemp(join(tmpdir(), "raphie-slack-files-"));
   const app = await Gateway.open({ directory, ...chatModel() });
@@ -1001,6 +1002,41 @@ test("Images and files sent to the bot in Slack reach it as uploads", async () =
       /I couldn't download no-scope\.png\. Add the files:read scope/,
     );
 
+    // A message forwarded with its screenshot, and the owner's own words.
+    const forward = directMessage(
+      OWNER,
+      "can you investigate this",
+      "1700000000.000014",
+    );
+    slack.send("events_api", {
+      ...forward,
+      event: {
+        ...forward.event,
+        attachments: [
+          {
+            is_share: true,
+            is_msg_unfurl: true,
+            author_name: "Betelhem",
+            text: "hey <@U0OWNER|kalkidan>, i got this on staging",
+            files: [sharedFile("staging-error.png")],
+          },
+        ],
+      },
+    });
+    await until(
+      async () => (await app.chats.state()).turns.length === 2,
+      "the turn with the forwarded message",
+    );
+    const forwardedTurn = (await app.chats.state()).turns[1]!;
+    assert.equal(
+      forwardedTurn.text,
+      "can you investigate this\n\n[Forwarded message from Betelhem]\n> hey @kalkidan, i got this on staging",
+    );
+    assert.deepEqual(
+      forwardedTurn.attachments?.map((file) => file.name),
+      ["staging-error.png"],
+    );
+
     // Too many or too large is refused before anything is downloaded.
     slack.send(
       "events_api",
@@ -1024,7 +1060,7 @@ test("Images and files sent to the bot in Slack reach it as uploads", async () =
         ),
       "the limits",
     );
-    assert.equal((await app.chats.state()).turns.length, 1);
+    assert.equal((await app.chats.state()).turns.length, 2);
     assert.equal(
       replies().some((text) => text.includes("accepts text only")),
       false,
@@ -1035,4 +1071,31 @@ test("Images and files sent to the bot in Slack reach it as uploads", async () =
     await slack.server.stop(true);
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("A forwarded Slack message is quoted with its author and files; link previews are not", () => {
+  assert.deepEqual(forwarded(undefined), { text: "", files: [] });
+  const shared = forwarded({
+    attachments: [
+      {
+        is_share: true,
+        author_name: "Betelhem",
+        text: "see <https://example.com/run/1|the run> and <#C1|staging>\nsecond line &amp; more",
+        files: [
+          { name: "a.png", url_private: "https://files.slack.com/a.png" },
+        ],
+      },
+      // A web page's link preview is not a forwarded message.
+      { from_url: "https://example.com", title: "Example", text: "preview" },
+      { is_msg_unfurl: true, author_subname: "Mara", fallback: "older note" },
+    ],
+  });
+  assert.equal(
+    shared.text,
+    "[Forwarded message from Betelhem]\n> see the run (https://example.com/run/1) and #staging\n> second line & more\n\n[Forwarded message from Mara]\n> older note",
+  );
+  assert.deepEqual(
+    shared.files.map((file) => file.name),
+    ["a.png"],
+  );
 });

@@ -22,6 +22,7 @@ import {
   chatSdkRenderer,
   decodeChatSdkOperation,
 } from "../chat-sdk/delivery.ts";
+import { forwarded } from "./forwarded.ts";
 
 type FetchRequest = (
   ...args: Parameters<typeof fetch>
@@ -314,10 +315,32 @@ export function createSlackBridge(
     )
       return;
     try {
-      const text = await promptText(message);
+      // A forwarded message comes as an attachment, not text: it is quoted
+      // after the owner's words, and its files come along with theirs.
+      const shared = forwarded(message.raw);
+      const text = [await promptText(message), shared.text]
+        .filter(Boolean)
+        .join("\n\n");
       // Images and files come along as uploads, as from the web workspace.
       const attachments = await receiveFiles(
-        message.attachments,
+        [
+          ...message.attachments,
+          ...shared.files.flatMap((file) =>
+            file.url_private
+              ? [
+                  adapter.rehydrateAttachment({
+                    type: file.mimetype?.startsWith("image/")
+                      ? "image"
+                      : "file",
+                    url: file.url_private,
+                    ...(file.name ? { name: file.name } : {}),
+                    ...(file.mimetype ? { mimeType: file.mimetype } : {}),
+                    ...(file.size === undefined ? {} : { size: file.size }),
+                  }),
+                ]
+              : [],
+          ),
+        ],
         app.files,
         "Add the files:read scope to the Slack app, reinstall it to the workspace, and send the file again.",
       );
