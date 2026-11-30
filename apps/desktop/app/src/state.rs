@@ -4463,6 +4463,14 @@ impl Ui {
         }
     }
 
+    /// Opens linked work in its app, or a pull request in the browser. Only
+    /// addresses `work::linked_href` passes are opened.
+    pub fn open_linked(&mut self, url: &str, tx: &mut Tx) {
+        if let Some(url) = crate::work::linked_href(Some(url)) {
+            self.open_url(url.to_owned(), tx);
+        }
+    }
+
     fn open_url(&mut self, url: String, tx: &mut Tx) {
         if self.client.is_none() {
             // Tests and headless runs: note it instead of opening a browser.

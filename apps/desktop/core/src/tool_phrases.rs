@@ -78,7 +78,7 @@ pub fn is_plumbing(step: &ToolStep) -> bool {
 /// name: what it did, and what it is doing. Anything else just used the
 /// service.
 fn service_kind(step: &ToolStep) -> Option<(&'static str, &'static str)> {
-    const KINDS: [(&[&str], &str, &str); 6] = [
+    const KINDS: [(&[&str], &str, &str); 7] = [
         (
             &["search", "query", "find", "lookup"],
             "Searched",
@@ -123,6 +123,11 @@ fn service_kind(step: &ToolStep) -> Option<(&'static str, &'static str)> {
             ],
             "Sent to",
             "Sending to",
+        ),
+        (
+            &["launch", "start", "spawn", "dispatch"],
+            "Started work in",
+            "Starting work in",
         ),
     ];
     let tool = step.tool.to_lowercase();
@@ -287,6 +292,10 @@ mod tests {
         let list = connected("t3_thread_list");
         assert_eq!(tool_phrase(&list, Some("T3 Code")), "Checked T3 Code");
         assert_eq!(tool_doing(&list, Some("T3 Code")), "Checking T3 Code");
+        assert_eq!(
+            tool_phrase(&connected("t3_thread_launch"), Some("T3 Code")),
+            "Started work in T3 Code"
+        );
         assert_eq!(
             tool_phrase(&connected("search"), Some("Executor")),
             "Searched Executor"

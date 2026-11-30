@@ -955,6 +955,9 @@ pub struct SessionApproval {
     pub tool: String,
     /// The exact arguments, as JSON text. Shown to the owner before deciding.
     pub arguments_json: String,
+    /// What the call does, in words, when Raphie can tell from its arguments.
+    #[serde(default)]
+    pub summary: Option<String>,
     pub created_at: i64,
     pub expires_at: i64,
     pub status: ApprovalStatus,
@@ -2299,6 +2302,45 @@ pub struct WorkItem {
     /// When to remind the owner about this item.
     #[serde(default)]
     pub reminder_at: Option<i64>,
+    /// The work it follows in another agent app, once it started there.
+    #[serde(default)]
+    pub link: Option<WorkLink>,
+}
+
+/// `WorkLink` in `packages/contracts/src/bots/work.ts`: work a bot started
+/// in another agent app, such as a T3 Code thread.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkLink {
+    /// The app, as the owner knows it, such as "T3 Code".
+    pub app: String,
+    /// The app's own id for the work.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub title: String,
+    /// Where the app opens it; it may use the app's own scheme.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// The app's last known state, in its own words, such as "running".
+    #[serde(default)]
+    pub state: Option<String>,
+    /// The app is waiting on the owner.
+    #[serde(default)]
+    pub needs_owner: bool,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub pull_requests: Vec<WorkPullRequest>,
+}
+
+/// `WorkPullRequest` in `packages/contracts/src/bots/work.ts`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct WorkPullRequest {
+    /// Its repository and number, such as "acme/shop#42".
+    pub label: String,
+    pub url: String,
+    #[serde(default)]
+    pub state: Option<String>,
 }
 
 /// `WorkItem["origin"]`: the scheduled job an item follows, or the task it

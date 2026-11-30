@@ -156,10 +156,12 @@ export function createMcpTools(
         const fingerprint = new Bun.CryptoHasher("sha256")
           .update(JSON.stringify([options.identity, tool.name, argumentsJson]))
           .digest("hex");
+        const summary = linkedApp?.describe(tool.name, args);
         const created = await app.toolApprovals.ensure(api, ctx, {
           server,
           tool: tool.name,
           argumentsJson,
+          ...(summary ? { summary } : {}),
           fingerprint,
           connectionIdentity: options.identity,
           legacyFingerprint: options.legacyIdentity

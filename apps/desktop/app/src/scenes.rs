@@ -149,6 +149,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-work-running", settings_work_running),
     ("settings-work-job", settings_work_job),
     ("settings-work-item", settings_work_item),
+    ("settings-work-linked", settings_work_linked),
     ("conversation-work", conversation_work),
     ("settings-jobs", settings_jobs),
     ("settings-jobs-create", settings_jobs_create),
@@ -1086,6 +1087,30 @@ pub fn settings_work_job(ui: &mut Ui) {
 pub fn settings_work_item(ui: &mut Ui) {
     settings_work(ui);
     ui.work_view.open = Some("w-1".into());
+}
+
+/// Work with an item whose work runs in T3 Code open: waiting on the
+/// owner there, with its branch and pull request.
+pub fn settings_work_linked(ui: &mut Ui) {
+    settings_work(ui);
+    let linked: raphie_core::contracts::WorkItem = serde_json::from_value(json!({
+        "id": "w-7", "title": "Reproduce the checkout timeout", "status": "waiting",
+        "waitingOn": "T3 Code",
+        "notes": "Some users see checkout time out after 30 seconds.",
+        "link": {
+            "app": "T3 Code", "ref": "5f1c2a90", "title": "Reproduce the checkout timeout",
+            "url": "t3-thread://v2/fixture/5f1c2a90", "state": "running", "needsOwner": true,
+            "branch": "fix/checkout-timeout",
+            "pullRequests": [{ "label": "acme/shop#42", "url": "https://github.com/acme/shop/pull/42", "state": "open" }],
+        },
+        "opened": { "at": 1_794_660_000_000_i64, "by": "bot" },
+        "updatedAt": 1_794_670_000_000_i64,
+    }))
+    .expect("the scene's linked item matches the contract");
+    if let Some(lists) = ui.model.work.get_mut("default") {
+        lists.open.insert(0, linked);
+    }
+    ui.work_view.open = Some("w-7".into());
 }
 
 /// Work with its first item running in the background.

@@ -65,6 +65,7 @@ function approvalView(a: StoredApproval, sessionId: string): SessionApproval {
     server: a.server,
     tool: a.tool,
     argumentsJson: a.argumentsJson,
+    ...(a.summary ? { summary: a.summary } : {}),
     connectionIdentity: a.connectionIdentity,
     createdAt: a.createdAt,
     expiresAt: a.expiresAt,

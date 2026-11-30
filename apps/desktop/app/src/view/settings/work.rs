@@ -5,9 +5,11 @@
 //! rules in `shared/styles/settings/automation.css`. The list's logic and
 //! the dialog's state are in `crate::work`.
 
-use raphie_core::contracts::{ScheduledJob, WorkActor, WorkItem, WorkStatus};
+use raphie_core::contracts::{ScheduledJob, WorkActor, WorkItem, WorkLink, WorkStatus};
 use raphie_core::engine::Command;
-use rune::{Color, El, TextEdit, Tx, col, icon, row, text, text_input};
+use rune::{Color, Cursor, El, Span, TextEdit, Tx, col, icon, row, text, text_input};
+
+use crate::work::{linked_href, linked_state};
 use rune_kit::Dialog;
 
 use super::parts::{Scope, page, status};
@@ -463,15 +465,20 @@ fn dot(t: &Theme, item: &WorkItem) -> El {
     }
 }
 
-/// The tag before a title for an item from a job or another bot.
+/// The tag before a title for an item from a job or another bot, or whose
+/// work runs in another app.
 fn source_tag(t: &Theme, item: &WorkItem) -> Option<El> {
-    let origin = item.origin.as_ref()?;
-    let other = origin.bot.as_ref().map_or("", |bot| bot.name.as_str());
-    let (label, ink) = match origin.kind.as_str() {
-        "job" => ("Job".to_owned(), t.sources[1]),
-        "handoff-sent" => (format!("To {other}"), t.sources[2]),
-        "handoff-received" => (format!("From {other}"), t.sources[2]),
-        _ => return None,
+    let (label, ink) = match item.origin.as_ref() {
+        Some(origin) => {
+            let other = origin.bot.as_ref().map_or("", |bot| bot.name.as_str());
+            match origin.kind.as_str() {
+                "job" => ("Job".to_owned(), t.sources[1]),
+                "handoff-sent" => (format!("To {other}"), t.sources[2]),
+                "handoff-received" => (format!("From {other}"), t.sources[2]),
+                _ => return None,
+            }
+        }
+        None => (item.link.as_ref()?.app.clone(), t.sources[3]),
     };
     Some(
         row()
@@ -804,6 +811,9 @@ fn open_item(item: &WorkItem, cx: &Ctx, look: &Look) -> El {
         .pt(12.0)
         .pb(16.0)
         .child(facts);
+    if let Some(link) = &item.link {
+        body = body.child(linked(&key("linked"), link, t));
+    }
     if let Some(result) = &item.result {
         body = body.child(
             col()
@@ -836,6 +846,111 @@ fn open_item(item: &WorkItem, cx: &Ctx, look: &Look) -> El {
         body = body.child(long_text(item, "notes", "Notes", &item.notes, cx, look));
     }
     col().w_full().child(head).child(body)
+}
+
+/// The web's `.work-row-linked`: where the item's work runs in another app,
+/// its state, branch, pull requests and a way there.
+fn linked(key: &str, link: &WorkLink, t: &Theme) -> El {
+    let mut head = row().w_full().min_w(0.0).gap(8.0).center_y().wrap().child(
+        text(link.title.clone())
+            .font(font(13.0, 550.0))
+            .color(t.foreground)
+            .selectable(true)
+            .wrap(),
+    );
+    if let Some(state) = linked_state(link) {
+        let (fill, ink) = if link.needs_owner {
+            (t.attention_soft, t.attention)
+        } else if link.state.as_deref() == Some("failed") {
+            (t.muted, t.error)
+        } else {
+            (t.muted, t.muted_foreground)
+        };
+        head = head.child(
+            row()
+                .h(20.0)
+                .px(7.0)
+                .center_y()
+                .radius(999.0)
+                .fill(fill)
+                .child(text(state).font(font(11.5, 550.0)).color(ink)),
+        );
+    }
+    let mut block = col()
+        .key(key)
+        .w_full()
+        .min_w(0.0)
+        .gap(6.0)
+        .px(12.0)
+        .py(10.0)
+        .radius(10.0)
+        .fill(t.card)
+        .border(1.0, t.border)
+        .child(label(t, &format!("In {}", link.app)))
+        .child(head);
+    if let Some(branch) = &link.branch {
+        block = block.child(
+            text(format!("Branch {branch}"))
+                .font(font(12.0, 400.0).mono())
+                .color(t.muted_foreground)
+                .selectable(true)
+                .wrap(),
+        );
+    }
+    if !link.pull_requests.is_empty() {
+        let mut pulls = row().w_full().min_w(0.0).gap(12.0).wrap();
+        for (n, pull) in link.pull_requests.iter().enumerate() {
+            let url = pull.url.clone();
+            let words = match &pull.state {
+                Some(state) => format!("{} · {state}", pull.label),
+                None => pull.label.clone(),
+            };
+            let underline = Span::new(0, pull.label.len()).underline(t.foreground);
+            pulls = pulls.child(
+                text(words)
+                    .key(format!("{key}-pull-{n}"))
+                    .font(font(12.5, 400.0))
+                    .color(t.foreground)
+                    // One span over the label draws the underline.
+                    .spans(vec![underline])
+                    .cursor(Cursor::Pointer)
+                    .role("link")
+                    .label(format!("{} (opens your browser)", pull.label))
+                    .focusable(true)
+                    .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_linked(&url, tx)),
+            );
+        }
+        block = block.child(pulls);
+    }
+    if let Some(url) = linked_href(link.url.as_deref()) {
+        let url = url.to_owned();
+        block = block.child(
+            row()
+                .key(format!("{key}-open"))
+                .gap(5.0)
+                .center_y()
+                .role("link")
+                .label(format!("Open in {}", link.app))
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .child({
+                    let words = format!("Open in {}", link.app);
+                    let underline = Span::new(0, words.len()).underline(t.foreground);
+                    text(words)
+                        .font(font(12.5, 550.0))
+                        .color(t.foreground)
+                        .spans(vec![underline])
+                        .a11y_hidden()
+                })
+                .child(
+                    icon(&icons::EXTERNAL_LINK, 12.0)
+                        .color(t.foreground)
+                        .a11y_hidden(),
+                )
+                .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_linked(&url, tx)),
+        );
+    }
+    block
 }
 
 /// The web's `.work-row-label`: a small uppercase caption.

@@ -45,8 +45,16 @@ export function BackgroundMarkers({
             <p key={approval.id} className="ask-marker">
               <span className="ask-marker-dot" aria-hidden="true" />
               <span>
-                {request.title} needs approval to run{" "}
-                <code>{approval.tool}</code> ·{" "}
+                {approval.summary ? (
+                  <>
+                    {request.title} needs approval: {approval.summary} ·{" "}
+                  </>
+                ) : (
+                  <>
+                    {request.title} needs approval to run{" "}
+                    <code>{approval.tool}</code> ·{" "}
+                  </>
+                )}
                 <time dateTime={new Date(approval.createdAt).toISOString()}>
                   {time(approval.createdAt)}
                 </time>

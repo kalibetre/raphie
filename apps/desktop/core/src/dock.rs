@@ -162,6 +162,9 @@ impl DockView {
 pub fn line(item: &DockItem) -> String {
     match item.waiting {
         Waiting::Question(ask) => ask.question.clone(),
+        Waiting::Approval(approval) if approval.summary.is_some() => {
+            format!("{}?", approval.summary.as_deref().unwrap_or_default())
+        }
         Waiting::Approval(approval) if approval.server.is_empty() => {
             format!("Run {}?", approval.tool)
         }
@@ -290,6 +293,13 @@ mod tests {
         }));
         let items = dock_items(&seen, "Raphie", 1_000);
         assert_eq!(line(&items[0]), "Run execute on calendar?");
+        let mut summarized = approval("ok", 200, "pending", 5_000);
+        summarized["summary"] = json!("Start a T3 Code thread “Bug”");
+        let seen = observation(json!({ "toolApprovals": [summarized] }));
+        assert_eq!(
+            line(&dock_items(&seen, "Raphie", 1_000)[0]),
+            "Start a T3 Code thread “Bug”?"
+        );
         let asked = three();
         assert_eq!(line(&dock_items(&asked, "Raphie", 0)[0]), "Which one?");
     }

@@ -778,6 +778,11 @@
     color: var(--muted-foreground);
     font-size: 12px;
   }
+  .question-dock-tool {
+    margin: 2px 0 0;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
   .question-dock-args[open] .code-scroll {
     margin-top: 6px;
   }

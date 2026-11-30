@@ -94,6 +94,9 @@ function toolOperation(
       : "\nArguments are truncated here and too large to attach. Review them in the web workspace before approving.";
   const text =
     `<b>${title}</b>\n` +
+    (pending && approval.summary
+      ? `${escapeHtml(approval.summary.slice(0, 200))}\n`
+      : "") +
     "Review the exact arguments below. Approval permits one call, which may change external data.\n" +
     `<pre>${preview.html}${preview.truncated ? "\n…" : ""}</pre>${escapeHtml(note)}\n` +
     `Expires: ${new Date(approval.expiresAt).toISOString()}\nRequest: ${escapeHtml(approval.id)}`;

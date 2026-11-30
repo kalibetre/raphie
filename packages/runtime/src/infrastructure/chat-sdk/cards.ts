@@ -45,7 +45,7 @@ export function toolApprovalCard(item: ToolApproval): CardElement {
     children: [
       {
         type: "text",
-        content: `Review the attached JSON for the exact arguments. Approval permits one call, which may change external data.\nExpires: ${new Date(item.expiresAt).toISOString()}\nRequest: ${item.id}`,
+        content: `${pending && item.summary ? `${item.summary}\n` : ""}Review the attached JSON for the exact arguments. Approval permits one call, which may change external data.\nExpires: ${new Date(item.expiresAt).toISOString()}\nRequest: ${item.id}`,
       },
       {
         type: "actions",

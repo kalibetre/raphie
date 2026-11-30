@@ -207,7 +207,11 @@ When a bot starts work in another agent app through its [MCP connection](/guides
 - **Your words reach the app:** say where and how to run it, such as “open a new T3 Code thread with Opus on medium on my work profile”. The bot passes the model, effort and profile to the app as you said them; Raphie doesn't interpret them.
 - **Not linked:** items from scheduled jobs and handoffs, a launch from a group chat, and a launch whose result names no thread. A connection without all of an app's tools is an ordinary connection.
 
-The launch still asks for approval like any other [MCP tool](/guides/tools/) call, unless the chat has **Full access**.
+The launch still asks for approval like any other [MCP tool](/guides/tools/) call, unless the chat has **Full access**. Its approval says what it will start in words, such as “Start a T3 Code thread “Reproduce the checkout timeout” (Opus, medium effort; a new worktree from origin/main)”, above the exact tool and arguments. In the chat's activity, a launch reads “Started work in” and the connection's name.
+
+On the Work page, in the web workspace and the desktop app, a linked item carries the app's name before its title. Opened, it shows the work's title, its state (**Needs you** when the app waits on you), its branch, its pull requests and **Open in T3 Code**, which opens the thread in the app. Search also matches the app, the work's title and its branch.
+
+- **Asking about it:** ask “Any update on the checkout bug?” or quote the bot's message and ask “Any update from this session?”. The bot answers from the item's link, and reads the app for more only when you ask for more.
 
 #### How the bot follows it
 

@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use raphie_core::contracts::{WorkChange, WorkItem, WorkStatus};
+use raphie_core::contracts::{WorkChange, WorkItem, WorkLink, WorkStatus};
 use rune::TextEdit;
 
 use crate::jobs::{local_fields, local_moment};
@@ -213,8 +213,8 @@ impl WorkView {
     }
 }
 
-/// True when the item's title, notes, result, waiting reason, id or other
-/// bot has every word of `query`, ignoring case.
+/// True when the item's title, notes, result, waiting reason, id, other bot
+/// or linked work has every word of `query`, ignoring case.
 pub fn matches(item: &WorkItem, query: &str) -> bool {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
@@ -232,6 +232,9 @@ pub fn matches(item: &WorkItem, query: &str) -> bool {
         item.waiting_on.as_deref(),
         item.result.as_ref().map(|r| r.text.as_str()),
         other,
+        item.link.as_ref().map(|link| link.app.as_str()),
+        item.link.as_ref().map(|link| link.title.as_str()),
+        item.link.as_ref().and_then(|link| link.branch.as_deref()),
     ]
     .into_iter()
     .flatten()
@@ -307,9 +310,80 @@ pub fn summary(item: &WorkItem) -> (Option<&str>, Option<String>) {
     (waiting, said)
 }
 
+/// Linked work's state in words, as the web's `linkedState`: "Needs you",
+/// "Running", "Rolled back".
+pub fn linked_state(link: &WorkLink) -> Option<String> {
+    if link.needs_owner {
+        return Some("Needs you".into());
+    }
+    let words = link.state.as_deref()?.replace(['_', '-'], " ");
+    let words = words.trim();
+    let mut chars = words.chars();
+    let first = chars.next()?;
+    Some(first.to_uppercase().chain(chars).collect())
+}
+
+/// The address linked work opens at, when it is safe to follow, as the
+/// web's `linkedHref`: an app's own scheme or the web, never script or data.
+pub fn linked_href(url: Option<&str>) -> Option<&str> {
+    let url = url?;
+    let (scheme, rest) = url.split_once("://")?;
+    let named = scheme
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'));
+    let blocked = ["javascript", "data", "vbscript", "file", "blob"]
+        .iter()
+        .any(|bad| scheme.eq_ignore_ascii_case(bad));
+    (named && !blocked && !rest.is_empty() && !url.contains(char::is_whitespace)).then_some(url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linked_work_reads_in_words_and_opens_only_at_safe_addresses() {
+        let link = |extra: serde_json::Value| -> WorkLink {
+            let mut value = serde_json::json!({ "app": "T3 Code", "ref": "t-1", "title": "Bug" });
+            for (key, field) in extra.as_object().unwrap() {
+                value[key] = field.clone();
+            }
+            serde_json::from_value(value).unwrap()
+        };
+        assert_eq!(
+            linked_state(&link(serde_json::json!({ "state": "rolled_back" }))).as_deref(),
+            Some("Rolled back")
+        );
+        assert_eq!(
+            linked_state(&link(
+                serde_json::json!({ "state": "running", "needsOwner": true })
+            ))
+            .as_deref(),
+            Some("Needs you")
+        );
+        assert_eq!(linked_state(&link(serde_json::json!({}))), None);
+        assert_eq!(
+            linked_href(Some("t3-thread://v2/env/t-1")),
+            Some("t3-thread://v2/env/t-1")
+        );
+        assert_eq!(
+            linked_href(Some("https://example.com/x")),
+            Some("https://example.com/x")
+        );
+        assert_eq!(linked_href(Some("javascript://alert(1)")), None);
+        assert_eq!(linked_href(Some("DATA://x")), None);
+        assert_eq!(linked_href(Some("see the sidebar")), None);
+        assert_eq!(linked_href(None), None);
+        let found = item(
+            "w-9",
+            serde_json::json!({ "link": { "app": "T3 Code", "ref": "t-1", "title": "Reproduce", "branch": "fix/checkout" } }),
+        );
+        assert!(matches(&found, "t3 checkout"));
+    }
 
     fn item(id: &str, extra: serde_json::Value) -> WorkItem {
         let mut value = serde_json::json!({

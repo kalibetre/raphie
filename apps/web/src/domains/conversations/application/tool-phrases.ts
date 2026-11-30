@@ -87,6 +87,7 @@ const kinds: [RegExp, done: string, doing: string][] = [
     "Sent to",
     "Sending to",
   ],
+  [/^(launch|start|spawn|dispatch)$/, "Started work in", "Starting work in"],
 ];
 
 function serviceKind(step: Step) {
