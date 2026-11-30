@@ -209,6 +209,31 @@ When a bot starts work in another agent app through its [MCP connection](/guides
 
 The launch still asks for approval like any other [MCP tool](/guides/tools/) call, unless the chat has **Full access**.
 
+#### How the bot follows it
+
+Raphie checks each open linked item every 30 seconds with the app's own reading tool, such as T3 Code's `t3_thread_read`. These checks only read, so they don't ask for approval. The item keeps the work's state, its branch and its pull requests.
+
+- **When it stops:** when the work finishes, fails, is cancelled or waits on you with a question or an approval, the item's background run reads the app's latest message and the bot tells you what it came to, quoting your request. Each run's finish is reported once.
+- **When it runs again:** if the work starts again, for example after a follow-up, the item goes back to waiting on the app, and its next finish is reported too.
+- **When it isn't checked:** closed and deferred items, items with a background run in progress, and items whose app is no longer connected. A check that fails is tried again 30 seconds later.
+
+<Sequence
+  actors={["You", "Raphie", "T3 Code"]}
+  steps={[
+    ["You", "Raphie", "Investigate the checkout bug in a new T3 Code thread"],
+    ["Raphie", "T3 Code", "t3_thread_launch, after your approval"],
+    ["Raphie", "You", "Started it; tracking it as w-4", "reply"],
+    ["Raphie", "T3 Code", "t3_thread_read every 30 seconds"],
+    ["T3 Code", "Raphie", "completed, with its latest message", "reply"],
+    [
+      "Raphie",
+      "You",
+      "What it found, the branch and the pull request",
+      "reply",
+    ],
+  ]}
+/>
+
 ### Background work
 
 For work that takes a while, such as research, comparing options or drafting something long, the bot can start it in the background instead of in its reply. The work runs in the item's own session, apart from your chat, so the chat stays quick and the item keeps its own context: a follow-up on the same item continues where the last run left off.

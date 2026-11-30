@@ -79,6 +79,7 @@ import {
 } from "../domains/skills/infrastructure/skill-tools.ts";
 import { WorkspaceSkills } from "../domains/skills/infrastructure/workspace-skills.ts";
 import { createWebSearchTools } from "../domains/web/infrastructure/web-search-tools.ts";
+import { LinkedWorkFollower } from "../domains/work/infrastructure/linked-work.ts";
 import {
   createWorkTools,
   WorkService,
@@ -107,6 +108,8 @@ type Options = {
   containerNamePrefix?: "raphie-test";
   identity?: { id: string; directory: string; kind?: "fixture" };
   deferResume?: boolean;
+  /** How often linked work is checked, in milliseconds; 0 never checks. */
+  linkedWorkEveryMs?: number;
   now?: () => number;
   botId?: string;
   memory?: MemoryService;
@@ -175,6 +178,7 @@ export class Gateway {
   cards: CardService;
   work: WorkService;
   workRuns: WorkRuns;
+  linkedWork: LinkedWorkFollower;
   observations: Observations;
 
   private constructor(options: Options) {
@@ -234,6 +238,11 @@ export class Gateway {
       stop: (sessionId) => this.chats.control(sessionId, "stop"),
     });
     this.work.runs = this.workRuns;
+    this.linkedWork = new LinkedWorkFollower({
+      work: this.work,
+      clients: () => this.mcpConnections.map((connection) => connection.client),
+      everyMs: options.linkedWorkEveryMs,
+    });
   }
 
   static async open(options: Options) {
@@ -548,6 +557,7 @@ export class Gateway {
     for (const conversation of (await app.chats.state()).conversations)
       await app.observations.attach(conversation.id);
     if (!options.deferResume) app.harness.resume();
+    if (options.linkedWorkEveryMs !== 0) app.linkedWork.start();
     return app;
   }
 
@@ -619,6 +629,7 @@ export class Gateway {
 
   async close() {
     try {
+      await this.linkedWork?.stop();
       await this.observations.close();
       await this.harness?.close(context);
     } finally {

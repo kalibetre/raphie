@@ -7,13 +7,17 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { JsonObject } from "@earendil-works/pi-durable";
+import type { WorkItem } from "@raphie/contracts";
 
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import {
   linkedAppFor,
+  reportKey,
+  settledBrief,
   T3_CODE,
 } from "../src/domains/work/domain/linked-apps.ts";
 import { workLine } from "../src/domains/work/domain/work-item.ts";
+import { applyStatus } from "../src/domains/work/infrastructure/linked-work.ts";
 import type { McpClient } from "../src/infrastructure/mcp/client.ts";
 import { chatModel } from "./chat-model.ts";
 
@@ -112,8 +116,40 @@ test("an item's line says where its linked work runs", () => {
   );
 });
 
-/** A connected T3 Code server that answers every launch with `answer`. */
-function t3(calls: string[], answer: unknown = launched) {
+/** What `t3_thread_read` answers about the launched thread. */
+const thread = (status: string, extra: Record<string, unknown> = {}) => ({
+  thread: {
+    threadId: "731252dd",
+    title: "Reproduce the login bug",
+    status,
+    latestRunId: "run:1",
+    pendingRequestCount: 0,
+    branch: "fix/login-timeout",
+    pullRequests: [
+      {
+        repository: "acme/shop",
+        number: 42,
+        url: "https://github.com/acme/shop/pull/42",
+        state: "open",
+      },
+    ],
+    ...extra,
+  },
+  items: [
+    { type: "assistant_message", text: "Reproduced it: a test now fails." },
+    { type: "user_message", text: "Investigate" },
+  ],
+});
+
+/**
+ * A connected T3 Code server that answers every launch with `answer`, and
+ * every read with what `reading` holds at the time.
+ */
+function t3(
+  calls: string[],
+  answer: unknown = launched,
+  reading: { now: unknown } = { now: thread("running") },
+) {
   const client: McpClient = {
     server: { name: "t3", version: "1" },
     tools: T3_TOOLS.map((name) => ({
@@ -123,7 +159,8 @@ function t3(calls: string[], answer: unknown = launched) {
     })),
     call: async (name) => {
       calls.push(name);
-      return { content: [{ type: "text", text: JSON.stringify(answer) }] };
+      const said = name === "t3_thread_read" ? reading.now : answer;
+      return { content: [{ type: "text", text: JSON.stringify(said) }] };
     },
     close: async () => {},
   };
@@ -139,12 +176,14 @@ const launch = {
 async function bot(
   calls: Record<string, { name: string; args: JsonObject }>,
   answer?: unknown,
+  reading?: { now: unknown },
 ) {
   const directory = await mkdtemp(join(tmpdir(), "raphie-linked-"));
   const sent: string[] = [];
   const app = await Gateway.open({
     directory,
-    mcp: t3(sent, answer),
+    linkedWorkEveryMs: 0,
+    mcp: t3(sent, answer, reading),
     ...chatModel({
       toolFor: (text) =>
         // A background run's brief arrives inside its own framing.
@@ -278,6 +317,184 @@ test("a thread launched by a background run links that run's item", async () => 
     assert.equal(open[0].id, "w-1");
     assert.equal(open[0].title, "Login bug");
     assert.equal(open[0].link?.ref, "731252dd");
+  } finally {
+    await t.done();
+  }
+});
+
+test("T3 Code's thread read becomes a status", () => {
+  const read = (answer: unknown) =>
+    T3_CODE.follow.read({ text: JSON.stringify(answer) });
+  assert.deepEqual(read(thread("completed")), {
+    state: "completed",
+    needsOwner: false,
+    settled: true,
+    run: "run:1",
+    branch: "fix/login-timeout",
+    pullRequests: [
+      {
+        label: "acme/shop#42",
+        url: "https://github.com/acme/shop/pull/42",
+        state: "open",
+      },
+    ],
+    latest: "Reproduced it: a test now fails.",
+  });
+  assert.equal(read(thread("running"))?.settled, false);
+  // A pending question settles a running thread: it waits on the owner.
+  const asking = read(thread("running", { pendingRequestCount: 1 }));
+  assert.equal(asking?.needsOwner, true);
+  assert.equal(asking?.settled, true);
+  assert.equal(read(thread("waiting"))?.needsOwner, true);
+  // Pull requests without a web address are left out.
+  assert.equal(
+    read(thread("completed", { pullRequests: [{ url: "javascript:x" }] }))
+      ?.pullRequests,
+    undefined,
+  );
+  assert.equal(read({ items: [] }), undefined);
+  assert.deepEqual(
+    T3_CODE.follow.args({ app: "T3 Code", ref: "abc", title: "x" }),
+    {
+      threadId: "abc",
+      view: "messages",
+      limit: 5,
+      maxCharsPerItem: 4000,
+    },
+  );
+});
+
+test("a launch is described in words for its approval", () => {
+  assert.equal(
+    T3_CODE.describe("t3_thread_launch", {
+      title: "Reproduce the login bug",
+      modelSelection: {
+        provider: "claudeAgent",
+        model: "claude-opus-5-5",
+        options: { effort: "medium" },
+      },
+      workspaceStrategy: { type: "worktree", baseRef: "origin/main" },
+    }),
+    "Start a T3 Code thread “Reproduce the login bug” (Opus, medium effort; a new worktree from origin/main)",
+  );
+  assert.equal(
+    T3_CODE.describe("t3_thread_launch", { title: "Plain" }),
+    "Start a T3 Code thread “Plain”",
+  );
+  assert.equal(T3_CODE.describe("t3_thread_read", {}), undefined);
+});
+
+test("a settled status is reported once per run, and only when the item is free", () => {
+  const linked = (patch: Partial<WorkItem> = {}): WorkItem => ({
+    id: "w-1",
+    title: "Login bug",
+    status: "waiting",
+    waitingOn: "T3 Code",
+    notes: "",
+    opened: { at: 1, by: "bot" },
+    updatedAt: 1,
+    link: {
+      app: "T3 Code",
+      ref: "731252dd",
+      title: "Reproduce",
+      state: "running",
+    },
+    ...patch,
+  });
+  const done = T3_CODE.follow.read({
+    text: JSON.stringify(thread("completed")),
+  })!;
+  const item = linked();
+  const first = applyStatus(item, done);
+  assert.match(first.brief!, /"Reproduce" \(731252dd\) finished\./);
+  assert.match(
+    first.brief!,
+    /<latest>\nReproduced it: a test now fails\.\n<\/latest>/,
+  );
+  assert.match(first.brief!, /acme\/shop#42 \(open\)/);
+  assert.equal(item.link?.reported, reportKey(done));
+  assert.equal(item.link?.branch, "fix/login-timeout");
+  // The same finish again reports nothing; a new run's finish does.
+  assert.equal(applyStatus(item, done).brief, undefined);
+  assert.ok(applyStatus(item, { ...done, run: "run:2" }).brief);
+  // A busy or parked item waits for its next check.
+  assert.equal(
+    applyStatus(linked({ run: { startedAt: 1 } }), done).brief,
+    undefined,
+  );
+  assert.equal(
+    applyStatus(linked({ status: "deferred" }), done).brief,
+    undefined,
+  );
+  // Running again puts an active item back to waiting on the app.
+  const again = linked({ status: "active" });
+  delete again.waitingOn;
+  const running = applyStatus(again, {
+    state: "running",
+    needsOwner: false,
+    settled: false,
+  });
+  assert.equal(running.brief, undefined);
+  assert.equal(again.status, "waiting");
+  assert.equal(again.waitingOn, "T3 Code");
+  assert.match(
+    settledBrief(again.link!, {
+      state: "waiting",
+      needsOwner: true,
+      settled: true,
+    }),
+    /is waiting on the owner/,
+  );
+});
+
+test("finished linked work comes back through the item's run, once", async () => {
+  const reading = { now: thread("running") as unknown };
+  const t = await bot({ launch }, undefined, reading);
+  try {
+    await t.say("launch a thread for the login bug");
+    await t.app.linkedWork.check();
+    let item = await t.app.work.get("w-1");
+    assert.equal(item?.status, "waiting");
+    assert.equal(item?.link?.state, "running");
+    assert.equal(item?.link?.branch, "fix/login-timeout");
+    assert.equal(item?.run, undefined);
+
+    reading.now = thread("completed");
+    await t.app.linkedWork.check();
+    item = await t.app.work.get("w-1");
+    assert.equal(item?.link?.state, "completed");
+    assert.ok(item?.run, "a report run started");
+    for (let n = 0; n < 300 && (await t.app.work.get("w-1"))?.run; n++)
+      await delay(10);
+    await t.app.harness.waitForIdle(context);
+    item = await t.app.work.get("w-1");
+    assert.equal(item?.run, undefined);
+    assert.ok(item?.result, "the run's result came back");
+    const reports = (await t.app.chats.state()).turns.filter(
+      (turn) => turn.work?.itemId === "w-1" && turn.work.kind === "result",
+    );
+    assert.equal(reports.length, 1);
+
+    // Checked again with nothing new: no second report.
+    await t.app.linkedWork.check();
+    assert.equal((await t.app.work.get("w-1"))?.run, undefined);
+    // Only reads were sent after the launch, never another launch.
+    assert.deepEqual(
+      [...new Set(t.sent)],
+      ["t3_thread_launch", "t3_thread_read"],
+    );
+  } finally {
+    await t.done();
+  }
+});
+
+test("linked work is not checked once its item is closed", async () => {
+  const t = await bot({ launch });
+  try {
+    await t.say("launch a thread for the login bug");
+    await t.app.work.change("w-1", { status: "dropped" });
+    await t.app.linkedWork.check();
+    assert.deepEqual(t.sent, ["t3_thread_launch"]);
   } finally {
     await t.done();
   }

@@ -23,6 +23,26 @@ export type WorkLink = {
   url?: string;
   /** The app's last known state for it, in its own words, such as "running". */
   state?: string;
+  /** The app is waiting on the owner: a question or an approval. */
+  needsOwner?: true;
+  /** The branch the work is on, when the app names one. */
+  branch?: string;
+  /** Pull requests the work opened or linked. */
+  pullRequests?: WorkPullRequest[];
+  /**
+   * The run and state last brought back to the chat, so each finish is
+   * reported once.
+   */
+  reported?: string;
+};
+
+/** A pull request linked work opened or points at. */
+export type WorkPullRequest = {
+  /** Its repository and number, such as "acme/shop#42". */
+  label: string;
+  url: string;
+  /** Its state on its host, such as "open" or "merged". */
+  state?: string;
 };
 
 /** Something a bot is keeping track of for longer than one turn. */

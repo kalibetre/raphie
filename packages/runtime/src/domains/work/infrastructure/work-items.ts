@@ -170,6 +170,26 @@ export class WorkService {
     return item;
   }
 
+  /**
+   * Brings a check of item `id`'s linked work `ref` into the item, in the
+   * caller's transaction, and starts its report run when `update` returns a
+   * brief. Returns whether a run started.
+   */
+  async follow(
+    tx: Tx,
+    id: string,
+    ref: string,
+    update: (item: WorkItem) => { brief?: string; changed: boolean },
+  ) {
+    const item = find(await tx.doc(WorkItems), id);
+    if (!item?.link || item.link.ref !== ref || !isOpen(item.status))
+      return false;
+    const { brief, changed } = update(item);
+    if (changed) item.updatedAt = Date.now();
+    if (!brief || !this.runs) return false;
+    return typeof (await this.runs.start(tx, id, brief)) !== "string";
+  }
+
   /** Stops an item's running background work. */
   async cancel(id: string) {
     if (!this.runs) throw new InputError("Work items have no runs here.", 409);
