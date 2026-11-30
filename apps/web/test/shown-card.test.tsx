@@ -30,7 +30,7 @@ const shown = (open?: string): SessionCard => ({
   },
 });
 
-test("linked work's card links its pull requests and opens in the app", () => {
+test("linked work's card links its pull requests, and its title opens the app", () => {
   const html = renderToStaticMarkup(
     <ShownCard shown={shown("t3-thread://v2/env/5f1c2a90")} />,
   );
@@ -42,7 +42,7 @@ test("linked work's card links its pull requests and opens in the app", () => {
     'href="https://github.com/acme/shop/pull/42"',
     "Reproduced it.",
     'href="t3-thread://v2/env/5f1c2a90"',
-    "Open in T3 Code",
+    'title="Open in T3 Code"',
   ])
     expect(html).toContain(text);
   // An app's link opens in place, for the system to hand to the app.
@@ -56,4 +56,5 @@ test("a card opens nothing at an address the browser shouldn't follow", () => {
     <ShownCard shown={shown("javascript://alert(1)")} />,
   );
   expect(html).not.toContain("Open in T3 Code");
+  expect(html).not.toContain("javascript:");
 });

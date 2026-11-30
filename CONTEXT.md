@@ -146,7 +146,7 @@ action: the bot decides what to do with the answer.
 events of one or more days, the columns of a board, or one task opened up,
 drawn by the client from a fixed set of parts. A card is a snapshot of what the bot read, with links out; it
 settles nothing and takes no input. Raphie also shows linked work's card
-itself, with a button into the app the work runs in.
+itself, whose title opens the app the work runs in.
 _Avoid_: View, which names a read model; widget.
 
 **Command permission mode**: A bot's Ask or Full access setting for

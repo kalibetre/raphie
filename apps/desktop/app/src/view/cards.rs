@@ -106,20 +106,6 @@ pub fn card(s: &Ui, shown: &SessionCard, now: i64, look: &Look) -> El {
         // A kind of card this version cannot draw still shows its heading.
         CardBody::Unknown => body,
     };
-    if let Some(open) = &card.open
-        && let Some(url) = crate::work::linked_href(Some(&open.url))
-    {
-        let url = url.to_owned();
-        body = body.child(rule(t)).child(
-            row().w_full().px(12.0).py(10.0).child(
-                button(t, Kind::Outline, Size::Small, None, &open.label)
-                    .key(format!("rd-card-{id}-open"))
-                    .role("link")
-                    .label(open.label.clone())
-                    .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_linked(&url, tx)),
-            ),
-        );
-    }
     if let Some(more) = &card.more {
         let line = text(more.label.clone())
             .font(font(12.5, 400.0))
@@ -155,8 +141,13 @@ fn head(shown: &SessionCard, single: Option<&ScheduleDay>, now: i64, t: &Theme) 
         .shrink()
         .min_w(0.0);
     let mut name = row().w_full().gap(4.0).center_y().min_w(0.0);
-    name = match &card.url {
-        Some(url) => name
+    // Linked work's title opens it in its own app, such as a T3 Code thread.
+    let opens = card
+        .open
+        .as_ref()
+        .and_then(|open| crate::work::linked_href(Some(&open.url)).map(|url| (open, url)));
+    name = match (&card.url, opens) {
+        (Some(url), _) => name
             .child(link(
                 title,
                 format!("rd-card-{}-title", shown.id),
@@ -164,7 +155,20 @@ fn head(shown: &SessionCard, single: Option<&ScheduleDay>, now: i64, t: &Theme) 
                 url,
             ))
             .child(out_arrow(t)),
-        None => name.child(title),
+        (None, Some((open, url))) => {
+            let url = url.to_owned();
+            name.child(
+                title
+                    .key(format!("rd-card-{}-title", shown.id))
+                    .role("link")
+                    .label(format!("{heading} ({})", open.label))
+                    .focusable(true)
+                    .cursor(Cursor::Pointer)
+                    .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_linked(&url, tx)),
+            )
+            .child(out_arrow(t))
+        }
+        (None, None) => name.child(title),
     };
     let read = if format::is_today(shown.created_at, now) {
         format::clock(shown.created_at)

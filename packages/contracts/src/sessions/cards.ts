@@ -112,8 +112,9 @@ export type Card = {
   more?: { label: string; url?: string };
   /**
    * Opens what the card shows in the app it lives in, such as a T3 Code
-   * thread. Its address may use that app's own scheme. Only Raphie sets it,
-   * for work it follows; a bot's own cards never have one.
+   * thread, from the card's title; `label` says so to a reader. Its address
+   * may use that app's own scheme. Only Raphie sets it, for work it
+   * follows; a bot's own cards never have one.
    */
   open?: CardLink;
 } & (

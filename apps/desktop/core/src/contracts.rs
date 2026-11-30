@@ -1284,7 +1284,8 @@ pub struct Card {
     #[serde(default)]
     pub more: Option<CardMore>,
     /// Opens what the card shows in the app it lives in, such as a T3 Code
-    /// thread; its address may use that app's own scheme. Only Raphie sets it.
+    /// thread, from the card's title; its address may use that app's own
+    /// scheme. Only Raphie sets it.
     #[serde(default)]
     pub open: Option<CardLink>,
     #[serde(flatten)]

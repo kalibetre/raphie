@@ -109,35 +109,6 @@ const Arrow = () => (
   <ArrowUpRight className="shown-card-arrow" size={12} aria-hidden="true" />
 );
 
-/**
- * Opens what the card shows in its own app, such as a T3 Code thread: an
- * app's link opens in place for the system to hand over, a web one in a tab.
- */
-function Open({ link }: { link: CardLink }) {
-  const href = appHref(link.url);
-  if (!href) return null;
-  const web = onTheWeb(href);
-  return (
-    <div className="shown-card-open">
-      <Button
-        variant="outline"
-        size="sm"
-        className="h-8 px-3 text-xs"
-        nativeButton={false}
-        render={
-          <a
-            href={href}
-            {...(web ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-          />
-        }
-      >
-        {link.label}
-        <ArrowUpRight size={12} aria-hidden="true" />
-      </Button>
-    </div>
-  );
-}
-
 /** One coloured bar per source, when the card mixes several. */
 function Sources({
   of,
@@ -800,6 +771,7 @@ export function ShownCard({ shown }: { shown: SessionCard }) {
   // A schedule of one day is headed by that day, read from its events.
   const single = days.length === 1 ? days[0] : undefined;
   const heading = single ? dayName(single) : card.title;
+  const opens = appHref(card.open?.url);
   const where = [
     card.type === "item" && card.key,
     card.sources.length === 1 && card.sources[0],
@@ -814,6 +786,20 @@ export function ShownCard({ shown }: { shown: SessionCard }) {
               {heading}
               <Arrow />
             </Out>
+          ) : opens ? (
+            // Linked work's title opens it in its own app: an app's link in
+            // place, for the system to hand over; a web one in a tab.
+            <a
+              className="shown-card-out"
+              href={opens}
+              title={card.open?.label}
+              {...(onTheWeb(opens)
+                ? { target: "_blank", rel: "noopener noreferrer" }
+                : {})}
+            >
+              {heading}
+              <Arrow />
+            </a>
           ) : (
             heading
           )}
@@ -864,7 +850,6 @@ export function ShownCard({ shown }: { shown: SessionCard }) {
       ) : card.type === "item" ? (
         <Item card={card} today={today} />
       ) : null}
-      {card.open && <Open link={card.open} />}
       {card.more &&
         (card.more.url ? (
           <Out className="shown-card-more shown-card-out" href={card.more.url}>
