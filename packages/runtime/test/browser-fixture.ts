@@ -83,6 +83,45 @@ function spokenResult(result: string) {
   return result;
 }
 
+/**
+ * The fixture's T3 Code thread as `t3_thread_read` reports it: running for
+ * its first two checks, then finished with a branch and a pull request.
+ */
+let fixtureReads = 0;
+
+function fixtureThread() {
+  fixtureReads += 1;
+  const done = fixtureReads > 2;
+  return {
+    thread: {
+      threadId: "5f1c2a90",
+      title: "Reproduce the checkout timeout",
+      status: done ? "completed" : "running",
+      latestRunId: "run:5f1c2a90:1",
+      pendingRequestCount: 0,
+      branch: "fix/checkout-timeout",
+      pullRequests: done
+        ? [
+            {
+              repository: "acme/shop",
+              number: 42,
+              url: "https://github.com/acme/shop/pull/42",
+              state: "open",
+            },
+          ]
+        : [],
+    },
+    items: done
+      ? [
+          {
+            type: "assistant_message",
+            text: "Reproduced it: checkout times out when the payment provider takes over 30 seconds. Added a failing test and a fix that retries with backoff, in acme/shop#42.",
+          },
+        ]
+      : [],
+  };
+}
+
 /** What the bot says once a thread it launched is linked to a work item. */
 function launchReply(result: string) {
   const linked = /\[Linked to work item (w-\d+)/.exec(result);
@@ -491,7 +530,15 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
   // "T3 Code thread" launches a thread through the fixture's T3 Code tools,
   // which links it to a work item.
   const launch = /t3 code thread/i.test(input);
+  // Linked work coming back: the item's run retells T3 Code's message, and
+  // the chat passes it on.
+  const linkedReport = /<latest>/.test(input)
+    ? "The T3 Code thread finished. It reproduced the timeout (the payment provider taking over 30 seconds) and opened acme/shop#42 on fix/checkout-timeout with a failing test and a retry fix."
+    : report && /T3 Code thread finished/.test(input)
+      ? "The checkout timeout thread in T3 Code is done. It reproduced the bug and opened **acme/shop#42** on `fix/checkout-timeout`, with a failing test and a retry-with-backoff fix. Want me to review the pull request?"
+      : undefined;
   const useTool =
+    !linkedReport &&
     (/tool|approval/i.test(input) ||
       launch ||
       remember ||
@@ -500,8 +547,9 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
       !!card ||
       !!self) &&
     !toolResult;
-  const text =
-    toolResult?.role === "toolResult" && card
+  const text = linkedReport
+    ? linkedReport
+    : toolResult?.role === "toolResult" && card
       ? card.reply
       : toolResult?.role === "toolResult" && launch
         ? launchReply(
@@ -702,6 +750,8 @@ const app = await Gateway.open({
   containerNamePrefix: "raphie-test",
   identity: { ...(await appDataIdentity(directory)), kind: "fixture" },
   deferResume: true,
+  // Linked work is checked often, so a launched thread finishes in view.
+  linkedWorkEveryMs: 5_000,
   memory,
   modelConnectionGate: settings.connectionGate,
   directory,
@@ -731,28 +781,34 @@ const app = await Gateway.open({
         ),
       ],
       call: async (name) =>
-        name === "t3_thread_launch"
+        name === "t3_thread_read"
           ? {
               content: [
-                {
-                  type: "text",
-                  text: JSON.stringify({
-                    threadId: "5f1c2a90",
-                    title: "Reproduce the checkout timeout",
-                    link: "[Reproduce the checkout timeout](t3-thread://v2/fixture/5f1c2a90)",
-                    status: "starting",
-                  }),
-                },
+                { type: "text", text: JSON.stringify(fixtureThread()) },
               ],
             }
-          : {
-              content: [
-                {
-                  type: "text",
-                  text: "Calendar checked. You have a planning session at 10:00 and the afternoon is clear.",
-                },
-              ],
-            },
+          : name === "t3_thread_launch"
+            ? {
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      threadId: "5f1c2a90",
+                      title: "Reproduce the checkout timeout",
+                      link: "[Reproduce the checkout timeout](t3-thread://v2/fixture/5f1c2a90)",
+                      status: "starting",
+                    }),
+                  },
+                ],
+              }
+            : {
+                content: [
+                  {
+                    type: "text",
+                    text: "Calendar checked. You have a planning session at 10:00 and the afternoon is clear.",
+                  },
+                ],
+              },
       close: async () => {},
     },
   },
