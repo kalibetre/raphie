@@ -27,8 +27,10 @@ import {
   Activity,
   record,
 } from "../../activity/infrastructure/pi-activity-journal.ts";
+import { attachCard } from "../../cards/infrastructure/pi-cards.ts";
 import { isPrivateDestination } from "../../channels/domain/binding.ts";
 import { Chats } from "../../conversations/infrastructure/pi-conversation-service.ts";
+import { linkedCard } from "../domain/linked-card.ts";
 import {
   changeWork,
   clip,
@@ -307,12 +309,14 @@ export async function linkWork(
   const linkable = (item: WorkItem) =>
     isOpen(item.status) && !item.origin && !item.link;
   let item: WorkItem | undefined;
+  let turnId: string | undefined;
   if (!conversation.chat) {
     const own = conversation.work ? find(state, conversation.work) : undefined;
     item = own && linkable(own) ? own : undefined;
   } else {
     const turn = await chatTurn(tx, { conversationId });
     if (!turn) return undefined;
+    turnId = turn.turnId;
     const fromTurn = turn.turnId
       ? state.items.filter(
           (each) => linkable(each) && each.sourceTurnId === turn.turnId,
@@ -342,6 +346,11 @@ export async function linkWork(
   item.status = "waiting";
   item.waitingOn = clip(link.app, LIMITS.waitingOn);
   item.updatedAt = Date.now();
+  // The chat shows the work's card under the reply that started it.
+  if (turnId) {
+    const shown = linkedCard(item.link);
+    await attachCard(tx, turnId, shown.card, shown.text);
+  }
   record(
     await tx.doc(Activity),
     "work.linked",
@@ -555,7 +564,7 @@ export function createWorkTools(work: WorkService, runs: WorkRuns) {
           "When the owner asks what is going on, answer from your work items, not from memory of the chat. Use work_list for the items (closed: true for closed ones) and work_read for one item's notes.",
           "For work that takes a while, such as research, comparisons or drafting something long, start it in the background with work_start instead of doing it in this reply: it runs in the item's own session, keeps that context for follow-ups, and its result comes back to this chat as a new message. Tell the owner you are on it; don't wait for it or invent its result. Send a follow-up to the same item with work_start again once its run has ended.",
           "When a tool starts work in another agent app, such as a thread in T3 Code, Raphie links it to a work item for you: to the one item you opened in this turn, an open item with its title, or a new one. The tool's result names that item; keep it current instead of opening another. Pass the owner's words about where and how to run it, such as the model, effort or profile, to the app as they said them.",
-          "Raphie checks linked work for you and reports it to this chat when it finishes, fails or needs the owner; don't poll the app or promise to check back. When the owner asks about it (“any update?”, “this session”, “that thread”), take the linked item their message quotes, else the one they name, else the most recently changed open linked item; if that still leaves several, ask which. Answer from its link with work_read (the app's state, branch and pull requests), and read the app itself with its own tools only when they want more than that.",
+          "Raphie checks linked work for you and reports it to this chat when it finishes, fails or needs the owner; don't poll the app or promise to check back. When the owner asks about it (“any update?”, “this session”, “that thread”), take the linked item their message quotes, else the one they name, else the most recently changed open linked item; if that still leaves several, ask which. Answer with work_read and show: true, so they see its card (state, branch, pull requests and a way to open it), and add only what the card doesn't say; read the app itself with its own tools only when they want more than that.",
           "Work items are only for your chat with the owner; never mention them anywhere else.",
         ].join("\n"),
       ),
@@ -699,15 +708,29 @@ export function createWorkTools(work: WorkService, runs: WorkRuns) {
       defineTool({
         name: "work_read",
         description:
-          "Read one work item in full, open or closed: its notes and latest result.",
-        parameters: obj({ id }),
+          "Read one work item in full, open or closed: its notes and latest result. For an item whose work runs in another app, show: true also shows the owner its card under your reply.",
+        parameters: obj({ id, show: opt(bool()) }),
         replay: "safe",
         execute: (args, api, ctx) =>
           mutate(api, ctx, async (tx) => {
-            if (!(await chatTurn(tx, api))) return { error: NOT_IN_CHAT };
+            const chat = await chatTurn(tx, api);
+            if (!chat) return { error: NOT_IN_CHAT };
             const item = find(await tx.doc(WorkItems), args.id);
             if (!item) return { error: `No work item ${args.id}.` };
-            return JSON.stringify(item);
+            if (!args.show || !item.link) return JSON.stringify(item);
+            const shown = linkedCard(item.link);
+            const drawn = await attachCard(
+              tx,
+              chat.turnId,
+              shown.card,
+              shown.text,
+            );
+            return JSON.stringify({
+              item,
+              card: drawn
+                ? "Shown under your reply: don't repeat its details, say what matters."
+                : "Not shown: there is no reply to show it under.",
+            });
           }),
       }),
       defineTool({

@@ -131,7 +131,7 @@ A card is never refused for being too long. Text that wraps, such as a title, a 
 
 Cards are laid out for a phone at every width and take the full width of the conversation: a title wraps rather than being cut off, its small parts sit on one line beneath it, and a row is tall enough to press.
 
-- **Links:** a title opens the ticket, pull request or event in your browser, the card's own title opens the board or query it came from, and a row can carry one more link, such as **Join** for a meeting. Only `http` and `https` links are kept.
+- **Links:** a title opens the ticket, pull request or event in your browser, the card's own title opens the board or query it came from, and a row can carry one more link, such as **Join** for a meeting. Only `http` and `https` links are kept. The one exception is the card Raphie shows for [work in another agent app](#work-in-another-agent-app): its **Open in** button may open the app itself, such as a `t3-thread://` link.
 - **Several accounts:** when a card mixes sources, such as two calendars, each row has its source's colour and the card names them at the top. An event that sits on two calendars shows once, in both colours, and events that share time are badged **Overlaps**.
 - **Your days:** events are placed on your days using the time zone under [You](/guides/bots/#you), even when a calendar answers in another zone. Without one, each event stays on the date its calendar gave. An event with no end time is not counted as busy or free.
 - **Column colours:** a board's columns take the colour the tool gives them, matched to the nearest of eight named colours and drawn in Raphie's own shade for light and dark. A column with no colour is given one.
@@ -209,9 +209,11 @@ When a bot starts work in another agent app through its [MCP connection](/guides
 
 The launch still asks for approval like any other [MCP tool](/guides/tools/) call, unless the chat has **Full access**. Its approval says what it will start in words, such as “Start a T3 Code thread “Reproduce the checkout timeout” (Opus, medium effort; a new worktree from origin/main)”, above the exact tool and arguments. In the chat's activity, a launch reads “Started work in” and the connection's name.
 
+In the chat, linked work comes with a card, in the web workspace and the desktop app: under the reply that started it, under the bot's report when it stops, and under the bot's answer when you ask how it's going. The card shows the work's title and short id, its state (**Needs you** when the app waits on you), what it runs on (such as “Opus · medium effort · claude work”), its branch, its pull requests as links, the start of the app's latest message, and **Open in T3 Code**, which opens the thread in the app. Like every card it is a snapshot from when it was shown. In Telegram, Slack and Discord the same details follow the reply as text.
+
 On the Work page, in the web workspace and the desktop app, a linked item carries the app's name before its title. Opened, it shows the work's title, its state (**Needs you** when the app waits on you), its branch, its pull requests and **Open in T3 Code**, which opens the thread in the app. Search also matches the app, the work's title and its branch.
 
-- **Asking about it:** ask “Any update on the checkout bug?” or quote the bot's message and ask “Any update from this session?”. The bot answers from the item's link, and reads the app for more only when you ask for more.
+- **Asking about it:** ask “Any update on the checkout bug?” or quote the bot's message and ask “Any update from this session?”. The bot shows the item's card with what Raphie last read, and reads the app for more only when you ask for more.
 
 #### How the bot follows it
 

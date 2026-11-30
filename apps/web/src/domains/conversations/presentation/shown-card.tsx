@@ -12,6 +12,7 @@ import type {
 import { ArrowUpRight, Check, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { appHref, onTheWeb } from "../../../shared/browser/app-link";
 import { Badge } from "../../../shared/ui/badge";
 import { Button } from "../../../shared/ui/button";
 import {
@@ -107,6 +108,35 @@ function Out({
 const Arrow = () => (
   <ArrowUpRight className="shown-card-arrow" size={12} aria-hidden="true" />
 );
+
+/**
+ * Opens what the card shows in its own app, such as a T3 Code thread: an
+ * app's link opens in place for the system to hand over, a web one in a tab.
+ */
+function Open({ link }: { link: CardLink }) {
+  const href = appHref(link.url);
+  if (!href) return null;
+  const web = onTheWeb(href);
+  return (
+    <div className="shown-card-open">
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-8 px-3 text-xs"
+        nativeButton={false}
+        render={
+          <a
+            href={href}
+            {...(web ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          />
+        }
+      >
+        {link.label}
+        <ArrowUpRight size={12} aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
 
 /** One coloured bar per source, when the card mixes several. */
 function Sources({
@@ -374,7 +404,15 @@ function Field({ field, today }: { field: CardField; today: string }) {
           </>
         )}
         {field.tags && <Tags tags={field.tags} />}
-        {field.value && <span>{field.value}</span>}
+        {field.value &&
+          (field.url && onTheWeb(field.url) ? (
+            <Out className="shown-card-field-link" href={field.url}>
+              {field.value}
+              <Arrow />
+            </Out>
+          ) : (
+            <span>{field.value}</span>
+          ))}
       </dd>
     </>
   );
@@ -826,6 +864,7 @@ export function ShownCard({ shown }: { shown: SessionCard }) {
       ) : card.type === "item" ? (
         <Item card={card} today={today} />
       ) : null}
+      {card.open && <Open link={card.open} />}
       {card.more &&
         (card.more.url ? (
           <Out className="shown-card-more shown-card-out" href={card.more.url}>

@@ -108,8 +108,11 @@ export type CardInput = {
 /** A card a bot showed, as the runtime stores it. */
 export type StoredCard = {
   id: string;
-  /** The `show_card` call that made it; a replayed call finds it again. */
-  taskId: number;
+  /**
+   * The `show_card` call that made it; a replayed call finds it again.
+   * Absent on a card Raphie made itself, such as linked work's.
+   */
+  taskId?: number;
   conversationId: number;
   turnId: string;
   createdAt: number;

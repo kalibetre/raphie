@@ -306,7 +306,11 @@ export function createMcpTools(
           // with the result so a replay links nothing twice.
           const started = result.isError
             ? undefined
-            : linkedApp?.started(tool.name, { text: result.text, structured });
+            : linkedApp?.started(
+                tool.name,
+                { text: result.text, structured },
+                args,
+              );
           const linked =
             started && (await linkWork(tx, api.conversationId, started));
           if (linked)

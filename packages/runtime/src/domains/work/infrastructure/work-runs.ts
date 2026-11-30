@@ -9,7 +9,9 @@ import {
 import type { TurnFailure, TurnWork, WorkItem } from "@raphie/contracts";
 
 import { InputError } from "../../../shared/application/input-error.ts";
+import { attachCard } from "../../cards/infrastructure/pi-cards.ts";
 import { HANDOFF_RESULT_MAX_LENGTH } from "../../conversations/domain/admission.ts";
+import { linkedCard } from "../domain/linked-card.ts";
 import { clip, isOpen, LIMITS } from "../domain/work-item.ts";
 import { WorkItems } from "./work-store.ts";
 
@@ -436,6 +438,11 @@ export class WorkRuns {
             if (stored) {
               const now = Date.now();
               if (stored.run?.id === runId) delete stored.run;
+              // Linked work's report shows its card, as it stands now.
+              if (stored.link && resultTurn) {
+                const shown = linkedCard(stored.link);
+                await attachCard(tx, resultTurn, shown.card, shown.text);
+              }
               if (checkpoint.text)
                 stored.result = {
                   text: clip(checkpoint.text, LIMITS.result),

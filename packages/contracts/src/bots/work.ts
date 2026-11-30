@@ -25,8 +25,16 @@ export type WorkLink = {
   state?: string;
   /** The app is waiting on the owner: a question or an approval. */
   needsOwner?: true;
+  /** The model it runs on, as the app names it, such as "claude-opus-5-5". */
+  model?: string;
+  /** How hard the model works, such as "medium", when it was chosen. */
+  effort?: string;
+  /** The app's profile or account it runs under, such as "claude work". */
+  profile?: string;
   /** The branch the work is on, when the app names one. */
   branch?: string;
+  /** The start of the app's latest message about it. */
+  latest?: string;
   /** Pull requests the work opened or linked. */
   pullRequests?: WorkPullRequest[];
   /**

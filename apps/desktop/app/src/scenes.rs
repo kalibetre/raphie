@@ -100,6 +100,7 @@ pub const SCENES: &[Scene] = &[
     ("card-board", card_board),
     ("card-board-narrow", card_board_narrow),
     ("card-item", card_item),
+    ("card-linked", card_linked),
     ("command-approval", command_approval),
     ("settings-account", settings_account),
     ("settings-account-unreachable", settings_account_unreachable),
@@ -3100,6 +3101,30 @@ pub fn card_item(ui: &mut Ui) {
                 { "label": "Ask for a second read" },
                 { "label": "Publish" }
             ] }
+        }),
+    );
+}
+
+/// Linked work's card, as Raphie shows it when a T3 Code thread finishes:
+/// its state, what it runs on, branch, pull request, latest message and a
+/// way into the app.
+pub fn card_linked(ui: &mut Ui) {
+    showing(
+        ui,
+        "Investigate the checkout timeout in a new T3 Code thread",
+        "The checkout timeout thread is done. It reproduced the bug and opened acme/shop#42.",
+        json!({
+            "type": "item", "title": "Reproduce the checkout timeout",
+            "sources": ["T3 Code"], "key": "5f1c2a90",
+            "fields": [
+                { "label": "Status", "badge": { "label": "Completed", "tone": "good" } },
+                { "label": "Runs on", "value": "Opus · medium effort · claude work" },
+                { "label": "Branch", "value": "fix/checkout-timeout" },
+                { "label": "Pull request", "value": "acme/shop#42 · open",
+                  "url": "https://github.com/acme/shop/pull/42" }
+            ],
+            "body": "Reproduced it: checkout times out when the payment provider takes over 30 seconds. Added a failing test and a fix that retries with backoff.",
+            "open": { "label": "Open in T3 Code", "url": "t3-thread://v2/fixture/5f1c2a90" }
         }),
     );
 }

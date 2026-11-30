@@ -1,5 +1,7 @@
 import type { WorkItem, WorkLink } from "@raphie/contracts";
 
+import { appHref } from "../../../shared/browser/app-link";
+
 /** Where an item came from, as the Work page filters it. */
 export type WorkSource = "chat" | "job" | "handoff";
 
@@ -92,11 +94,5 @@ export function linkedState(link: WorkLink) {
   return words ? words[0].toUpperCase() + words.slice(1) : undefined;
 }
 
-/**
- * The address linked work opens at, when it is safe to follow: an app's own
- * scheme (such as `t3-thread://`) or the web, never script or data.
- */
-export function linkedHref(url: string | undefined) {
-  if (!url || !/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(url)) return undefined;
-  return /^(javascript|data|vbscript|file|blob):/i.test(url) ? undefined : url;
-}
+/** The address linked work opens at, when it is safe to follow. */
+export const linkedHref = appHref;

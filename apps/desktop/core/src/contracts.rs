@@ -1166,6 +1166,9 @@ pub struct CardField {
     /// A calendar date, as YYYY-MM-DD.
     #[serde(default)]
     pub due: Option<String>,
+    /// Where the value leads, such as a pull request. Always http or https.
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -1280,6 +1283,10 @@ pub struct Card {
     pub stats: Vec<CardStat>,
     #[serde(default)]
     pub more: Option<CardMore>,
+    /// Opens what the card shows in the app it lives in, such as a T3 Code
+    /// thread; its address may use that app's own scheme. Only Raphie sets it.
+    #[serde(default)]
+    pub open: Option<CardLink>,
     #[serde(flatten)]
     pub body: CardBody,
 }

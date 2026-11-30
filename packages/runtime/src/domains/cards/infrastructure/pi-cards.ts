@@ -1,6 +1,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import type { ToolExecutionApi } from "@earendil-works/pi-durable";
+import type { ToolExecutionApi, Tx } from "@earendil-works/pi-durable";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import {
   arr,
@@ -57,6 +57,41 @@ function cardInput({ kind, groups, item, ...shared }: ShowCardArgs): CardInput {
       rows,
     })),
   };
+}
+
+/**
+ * Shows a card Raphie made itself under chat turn `turnId`, in the
+ * caller's transaction, such as linked work's: never a bot's own. Nothing
+ * is shown under a turn that isn't in the chat or answers another bot.
+ * Returns whether it was shown.
+ */
+export async function attachCard(
+  tx: Tx,
+  turnId: string | undefined,
+  card: Card,
+  text: string,
+) {
+  if (!turnId) return false;
+  const chats = await tx.doc(Chats);
+  const turn = chats.turns.find((t) => t.id === turnId);
+  const chat = chats.conversations.find((c) => c.id === turn?.conversationId);
+  if (!turn || !chat?.chat || turn.handoff?.kind === "task") return false;
+  const stored: StoredCard = {
+    id: crypto.randomUUID(),
+    conversationId: chat.id,
+    turnId: turn.id,
+    createdAt: Date.now(),
+    card,
+    text,
+  };
+  (await tx.doc(Cards)).cards.push(stored);
+  record(await tx.doc(Activity), "card.shown", "Showed a card", {
+    conversationId: stored.conversationId,
+    runId: turn.id,
+    operationId: stored.id,
+    details: { title: card.title, type: card.type },
+  });
+  return true;
 }
 
 const NO_TURN =

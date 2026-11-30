@@ -13,7 +13,7 @@ use raphie_core::contracts::{
     Card, CardBody, CardColumn, CardEvent, CardField, CardGroup, CardLink, CardProgress, CardRow,
     CardSteps, CardTone, SessionCard,
 };
-use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Span, Tx, col, el, icon, row, text};
 
 use super::Look;
 use crate::format;
@@ -102,10 +102,24 @@ pub fn card(s: &Ui, shown: &SessionCard, now: i64, look: &Look) -> El {
             body: about,
             steps,
             ..
-        } => item(body, fields, about.as_deref(), steps.as_ref(), today, t),
+        } => item(body, id, fields, about.as_deref(), steps.as_ref(), today, t),
         // A kind of card this version cannot draw still shows its heading.
         CardBody::Unknown => body,
     };
+    if let Some(open) = &card.open
+        && let Some(url) = crate::work::linked_href(Some(&open.url))
+    {
+        let url = url.to_owned();
+        body = body.child(rule(t)).child(
+            row().w_full().px(12.0).py(10.0).child(
+                button(t, Kind::Outline, Size::Small, None, &open.label)
+                    .key(format!("rd-card-{id}-open"))
+                    .role("link")
+                    .label(open.label.clone())
+                    .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_linked(&url, tx)),
+            ),
+        );
+    }
     if let Some(more) = &card.more {
         let line = text(more.label.clone())
             .font(font(12.5, 400.0))
@@ -813,6 +827,7 @@ fn schedule_day(
 /// One task opened up: its facts, the start of its description, its steps.
 fn item(
     mut body: El,
+    id: &str,
     fields: &[CardField],
     about: Option<&str>,
     steps: Option<&CardSteps>,
@@ -828,7 +843,7 @@ fn item(
             .unwrap_or(0) as f32
             * 7.2;
         let mut grid = col().w_full().px(12.0).py(10.0).gap(6.0);
-        for field in fields {
+        for (n, field) in fields.iter().enumerate() {
             let mut value = row()
                 .grow(1.0)
                 .shrink()
@@ -862,7 +877,25 @@ fn item(
                 value = value.child(self::tag(tag, t));
             }
             if let Some(words) = &field.value {
-                value = value.child(plain(words.clone()));
+                value = match field
+                    .url
+                    .as_deref()
+                    .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+                {
+                    // A value that leads somewhere, such as a pull request.
+                    Some(url) => {
+                        let underline = Span::new(0, words.len()).underline(t.border);
+                        value
+                            .child(link(
+                                plain(words.clone()).spans(vec![underline]),
+                                format!("rd-card-{id}-field-{n}"),
+                                words,
+                                url,
+                            ))
+                            .child(out_arrow(t))
+                    }
+                    None => value.child(plain(words.clone())),
+                };
             }
             grid = grid.child(
                 row()

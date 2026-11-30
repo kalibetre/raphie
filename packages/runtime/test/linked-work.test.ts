@@ -16,6 +16,7 @@ import {
   settledBrief,
   T3_CODE,
 } from "../src/domains/work/domain/linked-apps.ts";
+import { linkedCard } from "../src/domains/work/domain/linked-card.ts";
 import { workLine } from "../src/domains/work/domain/work-item.ts";
 import { applyStatus } from "../src/domains/work/infrastructure/linked-work.ts";
 import type { McpClient } from "../src/infrastructure/mcp/client.ts";
@@ -69,6 +70,12 @@ test("T3 Code's launch result becomes a link, from data or from JSON text", () =
   assert.equal(
     T3_CODE.started("t3_thread_launch", {
       text: JSON.stringify({ ...launched, link: "see the sidebar" }),
+    })?.url,
+    undefined,
+  );
+  assert.equal(
+    T3_CODE.started("t3_thread_launch", {
+      text: JSON.stringify({ ...launched, link: "[x](javascript://alert(1))" }),
     })?.url,
     undefined,
   );
@@ -508,6 +515,139 @@ test("the connection passed in is still followed once managed ones are set", asy
     t.app.setMcp([]);
     await t.app.linkedWork.check();
     assert.equal((await t.app.work.get("w-1"))?.link?.state, "completed");
+  } finally {
+    await t.done();
+  }
+});
+
+test("linked work's card says what it is, where it stands and how to open it", () => {
+  const { card, text } = linkedCard({
+    app: "T3 Code",
+    ref: "731252dd-40c6-4024",
+    title: "Reproduce the login bug",
+    url: "t3-thread://v2/env-1/731252dd",
+    state: "completed",
+    model: "claude-opus-5-5",
+    effort: "medium",
+    profile: "claude work",
+    branch: "fix/login-timeout",
+    pullRequests: [
+      {
+        label: "acme/shop#42",
+        url: "https://github.com/acme/shop/pull/42",
+        state: "open",
+      },
+    ],
+    latest: "Reproduced it: a test now fails.",
+  });
+  assert.deepEqual(card, {
+    type: "item",
+    title: "Reproduce the login bug",
+    key: "731252dd",
+    sources: ["T3 Code"],
+    fields: [
+      { label: "Status", badge: { label: "Completed", tone: "good" } },
+      { label: "Runs on", value: "Opus · medium effort · claude work" },
+      { label: "Branch", value: "fix/login-timeout" },
+      {
+        label: "Pull request",
+        value: "acme/shop#42 · open",
+        url: "https://github.com/acme/shop/pull/42",
+      },
+    ],
+    body: "Reproduced it: a test now fails.",
+    open: { label: "Open in T3 Code", url: "t3-thread://v2/env-1/731252dd" },
+  });
+  assert.match(
+    text,
+    /^T3 Code: Reproduce the login bug \(731252dd\) · Completed/,
+  );
+  assert.match(text, /Pull request acme\/shop#42 \(open\): https:/);
+  // A thread waiting on the owner says so first; a new one says it started.
+  const asking = linkedCard({
+    app: "T3 Code",
+    ref: "x",
+    title: "T",
+    state: "running",
+    needsOwner: true,
+  }).card;
+  assert.deepEqual(asking.type === "item" && asking.fields[0], {
+    label: "Status",
+    badge: { label: "Needs you", tone: "attention" },
+  });
+  assert.equal(asking.open, undefined);
+  const fresh = linkedCard({ app: "T3 Code", ref: "x", title: "T" }).card;
+  assert.deepEqual(fresh.type === "item" && fresh.fields, [
+    { label: "Status", badge: { label: "Started", tone: "neutral" } },
+  ]);
+});
+
+test("a launch records what the thread runs on, from the thread or the launch", () => {
+  const link = T3_CODE.started(
+    "t3_thread_launch",
+    {
+      text: JSON.stringify({
+        ...launched,
+        providerInstanceId: "claudeAgent_claude_work",
+      }),
+    },
+    {
+      modelSelection: {
+        model: "claude-opus-5-5",
+        options: { effort: "medium" },
+      },
+    },
+  );
+  assert.equal(link?.model, "claude-opus-5-5");
+  assert.equal(link?.effort, "medium");
+  assert.equal(link?.profile, "claude work");
+});
+
+test("the chat shows linked work's card at launch, at its report and when asked", async () => {
+  const reading = { now: thread("running") as unknown };
+  const t = await bot(
+    {
+      launch,
+      "zz-status": { name: "work_read", args: { id: "w-1", show: true } },
+    },
+    undefined,
+    reading,
+  );
+  const cards = async () => (await t.app.cards.state()).cards;
+  try {
+    const launchTurn = await t.say("launch a thread for the login bug");
+    let shown = await cards();
+    assert.equal(shown.length, 1);
+    assert.equal(shown[0].turnId, launchTurn.id);
+    assert.equal(shown[0].card.title, "Reproduce the login bug");
+    assert.equal(shown[0].card.open?.url, "t3-thread://v2/env-1/731252dd");
+
+    reading.now = thread("completed");
+    await t.app.linkedWork.check();
+    for (let n = 0; n < 300 && (await t.app.work.get("w-1"))?.run; n++)
+      await delay(10);
+    await t.app.harness.waitForIdle(context);
+    const report = (await t.app.chats.state()).turns.find(
+      (turn) => turn.work?.itemId === "w-1" && turn.work.kind === "result",
+    );
+    shown = await cards();
+    assert.equal(shown.length, 2);
+    assert.equal(shown[1].turnId, report?.id);
+    const reported = shown[1].card;
+    assert.equal(reported.type, "item");
+    assert.deepEqual(reported.type === "item" && reported.fields[0], {
+      label: "Status",
+      badge: { label: "Completed", tone: "good" },
+    });
+    assert.equal(
+      reported.type === "item" && reported.body,
+      "Reproduced it: a test now fails.",
+    );
+
+    const asked = await t.say("zz-status of the login bug?");
+    shown = await cards();
+    assert.equal(shown.length, 3);
+    assert.equal(shown[2].turnId, asked.id);
   } finally {
     await t.done();
   }

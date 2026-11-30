@@ -98,6 +98,8 @@ function fixtureThread() {
       title: "Reproduce the checkout timeout",
       status: done ? "completed" : "running",
       latestRunId: "run:5f1c2a90:1",
+      model: "claude-opus-5-5",
+      providerInstanceId: "claudeAgent_claude_work",
       pendingRequestCount: 0,
       branch: "fix/checkout-timeout",
       pullRequests: done
@@ -126,7 +128,7 @@ function fixtureThread() {
 function launchReply(result: string) {
   const linked = /\[Linked to work item (w-\d+)/.exec(result);
   return linked
-    ? `Started a T3 Code thread on Opus at medium effort, in a new worktree from main. I'm tracking it as ${linked[1]} and will tell you when it's done.`
+    ? `On it: I started a T3 Code thread for this and I'm tracking it as ${linked[1]}. I'll tell you when it's done.`
     : "Started a T3 Code thread for it.";
 }
 
@@ -535,7 +537,7 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
   const linkedReport = /<latest>/.test(input)
     ? "The T3 Code thread finished. It reproduced the timeout (the payment provider taking over 30 seconds) and opened acme/shop#42 on fix/checkout-timeout with a failing test and a retry fix."
     : report && /T3 Code thread finished/.test(input)
-      ? "The checkout timeout thread in T3 Code is done. It reproduced the bug and opened **acme/shop#42** on `fix/checkout-timeout`, with a failing test and a retry-with-backoff fix. Want me to review the pull request?"
+      ? "The checkout timeout thread is done: it reproduced the bug and opened a pull request with a fix. Want me to review it?"
       : undefined;
   const useTool =
     !linkedReport &&

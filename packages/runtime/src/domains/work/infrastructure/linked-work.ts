@@ -16,6 +16,9 @@ import type { WorkService } from "./work-items.ts";
 /** How often linked work is checked. */
 const EVERY_MS = 30_000;
 
+/** How much of the app's latest message an item keeps. */
+const LATEST_KEPT = 1_500;
+
 /** How long one check may take before it is given up until the next. */
 const CHECK_TIMEOUT_MS = 20_000;
 
@@ -147,6 +150,17 @@ export function applyStatus(
     else delete link.needsOwner;
     changed = true;
   }
+  // The latest message is kept short: the card and work_read show its start.
+  const latest = status.latest && clip(status.latest, LATEST_KEPT);
+  for (const [key, value] of [
+    ["model", status.model],
+    ["profile", status.profile],
+    ["latest", latest],
+  ] as const)
+    if (value && link[key] !== value) {
+      link[key] = value;
+      changed = true;
+    }
   if (status.branch && link.branch !== status.branch) {
     link.branch = status.branch;
     changed = true;

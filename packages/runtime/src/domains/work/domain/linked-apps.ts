@@ -15,6 +15,8 @@ export type LinkedStatus = {
   needsOwner: boolean;
   /** It stopped for now: finished, failed, cancelled or waiting on the owner. */
   settled: boolean;
+  model?: string;
+  profile?: string;
   branch?: string;
   pullRequests?: WorkPullRequest[];
   /** Its latest message, as the app's agent wrote it. */
@@ -30,8 +32,12 @@ export type LinkedApp = {
   app: string;
   /** Whether a connection with these tools is this app. */
   recognises: (tools: readonly string[]) => boolean;
-  /** The work a successful call started, when it started any. */
-  started: (tool: string, result: CallResult) => WorkLink | undefined;
+  /** The work a successful call with `args` started, when it started any. */
+  started: (
+    tool: string,
+    result: CallResult,
+    args?: Record<string, unknown>,
+  ) => WorkLink | undefined;
   /** In words, what a call does, for the owner deciding on it. */
   describe: (tool: string, args: Record<string, unknown>) => string | undefined;
   /**
@@ -70,7 +76,9 @@ function data(result: CallResult) {
 function address(link: string) {
   const markdown = /^\[[^\]]*\]\(([^)\s]+)\)$/.exec(link);
   const url = markdown?.[1] ?? link;
-  return /^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(url) ? url : undefined;
+  if (!/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(url)) return undefined;
+  // An app's own scheme or the web; never one that runs script or reads data.
+  return /^(javascript|data|vbscript|file|blob):/i.test(url) ? undefined : url;
 }
 
 /** One line of at most `max` characters. */
@@ -130,8 +138,21 @@ function t3Latest(items: unknown) {
   return undefined;
 }
 
+/**
+ * The profile a T3 Code provider instance names, in words: "claude work"
+ * for "claudeAgent_claude_work". The provider's own prefix is left out.
+ */
+function t3Profile(instance: string | undefined) {
+  if (!instance) return undefined;
+  const words = instance
+    .replace(/^[a-z]+Agent_/, "")
+    .replaceAll("_", " ")
+    .trim();
+  return words ? line(words, 60) : undefined;
+}
+
 /** "Opus" for "claude-opus-5-5": the family a model id names, or the id. */
-function modelName(id: string) {
+export function modelName(id: string) {
   const family = /(opus|sonnet|haiku|fable|gpt|gemini|codex)/i.exec(id)?.[1];
   return family ? family[0].toUpperCase() + family.slice(1).toLowerCase() : id;
 }
@@ -145,7 +166,7 @@ function modelName(id: string) {
 export const T3_CODE: LinkedApp = {
   app: "T3 Code",
   recognises: (tools) => T3_TOOLS.every((name) => tools.includes(name)),
-  started(tool, result) {
+  started(tool, result, args = {}) {
     if (tool !== "t3_thread_launch") return undefined;
     const answer = data(result);
     const thread = record(answer?.thread) ?? answer;
@@ -154,12 +175,22 @@ export const T3_CODE: LinkedApp = {
     const link = text(thread.link);
     const url = link && address(link);
     const state = text(thread.status);
+    // What it runs on: as the thread says, else as the launch asked.
+    const selection = record(args.modelSelection);
+    const model = text(thread.model) ?? text(selection?.model);
+    const effort = text(record(selection?.options)?.effort);
+    const profile = t3Profile(
+      text(thread.providerInstanceId) ?? text(selection?.instanceId),
+    );
     return {
       app: "T3 Code",
       ref,
       title: clip(text(thread.title) ?? `Thread ${ref}`, LIMITS.title),
       ...(url ? { url } : {}),
       ...(state ? { state } : {}),
+      ...(model ? { model: line(model, 60) } : {}),
+      ...(effort ? { effort: line(effort, 20) } : {}),
+      ...(profile ? { profile } : {}),
     };
   },
   describe(tool, args) {
@@ -204,6 +235,8 @@ export const T3_CODE: LinkedApp = {
         thread.pendingRequestCount > 0;
       const needsOwner = state === "waiting" || pending;
       const run = text(thread.latestRunId);
+      const model = text(thread.model);
+      const profile = t3Profile(text(thread.providerInstanceId));
       const branch = text(thread.branch);
       const pullRequests = t3PullRequests(thread.pullRequests);
       const latest = t3Latest(answer?.items);
@@ -212,6 +245,8 @@ export const T3_CODE: LinkedApp = {
         needsOwner,
         settled: needsOwner || T3_SETTLED.has(state),
         ...(run ? { run } : {}),
+        ...(model ? { model: line(model, 60) } : {}),
+        ...(profile ? { profile } : {}),
         ...(branch ? { branch: line(branch, 200) } : {}),
         ...(pullRequests ? { pullRequests } : {}),
         ...(latest ? { latest } : {}),
