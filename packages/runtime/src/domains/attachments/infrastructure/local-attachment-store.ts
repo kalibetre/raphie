@@ -7,7 +7,7 @@ import { ModelConnectionGate } from "../../../shared/infrastructure/model-connec
 import { syncDirectory } from "../../../shared/infrastructure/sync-directory.ts";
 import {
   attachmentName,
-  imageMime,
+  fileMime,
   MAX_ATTACHMENT_BYTES,
 } from "../domain/policy.ts";
 
@@ -69,16 +69,28 @@ export class Files {
     const characters = Array.from(original.name);
     while (Buffer.byteLength(characters.join("")) > 200) characters.pop();
     const path = `/workspace/uploads/${original.id}/${characters.join("")}`;
-    const ref: Attachment = {
-      ...original,
-      path,
-      mimeType:
-        imageMime(bytes) ??
-        (Buffer.from(bytes).subarray(0, 5).toString() === "%PDF-"
-          ? "application/pdf"
-          : "application/octet-stream"),
-    };
+    const ref: Attachment = { ...original, path, mimeType: fileMime(bytes) };
     await this.workspace.putFile(path, bytes);
+    await this.describeAs(ref);
+    return ref;
+  }
+
+  /**
+   * Keeps an unchanging copy of a workspace file the bot sends, so its
+   * download link returns these bytes even after the bot edits or deletes
+   * the file. Nothing is written to the workspace.
+   */
+  publish(path: string, bytes: Uint8Array): Promise<Attachment> {
+    return this.gate.run(async () => {
+      const original = await this.write(path, bytes);
+      const ref: Attachment = { ...original, path, mimeType: fileMime(bytes) };
+      await this.describeAs(ref);
+      return ref;
+    });
+  }
+
+  /** Records what an archived file is, for its download and its clients. */
+  private async describeAs(ref: Attachment) {
     const manifest = join(this.directory, `.metadata-${crypto.randomUUID()}`);
     await writeFile(manifest, JSON.stringify(ref), {
       mode: 0o600,
@@ -86,7 +98,6 @@ export class Files {
     });
     await rename(manifest, join(this.directory, `${ref.id}.json`));
     await syncDirectory(this.directory);
-    return ref;
   }
 
   async describe(id: string): Promise<Attachment> {

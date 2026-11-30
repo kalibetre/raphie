@@ -12,6 +12,12 @@ type ChatSdkOperation = {
   markdown?: string;
   card?: CardElement;
   files?: { filename: string; base64: string }[];
+  /**
+   * Archived files to upload with the message, by reference: their bytes
+   * stay in the attachment archive, which never changes them, rather than
+   * in the delivery record.
+   */
+  attachments?: { id: string; filename: string }[];
 };
 
 /**
@@ -27,8 +33,20 @@ export function chatSdkRenderer(
   return async (intent) => {
     const base = { threadId: intent.threadId };
     if (intent.source === "chat") {
-      return splitMarkdown(intent.text, reply.chunk).map((part) =>
-        JSON.stringify({ ...base, [reply.format]: part }),
+      const parts = splitMarkdown(intent.text, reply.chunk);
+      const attachments = intent.files?.map((file) => ({
+        id: file.id,
+        filename: file.name,
+      }));
+      // The files go with the reply's last part, under all of its text.
+      return parts.map((part, index) =>
+        JSON.stringify({
+          ...base,
+          [reply.format]: part,
+          ...(attachments?.length && index === parts.length - 1
+            ? { attachments }
+            : {}),
+        }),
       );
     }
     const messageId =
@@ -69,13 +87,27 @@ export function chatSdkRenderer(
   };
 }
 
-export function decodeChatSdkOperation(payload: string) {
+/** A stored operation as the message to post, with its files' bytes read. */
+export async function decodeChatSdkOperation(
+  payload: string,
+  archive?: Pick<AttachmentStore, "read">,
+) {
   // Only the trusted renderer writes these durable records, never inbound JSON.
   const operation = JSON.parse(payload) as ChatSdkOperation;
-  const files = operation.files?.map((file) => ({
+  const inline = (operation.files ?? []).map((file) => ({
     filename: file.filename,
     data: Buffer.from(file.base64, "base64"),
   }));
+  const archived = archive
+    ? await Promise.all(
+        (operation.attachments ?? []).map(async (file) => ({
+          filename: file.filename,
+          data: Buffer.from(await archive.read(file.id)),
+        })),
+      )
+    : [];
+  const all = [...inline, ...archived];
+  const files = all.length ? all : undefined;
   const message: AdapterPostableMessage =
     operation.messageId && operation.card
       ? operation.card

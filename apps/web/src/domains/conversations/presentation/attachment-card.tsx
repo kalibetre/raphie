@@ -13,7 +13,11 @@ const imageTypes = new Set([
   "image/webp",
 ]);
 
-function fileSize(size: number) {
+/** True for the images a client draws: PNG, JPEG, GIF and WebP. */
+export const isShownImage = (file: Attachment) =>
+  !!file.mimeType && imageTypes.has(file.mimeType);
+
+export function fileSize(size: number) {
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
@@ -36,7 +40,7 @@ export function AttachmentCard({
   const [downloading, setDownloading] = useState(false);
   const [visible, setVisible] = useState(false);
   const previewElement = useRef<HTMLDivElement>(null);
-  const isImage = !!file.mimeType && imageTypes.has(file.mimeType);
+  const isImage = isShownImage(file);
   const mimeType = file.mimeType;
   useEffect(() => {
     const element = previewElement.current;

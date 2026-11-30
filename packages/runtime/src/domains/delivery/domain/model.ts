@@ -1,9 +1,16 @@
+import type { Attachment } from "@raphie/contracts";
+
 import type { Approval } from "../../approvals/domain/file-approval.ts";
 import type { ToolApproval } from "../../approvals/domain/tool-approval.ts";
 import type { Ask } from "../../asks/domain/ask.ts";
 
 export type DeliveryIntent = { id: string; threadId: string } & (
-  | { source: "chat"; text: string }
+  | {
+      source: "chat";
+      text: string;
+      /** Files the bot sent with the reply, sent after its text. */
+      files?: Attachment[];
+    }
   | {
       source: "tool";
       kind: "approval" | "resolved";

@@ -12,6 +12,16 @@ export function attachmentName(name: string): string {
   return cleaned === "." || cleaned === ".." ? "attachment" : cleaned;
 }
 
+/** The type a client shows a file as: an image it can draw, a PDF, or bytes. */
+export function fileMime(bytes: Uint8Array): string {
+  return (
+    imageMime(bytes) ??
+    (Buffer.from(bytes).subarray(0, 5).toString() === "%PDF-"
+      ? "application/pdf"
+      : "application/octet-stream")
+  );
+}
+
 /** Detect supported raster image formats from bytes, never browser MIME claims. */
 export function imageMime(bytes: Uint8Array): string | undefined {
   const b = bytes;

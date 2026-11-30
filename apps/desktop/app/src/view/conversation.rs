@@ -19,7 +19,7 @@ use rune_kit::{Loader, Markdown};
 
 use super::Look;
 use super::asks;
-use super::attachments::{Action, file_card};
+use super::attachments::{Action, file_card, reply_files};
 use super::cards;
 use super::compaction;
 use super::handoffs;
@@ -304,7 +304,12 @@ fn owner_turn(
             block.push(asks::in_transcript(ask, bot_name(s), t));
         }
     }
-    // A turn that ended without a reply still shows the cards it made.
+    // A turn that ended without a reply still shows the files it sent and
+    // the cards it made.
+    if !working && !in_reply && !turn.reply_files.is_empty() {
+        let can_save = s.model.saving_attachment.is_none();
+        block.push(reply_files(s, &turn.id, &turn.reply_files, can_save, t));
+    }
     if !working && !in_reply {
         for shown in cards {
             block.push(cards::card(s, shown, now, look));
@@ -530,6 +535,10 @@ fn reply(
         reply = reply.child(cards.mb(10.0));
     }
     reply = reply.child(handoffs::markdown(s, source, look));
+    if done && !turn.reply_files.is_empty() {
+        let can_save = s.model.saving_attachment.is_none();
+        reply = reply.child(reply_files(s, &turn.id, &turn.reply_files, can_save, t));
+    }
     if done {
         for shown in observation
             .cards

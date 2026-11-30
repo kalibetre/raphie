@@ -159,6 +159,72 @@ test("429 replies wait retry_after and repeat the same call; other failures are 
   }
 });
 
+test("files the bot sent follow the reply: images as photos, others as documents", async () => {
+  const fake = new FakeTelegram();
+  try {
+    const api = createTelegramApi(fake.token, { baseUrl: fake.url });
+    const parts = await telegramRenderer()({
+      id: "chat:t1:reply",
+      source: "chat",
+      threadId: "telegram:42",
+      text: "Here they are.",
+      files: [
+        { id: "png", name: "chart.png", size: 3, mimeType: "image/png" },
+        { id: "webp", name: "logo.webp", size: 3, mimeType: "image/webp" },
+        { id: "pdf", name: "report.pdf", size: 3 },
+      ],
+    } as never);
+    // Only references are stored: the bytes stay in the archive.
+    assert.ok(parts.every((part) => !part.includes("base64")));
+    const archive = {
+      read: async (id: string) => new TextEncoder().encode(id),
+    };
+    for (const part of parts)
+      await sendTelegramOperation(
+        api,
+        decodeTelegramOperation(part),
+        undefined,
+        archive,
+      );
+    assert.deepEqual(
+      fake.calls.map((call) => [call.method, call.file?.name]),
+      [
+        ["sendMessage", undefined],
+        ["sendPhoto", "chart.png"],
+        ["sendDocument", "logo.webp"],
+        ["sendDocument", "report.pdf"],
+      ],
+    );
+    assert.equal(new TextDecoder().decode(fake.calls[1]!.file!.bytes), "png");
+
+    // A photo Telegram refuses still arrives, as a document.
+    fake.calls.length = 0;
+    fake.intercept = (call) =>
+      call.method === "sendPhoto"
+        ? Response.json(
+            {
+              ok: false,
+              error_code: 400,
+              description: "Bad Request: PHOTO_INVALID_DIMENSIONS",
+            },
+            { status: 400 },
+          )
+        : undefined;
+    await sendTelegramOperation(
+      api,
+      decodeTelegramOperation(parts[1]!),
+      undefined,
+      archive,
+    );
+    assert.deepEqual(
+      fake.calls.map((call) => call.method),
+      ["sendPhoto", "sendDocument"],
+    );
+  } finally {
+    await fake.stop();
+  }
+});
+
 test("an edit that changes nothing counts as delivered", async () => {
   const fake = new FakeTelegram();
   try {

@@ -4,6 +4,7 @@ import {
   askCallback,
   askChatText,
 } from "../../domains/asks/domain/ask.ts";
+import type { AttachmentStore } from "../../domains/attachments/application/ports.ts";
 import { isSharedTelegramDestination } from "../../domains/channels/domain/binding.ts";
 import type { RenderDelivery } from "../../domains/delivery/application/worker.ts";
 import { retryRateLimited, type TelegramApi, TelegramApiError } from "./api.ts";
@@ -28,7 +29,15 @@ export type TelegramOperation = {
   /** Each button on its own row, for answers longer than a word. */
   stacked?: true;
   document?: { filename: string; base64: string; caption: string };
+  /**
+   * A file the bot sent, by reference to the attachment archive: a photo
+   * shows in the chat, anything else is a document to download.
+   */
+  file?: { id: string; filename: string; photo: boolean };
 };
+
+/** The images Telegram shows as a photo; others go as a document. */
+const PHOTO_TYPES = new Set(["image/png", "image/jpeg"]);
 
 export function escapeHtml(text: string) {
   return text
@@ -170,10 +179,22 @@ export function telegramRenderer(): RenderDelivery {
       ];
     const operations: TelegramOperation[] =
       intent.source === "chat"
-        ? chunkText(intent.text || "(empty reply)").map((text) => ({
-            chatId,
-            text,
-          }))
+        ? [
+            ...chunkText(intent.text || "(empty reply)").map((text) => ({
+              chatId,
+              text,
+            })),
+            // The files the bot sent, each a message of its own after the text.
+            ...(intent.files ?? []).map((file) => ({
+              chatId,
+              text: "",
+              file: {
+                id: file.id,
+                filename: file.name,
+                photo: PHOTO_TYPES.has(file.mimeType ?? ""),
+              },
+            })),
+          ]
         : intent.source === "ask"
           ? [
               askOperation(
@@ -212,7 +233,32 @@ export async function sendTelegramOperation(
   api: TelegramApi,
   operation: TelegramOperation,
   sleep?: (ms: number) => Promise<unknown>,
+  archive?: Pick<AttachmentStore, "read">,
 ) {
+  if (operation.file) {
+    const { id, filename, photo } = operation.file;
+    if (!archive) throw new Error("Telegram file sending is unavailable.");
+    const data = await archive.read(id);
+    const document = () =>
+      retryRateLimited(
+        () => api.sendDocument(operation.chatId, filename, data),
+        sleep,
+      );
+    if (!photo) return String((await document()).message_id);
+    try {
+      const sent = await retryRateLimited(
+        () => api.sendPhoto(operation.chatId, filename, data),
+        sleep,
+      );
+      return String(sent.message_id);
+    } catch (error) {
+      // Telegram refuses some images as photos (too large, or an extreme
+      // shape) without sending anything; the file still goes, as a document.
+      if (error instanceof TelegramApiError && error.status === 400)
+        return String((await document()).message_id);
+      throw error;
+    }
+  }
   const keyboard = operation.buttons?.map((button) => ({
     text: button.text,
     callback_data: button.data,

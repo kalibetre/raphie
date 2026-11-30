@@ -148,6 +148,7 @@ export class FakeTelegram {
       }
       case "sendMessage":
       case "sendDocument":
+      case "sendPhoto":
         return Response.json({
           ok: true,
           result: { message_id: this.messageId++ },

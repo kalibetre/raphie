@@ -380,7 +380,7 @@ export function createSlackBridge(
     app.deliveries.forConnection(config.connectionId),
     chatSdkRenderer(app.files, { chunk: 10_000, format: "markdown" }),
     async (payload) => {
-      const operation = decodeChatSdkOperation(payload);
+      const operation = await decodeChatSdkOperation(payload, app.files);
       const message = operation.messageId
         ? await adapter.editMessage(
             operation.threadId,

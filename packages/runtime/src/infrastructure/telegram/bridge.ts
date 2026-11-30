@@ -411,7 +411,12 @@ export function createTelegramBridge(
     app.deliveries.forConnection(connectionId),
     telegramRenderer(),
     (payload) =>
-      sendTelegramOperation(api, decodeTelegramOperation(payload), sleep),
+      sendTelegramOperation(
+        api,
+        decodeTelegramOperation(payload),
+        sleep,
+        app.files,
+      ),
     app.telemetry,
   );
 

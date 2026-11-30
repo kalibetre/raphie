@@ -48,6 +48,7 @@ import {
 } from "./handoffs/mention-markdown";
 import { messageId, QuoteBar, showMessage } from "./quote";
 import { ReplyActions } from "./reply-actions";
+import { ReplyFiles } from "./reply-files";
 import { SelfUpdateNotes } from "./self-update-notes";
 import { ShownCard } from "./shown-card";
 import { WorkTab } from "./work-tab";
@@ -133,6 +134,8 @@ export function Chat({
   const query = useQueryClient();
   const { workspace } = useBackend();
   const [controlError, setControlError] = useState<string>();
+  const fileError = () =>
+    setControlError("Could not download this file. Please retry.");
 
   async function control(action: "steer" | "queue" | "stop", turnId?: string) {
     setControlError(undefined);
@@ -392,11 +395,7 @@ export function Chat({
                       <AttachmentCard
                         file={file}
                         workspace={workspace}
-                        onError={() =>
-                          setControlError(
-                            "Could not download this attachment. Please retry.",
-                          )
-                        }
+                        onError={fileError}
                       />
                     </li>
                   ))}
@@ -474,6 +473,13 @@ export function Chat({
             {text}
           </ReactMarkdown>
         </div>
+        {turn?.status === "done" && turn.replyFiles?.length ? (
+          <ReplyFiles
+            files={turn.replyFiles}
+            workspace={workspace}
+            onError={fileError}
+          />
+        ) : null}
         {turn?.status === "done" &&
           cards
             .filter((c) => c.turnId === turnId)
@@ -524,6 +530,13 @@ export function Chat({
             .map((ask) => (
               <AskMarker key={ask.id} ask={ask} title={author.name} />
             ))}
+        {!working && !inReply && turn.replyFiles?.length ? (
+          <ReplyFiles
+            files={turn.replyFiles}
+            workspace={workspace}
+            onError={fileError}
+          />
+        ) : null}
         {!working &&
           !inReply &&
           cards

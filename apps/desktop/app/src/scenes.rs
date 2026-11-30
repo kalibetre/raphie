@@ -60,6 +60,7 @@ pub const SCENES: &[Scene] = &[
     ("compaction-open", compaction_open),
     ("attachments", attachments),
     ("image-viewer", image_viewer),
+    ("reply-files", reply_files),
     ("permissions", permissions),
     ("composer", composer),
     ("handoff-working", handoff_working),
@@ -2524,6 +2525,54 @@ pub fn image_viewer(ui: &mut Ui) {
     let bot_id = ui.model.bot_id.clone().unwrap_or_else(|| "default".into());
     ui.open_viewer(&bot_id, &"a".repeat(64), "floor-plan.png");
 }
+
+/// A reply that sends back a chart, shown in it, and a report to download.
+pub fn reply_files(ui: &mut Ui) {
+    let file = |digit: &str, name: &str, size: u64, mime: &str| {
+        json!({
+            "id": digit.repeat(64), "name": name, "size": size,
+            "path": format!("/workspace/out/{name}"), "mimeType": mime,
+        })
+    };
+    let mut sent = turn(
+        "t1",
+        -300_000,
+        "Chart this week's sign-ups and send me the report.",
+        Some(
+            "Here is the week's chart: sign-ups peaked on **Saturday**. The full report is attached.",
+        ),
+        "done",
+    );
+    sent["replyFiles"] = json!([
+        file("e", "weekly-chart.png", 5_402, "image/png"),
+        file("f", "weekly-report.pdf", 182_311, "application/pdf"),
+    ]);
+    open(
+        ui,
+        "s-1",
+        observation("Weekly sign-ups", vec![sent], None, "idle", vec![], vec![]),
+    );
+    // A narrow window shows the conversation, not the roster.
+    ui.narrow_home = false;
+    let bot_id = ui.model.bot_id.clone().unwrap_or_else(|| "default".into());
+    let id = "e".repeat(64);
+    ui.model.previews.begin(&bot_id, &id);
+    ui.model
+        .previews
+        .loaded(&bot_id, &id, FileBytes::from(CHART_SVG.as_bytes().to_vec()));
+}
+
+/// A made-up bar chart, wider than it is tall.
+const CHART_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+<rect width="640" height="360" fill="#fdfcf8"/>
+<g fill="#4a7a57">
+<rect x="54" y="212" width="52" height="118"/><rect x="134" y="140" width="52" height="190"/>
+<rect x="214" y="176" width="52" height="154"/><rect x="294" y="103" width="52" height="227"/>
+<rect x="374" y="154" width="52" height="176"/><rect x="454" y="78" width="52" height="252"/>
+<rect x="534" y="123" width="52" height="207"/>
+</g>
+<path d="M30 330h580" stroke="#6f6b61" stroke-width="2"/>
+</svg>"##;
 
 /// A made-up floor plan: walls on paper. No text: the SVG renderer has
 /// no fonts.

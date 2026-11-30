@@ -4904,6 +4904,48 @@ fn a_picture_opens_enlarged_and_closes_with_its_button_or_escape() {
 }
 
 #[test]
+fn files_the_bot_sent_show_in_its_reply_and_its_images_open_enlarged() {
+    let mut rt = render(scenes::reply_files, false);
+    let chart = format!("rd-reply-file-t1-{}", "e".repeat(64));
+    let report = format!("rd-reply-file-t1-{}", "f".repeat(64));
+    // The report is a card to download; the chart waits for its picture.
+    assert!(rt.find(&report).is_some());
+    assert!(rt.find(&format!("{chart}-picture")).is_some());
+    assert_eq!(
+        element(&rt, &format!("{chart}-action")).label.as_deref(),
+        Some("Download weekly-chart.png")
+    );
+
+    // Forgotten, only the chart's picture is asked for, not the PDF's.
+    let previews = |rt: &Runtime<Ui>| -> Vec<String> {
+        rt.state
+            .sent
+            .iter()
+            .filter_map(|command| match command {
+                Command::LoadPreview { id, .. } => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    rt.update(|ui, _| {
+        ui.model.previews = Default::default();
+        ui.ask_previews();
+    });
+    assert_eq!(previews(&rt), vec!["e".repeat(64)]);
+
+    // Decoded, the chart opens enlarged.
+    let mut rt = render(scenes::reply_files, false);
+    with_pictures(&mut rt);
+    assert_eq!(
+        element(&rt, &format!("{chart}-picture")).label.as_deref(),
+        Some("Open weekly-chart.png full size")
+    );
+    click(&mut rt, &format!("{chart}-picture"));
+    let shown = rt.state.viewer.clone().expect("the viewer opened");
+    assert_eq!(shown.name, "weekly-chart.png");
+}
+
+#[test]
 fn a_picture_that_is_not_ready_cannot_be_opened_and_shows_nothing() {
     // No decoder: the cards keep their icons and are not buttons.
     let mut rt = render(scenes::attachments, false);
