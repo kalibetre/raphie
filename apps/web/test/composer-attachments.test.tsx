@@ -8,7 +8,10 @@ import {
   AttachmentChips,
   ComposerAttachments,
 } from "../src/domains/conversations/presentation/composer-attachments";
-import { readDraftAttachments } from "../src/domains/conversations/presentation/use-composer-attachments";
+import {
+  pastedFiles,
+  readDraftAttachments,
+} from "../src/domains/conversations/presentation/use-composer-attachments";
 import { BackendWorkspace } from "../src/infrastructure/http/backend-workspace";
 
 const file = { id: "a".repeat(64), name: "<report & notes>.pdf", size: 200 };
@@ -41,6 +44,19 @@ test("attachment controls name the chooser and removable files without interpret
     />,
   );
   assert.match(disabled, /<button[^>]+disabled/);
+});
+
+test("a pasted file or screenshot is attached, and rich text is pasted as text", () => {
+  const report = new File(["%PDF"], "report.pdf");
+  const picture = new File(["png"], "image.png", { type: "image/png" });
+  const paste = (types: string[], files: File[]) =>
+    pastedFiles({ types, files: files as unknown as FileList });
+  // A file manager puts the file's name beside the file.
+  assert.deepEqual(paste(["text/plain", "Files"], [report]), [report]);
+  assert.deepEqual(paste(["Files"], [picture]), [picture]);
+  assert.deepEqual(paste(["text/plain"], []), []);
+  // A document's copy carries a picture of the selection with its words.
+  assert.deepEqual(paste(["text/plain", "text/html", "Files"], [picture]), []);
 });
 
 test("message attachments show a named download action and image card", () => {
