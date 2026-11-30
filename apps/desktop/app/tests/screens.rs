@@ -4053,6 +4053,31 @@ fn files_are_attached_by_picker_drop_and_paste_up_to_four() {
 }
 
 #[test]
+fn a_pasted_file_is_attached_instead_of_its_icon() {
+    let mut rt = render(scenes::conversation, false);
+    // A file copied in a file manager: its path, with its icon as an image
+    // and its name as text beside it.
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    png.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+    let icon = rune::ClipboardImage::from_png(png).expect("a PNG header");
+    click(&mut rt, "rd-composer");
+    rt.paste_content(
+        rune::ClipboardContent::new("report.pdf")
+            .with_image(icon)
+            .with_files(["/tmp/report.pdf".into()]),
+    );
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::Attach {
+            bot_id: "default".into(),
+            uploads: vec![Upload::File("/tmp/report.pdf".into())],
+        })
+    );
+    assert_eq!(rt.state.composer.text, "");
+}
+
+#[test]
 fn a_messages_file_is_saved_from_its_card() {
     let mut rt = render(scenes::attachments, true);
     let a = "a".repeat(64);

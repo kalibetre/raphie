@@ -1498,14 +1498,16 @@ impl Ui {
     /// copied files are attached; returns false for anything else, so text
     /// is pasted as usual.
     pub fn paste_attachment(&mut self, content: &ClipboardContent) -> bool {
-        if let Some(image) = content.image() {
+        // Files come first: a file copied in a file manager also carries
+        // its icon as an image, which is not what the owner copied.
+        if !content.files().is_empty() {
+            self.attach(content.files().iter().cloned().map(Upload::File).collect());
+            true
+        } else if let Some(image) = content.image() {
             self.attach(vec![Upload::Bytes {
                 name: "Pasted image.png".into(),
                 bytes: image.png().to_vec().into(),
             }]);
-            true
-        } else if !content.files().is_empty() {
-            self.attach(content.files().iter().cloned().map(Upload::File).collect());
             true
         } else {
             false
