@@ -1,10 +1,12 @@
 import { spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import type { AttachmentTransport } from "@chat-adapter/slack";
 import type { ServerWebSocket } from "bun";
 
 import type { ChannelServices } from "../src/application/channels/ports.ts";
@@ -71,6 +73,17 @@ function fakeSlack() {
           return server.upgrade(request)
             ? undefined
             : new Response("", { status: 400 });
+        // A file's private URL: its bytes for the bot token, else Slack's
+        // sign-in page, as Slack answers an app without files:read.
+        if (url.pathname.startsWith("/files-pri/"))
+          return request.headers.get("authorization") ===
+            "Bearer xoxb-fixture-token" && !url.pathname.includes("no-scope")
+            ? new Response(FILE_BYTES, {
+                headers: { "content-type": "image/png" },
+              })
+            : new Response("<html>Sign in</html>", {
+                headers: { "content-type": "text/html" },
+              });
         const method = url.pathname.replace(/^\/api\//, "");
         const text = await request.text();
         const body = request.headers
@@ -177,6 +190,43 @@ function fakeSlack() {
       return envelope_id;
     },
   };
+}
+
+/** The bytes the fixture's Slack serves for every file. */
+const FILE_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+
+/** A file shared in a message, at Slack's own private file URL. */
+function sharedFile(name: string, size = FILE_BYTES.length) {
+  return {
+    id: `F${name}`,
+    name,
+    mimetype: "image/png",
+    size,
+    url_private: `https://files.slack.com/files-pri/T0TEAM-F${name}/${name}`,
+  };
+}
+
+/**
+ * Carries the adapter's file downloads to the fixture instead of Slack, with
+ * the headers it chose: the adapter decides which hosts get the bot token.
+ */
+function fixtureFiles(apiUrl: string): AttachmentTransport {
+  const fixture = new URL(apiUrl);
+  return (url, signal, headers) =>
+    new Promise((resolve, reject) => {
+      const request = httpRequest(
+        {
+          host: fixture.hostname,
+          port: fixture.port,
+          path: url.pathname,
+          headers,
+          signal,
+        },
+        resolve,
+      );
+      request.on("error", reject);
+      request.end();
+    });
 }
 
 function directMessage(user: string, text: string, ts: string) {
@@ -881,6 +931,108 @@ test("One Slack app serves one bot, whatever bot token each bot is given", async
   } finally {
     await one.close();
     await two.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("Images and files sent to the bot in Slack reach it as uploads", async () => {
+  const slack = fakeSlack();
+  const directory = await mkdtemp(join(tmpdir(), "raphie-slack-files-"));
+  const app = await Gateway.open({ directory, ...chatModel() });
+  const bridge = createSlackBridge(app, {
+    botToken: "xoxb-fixture-token",
+    appToken: "xapp-fixture-token",
+    connectionId: "slack:T0TEAM:U0BOT",
+    botUserId: "U0BOT",
+    allowedUserIds: [OWNER],
+    apiUrl: slack.apiUrl,
+    fileTransport: fixtureFiles(slack.apiUrl),
+  });
+  const withFiles = (text: string, ts: string, files: unknown[]) => {
+    const message = directMessage(OWNER, text, ts);
+    return {
+      ...message,
+      event: { ...message.event, subtype: "file_share", files },
+    };
+  };
+  const replies = () =>
+    slack.calls
+      .filter((c) => c.method === "chat.postMessage")
+      .map((c) => {
+        const said = c.body.markdown_text ?? c.body.text;
+        return typeof said === "string" ? said : "";
+      });
+  try {
+    await bridge.connect();
+    await until(slack.connected, "Socket Mode connection");
+
+    // An image with no text, the way a screenshot is usually sent.
+    slack.send(
+      "events_api",
+      withFiles("", "1700000000.000010", [sharedFile("bug.png")]),
+    );
+    await delay(1500);
+    console.log(
+      "DBG",
+      JSON.stringify(replies()),
+      (await app.chats.state()).turns.length,
+    );
+    await until(
+      async () => (await app.chats.state()).turns.length === 1,
+      "the turn with the image",
+    );
+    const [turn] = (await app.chats.state()).turns;
+    assert.equal(turn?.attachments?.length, 1);
+    const [file] = turn!.attachments!;
+    assert.equal(file.name, "bug.png");
+    assert.deepEqual(new Uint8Array(await app.files.read(file.id)), FILE_BYTES);
+
+    // An app without files:read gets Slack's sign-in page: the owner is told how to fix it.
+    slack.send(
+      "events_api",
+      withFiles("look", "1700000000.000011", [sharedFile("no-scope.png")]),
+    );
+    await until(
+      () => replies().some((text) => text.includes("files:read")),
+      "the files:read hint",
+    );
+    assert.match(
+      replies().find((text) => text.includes("files:read"))!,
+      /I couldn't download no-scope\.png\. Add the files:read scope/,
+    );
+
+    // Too many or too large is refused before anything is downloaded.
+    slack.send(
+      "events_api",
+      withFiles(
+        "five",
+        "1700000000.000012",
+        ["a", "b", "c", "d", "e"].map((n) => sharedFile(`${n}.png`)),
+      ),
+    );
+    slack.send(
+      "events_api",
+      withFiles("big", "1700000000.000013", [
+        sharedFile("huge.png", 9 * 1024 * 1024),
+      ]),
+    );
+    await until(
+      () =>
+        replies().some((text) => text.includes("at most 4 files")) &&
+        replies().some((text) =>
+          text.includes("huge.png is larger than 8 MiB"),
+        ),
+      "the limits",
+    );
+    assert.equal((await app.chats.state()).turns.length, 1);
+    assert.equal(
+      replies().some((text) => text.includes("accepts text only")),
+      false,
+    );
+  } finally {
+    await bridge.close();
+    await app.close();
+    await slack.server.stop(true);
     await rm(directory, { recursive: true, force: true });
   }
 });

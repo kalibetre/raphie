@@ -1,6 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-import { createSlackAdapter } from "@chat-adapter/slack";
+import {
+  type AttachmentTransport,
+  createSlackAdapter,
+} from "@chat-adapter/slack";
 import { createMemoryState } from "@chat-adapter/state-memory";
 import {
   LogLevel,
@@ -13,6 +16,7 @@ import { Chat, ConsoleLogger } from "chat";
 import type { ChannelServices } from "../../application/channels/ports.ts";
 import { createDeliveryWorker } from "../../domains/delivery/application/worker.ts";
 import { InputError } from "../../shared/application/input-error.ts";
+import { receiveFiles } from "../chat-sdk/attachments.ts";
 import { ASK_ACTION } from "../chat-sdk/cards.ts";
 import {
   chatSdkRenderer,
@@ -127,6 +131,11 @@ export type SlackBridgeConfig = {
   apiUrl?: string;
   /** Tests shorten the waits between connection attempts. */
   retry?: { firstMs: number; maxMs: number };
+  /**
+   * Tests serve shared files from the fixture: the adapter's own transport
+   * only reaches public addresses.
+   */
+  fileTransport?: AttachmentTransport;
 };
 
 /**
@@ -198,6 +207,7 @@ export function createSlackBridge(
     // Raphie has no Slack webhook; refuse any HTTP request that reaches one.
     webhookVerifier: () => false,
     ...(config.apiUrl ? { apiUrl: config.apiUrl } : {}),
+    ...(config.fileTransport ? { fileTransport: config.fileTransport } : {}),
     logger,
   });
   const state = createMemoryState();
@@ -304,14 +314,22 @@ export function createSlackBridge(
     )
       return;
     try {
-      if (message.attachments.length)
-        throw new InputError("Chat in Slack currently accepts text only.");
       const text = await promptText(message);
+      // Images and files come along as uploads, as from the web workspace.
+      const attachments = await receiveFiles(
+        message.attachments,
+        app.files,
+        "Add the files:read scope to the Slack app, reinstall it to the workspace, and send the file again.",
+      );
       // A message timestamp is unique only within its channel.
       const channel = adapter.decodeThreadId(thread.id).channel;
       await app.sessions.submit(
         establish(thread.id, message.author.userId, { messageId: message.id }),
-        { eventId: `${channel}:${message.id}`, text },
+        {
+          eventId: `${channel}:${message.id}`,
+          text,
+          ...(attachments.length ? { attachments } : {}),
+        },
       );
       // Later replies in a channel thread reach the bot without another @mention.
       if (message.isMention && !adapter.isDM(thread.id))
