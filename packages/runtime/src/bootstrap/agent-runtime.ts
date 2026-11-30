@@ -54,6 +54,7 @@ import {
 import { isPrivateDestination } from "../domains/channels/domain/binding.ts";
 import { ChannelBindings } from "../domains/channels/infrastructure/pi-bindings.ts";
 import { PiChannelHome } from "../domains/channels/infrastructure/pi-home.ts";
+import { createSendToChannelTools } from "../domains/channels/infrastructure/send-to-channel-tools.ts";
 import { chatFromHistory } from "../domains/conversations/domain/chat.ts";
 import { compactionPolicy } from "../domains/conversations/domain/compaction.ts";
 import { chatSummaries } from "../domains/conversations/infrastructure/chat-summary.ts";
@@ -584,6 +585,11 @@ export class Gateway {
     );
     this.registry.install(createDocumentTools(this.workspace, session));
     this.registry.install(createSendFileTools(this.workspace, this.files));
+    this.registry.install(
+      createSendToChannelTools(this.workspace, this.files, (address) =>
+        this.home.available(address),
+      ),
+    );
   }
 
   async saveSandboxSettings(input: SaveSandboxSettings) {
