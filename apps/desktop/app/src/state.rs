@@ -243,6 +243,9 @@ impl Default for InspectView {
 /// web's interval): the bot may be writing files while the owner looks.
 const FILES_REFRESH: f64 = 5.0;
 const PAIRING_REFRESH: f64 = 2.0;
+/// How often the Channels page asks again while Slack reconnects (the
+/// web's interval).
+const RECONNECT_REFRESH: f64 = 5.0;
 
 /// "Browse memory": the search box, and the one memory being changed. The
 /// list itself is in the core (`Model::memories`).
@@ -4071,8 +4074,9 @@ impl Ui {
     }
 
     /// While the Channels page shows, asks again for the home channel every
-    /// few seconds and, while a pairing code is out, for the channels, so
-    /// the owner's account shows as verified by itself. `clock` is the
+    /// few seconds and, while a pairing code is out or Slack reconnects, for
+    /// the channels, so the owner's account shows as verified and Slack as
+    /// connected by themselves. `clock` is the
     /// frame clock in seconds. Returns true while the page shows.
     pub fn refresh_channels(&mut self, clock: f64) -> bool {
         let Some(bot_id) = self.channels_bot() else {
@@ -4085,14 +4089,21 @@ impl Ui {
                 bot_id: bot_id.clone(),
             });
         }
-        let pairing = self
-            .model
-            .channels
-            .get(&bot_id)
+        let channels = self.model.channels.get(&bot_id);
+        let pairing = channels
             .and_then(|c| c.telegram.as_ref())
             .is_some_and(|t| t.pairing_expires_at.is_some());
+        let reconnecting = channels
+            .and_then(|c| c.slack.as_ref())
+            .is_some_and(|s| !s.connected && s.problem.is_none() && !s.conflict);
+        let every = if pairing {
+            PAIRING_REFRESH
+        } else {
+            RECONNECT_REFRESH
+        };
         // Not while a change is on its way: its answer is the newer state.
-        if pairing && !self.model.changing_channel && clock - channels_at >= PAIRING_REFRESH {
+        if (pairing || reconnecting) && !self.model.changing_channel && clock - channels_at >= every
+        {
             self.channels_asked_at.1 = clock;
             self.command(Command::LoadChannels { bot_id });
         }

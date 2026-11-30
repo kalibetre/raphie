@@ -240,6 +240,7 @@ mod tests {
             channel_id: "C012AB3CD".into(),
             team_name: "Acme".into(),
             connected: true,
+            problem: None,
             token_configured: true,
             conflict: false,
         };

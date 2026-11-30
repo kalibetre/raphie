@@ -15,7 +15,8 @@
 //!   a navigation guard yet.
 
 use raphie_core::channels::{
-    Channel, ChannelChange, discord_summary, slack_manifest, slack_summary, telegram_summary,
+    Channel, ChannelChange, ChannelState, ChannelStatus, discord_status, slack_manifest,
+    slack_status, telegram_status,
 };
 use raphie_core::contracts::{
     ChannelHomeSettings, ChannelPlatform, ChannelSettings, DiscordChannel, SlackChannel,
@@ -24,7 +25,7 @@ use raphie_core::contracts::{
 use raphie_core::engine::Command;
 use rune::{El, Icon, Span, Tx, col, row, text};
 
-use super::parts::{Scope, alert, group, page, setting, status};
+use super::parts::{Scope, alert, group, page, setting_with, status};
 use crate::format::clock;
 use crate::icons;
 use crate::sections::BotSection;
@@ -133,14 +134,18 @@ fn block(
     t: &Theme,
     glyph: &'static Icon,
     title: &str,
-    summary: &str,
+    status: &ChannelStatus,
     control: El,
     message: Option<(&str, &str)>,
     panel: Option<El>,
 ) -> El {
-    let mut block = col()
-        .w_full()
-        .child(setting(t, Some(glyph), title, summary, Some(control)));
+    let mut block = col().w_full().child(setting_with(
+        t,
+        Some(glyph),
+        title,
+        status_line(t, title, status),
+        Some(control),
+    ));
     if let Some((key, message)) = message {
         block = block.child(
             row().w_full().px(18.0).pb(14.0).child(
@@ -154,6 +159,52 @@ fn block(
         );
     }
     block.children(panel)
+}
+
+/// A channel's connection (`.channel-status`): a coloured pill with a dot
+/// and its state, then the detail in quiet text.
+fn status_line(t: &Theme, title: &str, status: &ChannelStatus) -> El {
+    let (tone, soft) = match status.state {
+        ChannelState::Connected => (t.accent, t.accent_soft),
+        ChannelState::Reconnecting => (t.attention, t.attention_soft),
+        ChannelState::Disconnected => (t.error, t.error.mix(t.card, 0.86)),
+        ChannelState::Off => (t.faint, t.muted),
+    };
+    let mut dot = row().size(7.0, 7.0).radius(3.5).fill(tone).a11y_hidden();
+    // Working on it: a ring around the dot, as on a running work item.
+    if status.state == ChannelState::Reconnecting {
+        dot = dot.outline(2.5, 0.0, tone.alpha(0.28));
+    }
+    let pill = row()
+        .gap(6.0)
+        .center_y()
+        .pl(8.0)
+        .pr(9.0)
+        .py(2.0)
+        .radius(999.0)
+        .fill(soft)
+        .child(dot)
+        .child(text(status.label).font(font(11.5, 600.0)).color(tone));
+    let mut line = row()
+        .key(format!("rd-{}-status", title.to_lowercase()))
+        .role("note")
+        .label(status.text())
+        .w_full()
+        .mt(3.0)
+        .gaps(4.0, 8.0)
+        .flex_wrap()
+        .center_y()
+        .child(pill);
+    if let Some(detail) = &status.detail {
+        line = line.child(
+            text(detail.clone())
+                .font(font(12.5, 400.0))
+                .color(t.muted_foreground)
+                .wrap()
+                .shrink(),
+        );
+    }
+    line
 }
 
 /// The tinted area a channel's settings unfold into (`.channel-settings`).
@@ -198,7 +249,7 @@ fn discord(s: &Ui, saved: Option<&DiscordChannel>, t: &Theme) -> El {
         t,
         &icons::DISCORD,
         "Discord",
-        discord_summary(saved),
+        &discord_status(saved),
         toggle,
         message.map(|message| ("rd-discord-message", message.as_str())),
         form.open.then(|| discord_panel(s, saved, t)),
@@ -417,7 +468,7 @@ fn slack(s: &Ui, bot: &str, saved: Option<&SlackChannel>, t: &Theme) -> El {
         t,
         &icons::HASH,
         "Slack",
-        &slack_summary(saved),
+        &slack_status(saved),
         toggle,
         message.map(|message| ("rd-slack-message", message.as_str())),
         form.open.then(|| slack_panel(s, bot, saved, t)),
@@ -689,7 +740,7 @@ fn telegram(s: &Ui, bot_id: &str, saved: Option<&TelegramChannel>, t: &Theme) ->
         t,
         &icons::SEND,
         "Telegram",
-        &telegram_summary(saved),
+        &telegram_status(saved),
         toggle,
         message.map(|message| ("rd-telegram-message", message.as_str())),
         form.open.then(|| telegram_panel(s, bot_id, saved, t)),

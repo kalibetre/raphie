@@ -27,6 +27,8 @@ import {
   resolveSlackIdentity,
   slackAppId,
   slackAuthorized,
+  type SlackConnectionState,
+  slackRetryDelay,
 } from "../src/infrastructure/slack/bridge.ts";
 import { chatModel } from "./chat-model.ts";
 
@@ -57,86 +59,110 @@ function fakeSlack() {
   const acks: string[] = [];
   let socket: ServerWebSocket<unknown> | undefined;
   let posted = 0;
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request, server) {
-      const url = new URL(request.url);
-      if (url.pathname === "/socket")
-        return server.upgrade(request)
-          ? undefined
-          : new Response("", { status: 400 });
-      const method = url.pathname.replace(/^\/api\//, "");
-      const text = await request.text();
-      const body = request.headers
-        .get("content-type")
-        ?.includes("application/json")
-        ? (JSON.parse(text || "{}") as Record<string, unknown>)
-        : Object.fromEntries(new URLSearchParams(text));
-      calls.push({ method, body });
-      if (method === "auth.test")
-        return Response.json({
-          ok: true,
-          team_id: "T0TEAM",
-          team: "Fixture",
-          user_id: "U0BOT",
-          bot_id: "B0BOT",
-          user: "raphie",
-        });
-      if (method === "apps.connections.open")
-        return Response.json({
-          ok: true,
-          url: `ws://127.0.0.1:${server.port}/socket`,
-        });
-      if (method === "chat.postMessage")
-        return Response.json({
-          ok: true,
-          channel: body.channel,
-          ts: `1700000100.00000${++posted}`,
-        });
-      if (method === "users.info")
-        return Response.json({
-          ok: true,
-          user: {
-            id: body.user,
-            name: body.user === "U0BOT" ? "raphie" : "owner",
-            // A display name with a space, as the guide suggests renaming it.
-            profile: {
-              display_name: body.user === "U0BOT" ? "Raphie Bot" : "Owner",
+  /** What `apps.connections.open` answers with instead of a socket URL. */
+  let refusal: string | undefined;
+  const serve = (port: number) =>
+    Bun.serve({
+      hostname: "127.0.0.1",
+      port,
+      async fetch(request, server) {
+        const url = new URL(request.url);
+        if (url.pathname === "/socket")
+          return server.upgrade(request)
+            ? undefined
+            : new Response("", { status: 400 });
+        const method = url.pathname.replace(/^\/api\//, "");
+        const text = await request.text();
+        const body = request.headers
+          .get("content-type")
+          ?.includes("application/json")
+          ? (JSON.parse(text || "{}") as Record<string, unknown>)
+          : Object.fromEntries(new URLSearchParams(text));
+        calls.push({ method, body });
+        if (method === "auth.test")
+          return Response.json({
+            ok: true,
+            team_id: "T0TEAM",
+            team: "Fixture",
+            user_id: "U0BOT",
+            bot_id: "B0BOT",
+            user: "raphie",
+          });
+        if (method === "apps.connections.open")
+          return refusal
+            ? Response.json({ ok: false, error: refusal })
+            : Response.json({
+                ok: true,
+                url: `ws://127.0.0.1:${server.port}/socket`,
+              });
+        if (method === "chat.postMessage")
+          return Response.json({
+            ok: true,
+            channel: body.channel,
+            ts: `1700000100.00000${++posted}`,
+          });
+        if (method === "users.info")
+          return Response.json({
+            ok: true,
+            user: {
+              id: body.user,
+              name: body.user === "U0BOT" ? "raphie" : "owner",
+              // A display name with a space, as the guide suggests renaming it.
+              profile: {
+                display_name: body.user === "U0BOT" ? "Raphie Bot" : "Owner",
+              },
             },
-          },
-        });
-      if (method === "chat.postEphemeral")
-        return Response.json({ ok: true, message_ts: "1700000200.000001" });
-      return Response.json({ ok: true });
-    },
-    websocket: {
-      open(ws) {
-        socket = ws;
-        ws.send(
-          JSON.stringify({
-            type: "hello",
-            num_connections: 1,
-            connection_info: { app_id: "A0APP" },
-            debug_info: { approximate_connection_time: 3600 },
-          }),
-        );
+          });
+        if (method === "chat.postEphemeral")
+          return Response.json({ ok: true, message_ts: "1700000200.000001" });
+        return Response.json({ ok: true });
       },
-      message(_ws, message) {
-        const { envelope_id } = JSON.parse(String(message)) as {
-          envelope_id?: string;
-        };
-        if (envelope_id) acks.push(envelope_id);
+      websocket: {
+        open(ws) {
+          socket = ws;
+          ws.send(
+            JSON.stringify({
+              type: "hello",
+              num_connections: 1,
+              connection_info: { app_id: "A0APP" },
+              debug_info: { approximate_connection_time: 3600 },
+            }),
+          );
+        },
+        message(_ws, message) {
+          const { envelope_id } = JSON.parse(String(message)) as {
+            envelope_id?: string;
+          };
+          if (envelope_id) acks.push(envelope_id);
+        },
+        close(ws) {
+          if (socket === ws) socket = undefined;
+        },
       },
-    },
-  });
+    });
+  let server = serve(0);
+  const port = server.port!;
   let envelopes = 0;
   return {
-    server,
+    get server() {
+      return server;
+    },
     calls,
     acks,
-    apiUrl: `http://127.0.0.1:${server.port}/api/`,
+    apiUrl: `http://127.0.0.1:${port}/api/`,
     connected: () => !!socket,
+    /** Slack becomes unreachable: open sockets drop and connections fail. */
+    async down() {
+      await server.stop(true);
+      socket = undefined;
+    },
+    /** Slack is reachable again, at the same address. */
+    up() {
+      server = serve(port);
+    },
+    refuse(error: string) {
+      refusal = error;
+    },
     /** Delivers one Socket Mode envelope and returns its id. */
     send(type: string, payload: Record<string, unknown>) {
       const envelope_id = `envelope-${++envelopes}`;
@@ -502,7 +528,7 @@ test("Slack settings are encrypted, survive a restart, keep saved tokens and sta
     create: ((_app, config) => {
       starts.push(`${config.botToken} ${config.appToken}`);
       return {
-        connect: async () => {},
+        connect: async () => config.onState?.("connected"),
         close: async () => {
           stopped++;
         },
@@ -584,6 +610,120 @@ test("Slack settings are encrypted, survive a restart, keep saved tokens and sta
   }
 });
 
+test("Slack retries wait 1s, doubling to 30s, with jitter", () => {
+  const retry = { firstMs: 1000, maxMs: 30_000 };
+  const middle = () => 0.5;
+  assert.deepEqual(
+    [1, 2, 3, 4, 5, 6, 7, 50].map((n) => slackRetryDelay(n, retry, middle)),
+    [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000, 30_000],
+  );
+  // ±20%: never a fixed beat that every client shares.
+  assert.equal(
+    slackRetryDelay(6, retry, () => 0),
+    24_000,
+  );
+  assert.equal(
+    slackRetryDelay(6, retry, () => 0.999_999),
+    36_000,
+  );
+});
+
+/** A bridge on the fixture, with quick retries, recording its states. */
+async function bridgeOn(slack: ReturnType<typeof fakeSlack>) {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-slack-outage-"));
+  const app = await Gateway.open({ directory, ...chatModel() });
+  const states: SlackConnectionState[] = [];
+  const bridge = createSlackBridge(app, {
+    botToken: "xoxb-fixture-token",
+    appToken: "xapp-fixture-token",
+    connectionId: "slack:T0TEAM:U0BOT",
+    botUserId: "U0BOT",
+    allowedUserIds: [OWNER],
+    apiUrl: slack.apiUrl,
+    retry: { firstMs: 20, maxMs: 100 },
+    onState: (state) => states.push(state),
+  });
+  return {
+    app,
+    bridge,
+    states,
+    cleanup: async () => {
+      await bridge.close();
+      await app.close();
+      await slack.server.stop(true);
+      await rm(directory, { recursive: true, force: true });
+    },
+  };
+}
+
+test("Slack reconnects on its own once an outage ends, however long it lasted", async () => {
+  const slack = fakeSlack();
+  const { app, bridge, states, cleanup } = await bridgeOn(slack);
+  const turns = async () => (await app.chats.state()).turns.length;
+  try {
+    await bridge.connect();
+    assert.deepEqual(states, ["connected"]);
+    slack.send("events_api", directMessage(OWNER, "before", "1700000000.1"));
+    await until(async () => (await turns()) === 1, "the first turn");
+
+    await slack.down();
+    await until(() => states.at(-1) === "reconnecting", "the drop noticed");
+    const opens = () =>
+      slack.calls.filter((c) => c.method === "apps.connections.open").length;
+    const before = opens();
+    // Many failed attempts: the SDK's own waits would have grown past
+    // anything a test can wait for; these stay at the 100ms cap.
+    await delay(600);
+    slack.up();
+    await until(() => states.at(-1) === "connected", "the reconnection");
+    await until(slack.connected, "the new socket");
+    assert.equal(opens(), before + 1, "one URL request once Slack is back");
+
+    slack.send("events_api", directMessage(OWNER, "after", "1700000000.2"));
+    await until(async () => (await turns()) === 2, "a turn after the outage");
+    assert.equal((await app.chats.state()).turns.at(-1)?.text, "after");
+  } finally {
+    await cleanup();
+  }
+});
+
+test("Slack stops retrying a refused app-level token", async () => {
+  const slack = fakeSlack();
+  slack.refuse("invalid_auth");
+  const { bridge, states, cleanup } = await bridgeOn(slack);
+  try {
+    await assert.rejects(bridge.connect());
+    assert.deepEqual(states, ["rejected"]);
+    const opens = () =>
+      slack.calls.filter((c) => c.method === "apps.connections.open").length;
+    const after = opens();
+    await delay(300);
+    assert.equal(opens(), after, "no attempts after Slack refused the token");
+  } finally {
+    await cleanup();
+  }
+});
+
+test("A bridge closed mid-attempt leaves no connection behind", async () => {
+  const slack = fakeSlack();
+  await slack.down();
+  const { bridge, states, cleanup } = await bridgeOn(slack);
+  try {
+    void bridge.connect().catch(() => {});
+    await until(() => states.includes("reconnecting"), "a failed attempt");
+    await bridge.close();
+    slack.up();
+    await delay(400);
+    assert.equal(slack.connected(), false);
+    assert.equal(
+      slack.calls.filter((c) => c.method === "apps.connections.open").length,
+      0,
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
 test("An unreachable Slack never holds up startup, and a save gives up", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-slack-down-"));
   const store = keyStore();
@@ -595,11 +735,13 @@ test("An unreachable Slack never holds up startup, and a save gives up", async (
       teamName: "Fixture",
       botUserId: "U0BOT",
     }),
-    create: (() =>
+    create: ((_app, config) =>
       ({
-        // The SDK keeps retrying an unreachable Slack: it never settles.
+        // The bridge keeps retrying an unreachable Slack: it never settles.
         connect: () =>
-          reachable ? Promise.resolve() : new Promise<void>(() => {}),
+          reachable
+            ? Promise.resolve(config.onState?.("connected"))
+            : new Promise<void>(() => {}),
         close: async () => {
           closed++;
         },
@@ -653,7 +795,7 @@ test("One Slack app serves one bot, whatever bot token each bot is given", async
       followed.push(config.followed ?? []);
       follow = config.onFollow;
       return {
-        connect: async () => {},
+        connect: async () => config.onState?.("connected"),
         close: async () => {},
         flush: async () => {},
       } as unknown as ReturnType<typeof createSlackBridge>;

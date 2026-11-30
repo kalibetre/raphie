@@ -1,5 +1,12 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 import { createSlackAdapter } from "@chat-adapter/slack";
 import { createMemoryState } from "@chat-adapter/state-memory";
+import {
+  LogLevel,
+  SocketModeClient,
+  UnrecoverableSocketModeStartError,
+} from "@slack/socket-mode";
 import type { Message, Thread } from "chat";
 import { Chat, ConsoleLogger } from "chat";
 
@@ -114,13 +121,64 @@ export type SlackBridgeConfig = {
   followed?: string[];
   /** Called when the bot starts following a thread, to keep it across restarts. */
   onFollow?: (threadId: string) => void;
+  /** Called whenever the Socket Mode connection opens, drops or is refused. */
+  onState?: (state: SlackConnectionState) => void;
   /** Tests point the Web API and Socket Mode handshake at a fixture. */
   apiUrl?: string;
+  /** Tests shorten the waits between connection attempts. */
+  retry?: { firstMs: number; maxMs: number };
+};
+
+/**
+ * `reconnecting` until Slack accepts the connection and after it drops;
+ * `rejected` once Slack refuses the app-level token, which retrying won't fix.
+ */
+export type SlackConnectionState = "connected" | "reconnecting" | "rejected";
+
+/** Slack refused the app-level token: revoked, wrong kind, or app removed. */
+const isRejected = (error: unknown) => {
+  const code = (error as { data?: { error?: unknown } })?.data?.error;
+  return (
+    typeof code === "string" &&
+    (Object.values(UnrecoverableSocketModeStartError) as string[]).includes(
+      code,
+    )
+  );
+};
+
+/** The wait before the next attempt: doubling, capped, with ±20% jitter. */
+export function slackRetryDelay(
+  failures: number,
+  { firstMs, maxMs }: { firstMs: number; maxMs: number },
+  random = Math.random,
+) {
+  const base = Math.min(maxMs, firstMs * 2 ** Math.max(0, failures - 1));
+  return Math.round(base * (0.8 + random() * 0.4));
+}
+
+/** A connection that stayed up this long was healthy: the next drop retries at once. */
+const HEALTHY_MS = 30_000;
+
+/** Slack's SDK logs at every level, including message content; keep it quiet. */
+const silent = {
+  debug() {},
+  info() {},
+  warn() {},
+  error() {},
+  setLevel() {},
+  getLevel: () => LogLevel.ERROR,
+  setName() {},
 };
 
 /**
  * Slack through Socket Mode: the runtime opens an outbound WebSocket, so it
  * needs no public URL. Slack's `markdown_text` takes up to 12,000 characters.
+ *
+ * The bridge holds the Socket Mode connection itself, rather than leaving it
+ * to the adapter, so that it reconnects on its own terms: the SDK's waits
+ * grow without limit (hours after a long outage), while this retries at most
+ * 30 seconds apart. Events reach the adapter through its documented path for
+ * forwarded Socket Mode events.
  */
 export function createSlackBridge(
   app: ChannelServices,
@@ -128,11 +186,17 @@ export function createSlackBridge(
 ) {
   // SDK info logs include message content; keep it out of service logs.
   const logger = new ConsoleLogger("silent");
+  // Authenticates events handed to the adapter; it never leaves the process.
+  const forwarding = crypto.randomUUID();
   const adapter = createSlackAdapter({
-    mode: "socket",
+    // Webhook mode: the adapter opens no socket of its own.
+    mode: "webhook",
     botToken: config.botToken,
     appToken: config.appToken,
     botUserId: config.botUserId,
+    socketForwardingSecret: forwarding,
+    // Raphie has no Slack webhook; refuse any HTTP request that reaches one.
+    webhookVerifier: () => false,
     ...(config.apiUrl ? { apiUrl: config.apiUrl } : {}),
     logger,
   });
@@ -329,28 +393,137 @@ export function createSlackBridge(
     app.telemetry,
   );
 
+  const socket = new SocketModeClient({
+    appToken: config.appToken,
+    logger: silent,
+    // The loop below reconnects; the SDK's own waits grow without limit.
+    autoReconnectEnabled: false,
+    clientOptions: {
+      ...(config.apiUrl ? { slackApiUrl: config.apiUrl } : {}),
+      // One try per attempt, so the loop sets every wait and sees every failure.
+      retryConfig: { retries: 0 },
+      timeout: 10_000,
+    },
+  });
+
+  /** One Socket Mode envelope, as the SDK emits it. */
+  type Envelope = {
+    ack: () => Promise<void>;
+    body: unknown;
+    type: string;
+    retry_num?: number;
+  };
+
+  async function forward({ ack, body, type, retry_num }: Envelope) {
+    if (closed) return;
+    // Acknowledged first, as the adapter does for forwarded events: a slow
+    // turn must not make Slack deliver the event again.
+    await ack().catch(() => {});
+    const forwarded = new Request("http://slack.socket/events", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-slack-socket-token": forwarding,
+      },
+      body: JSON.stringify({
+        type: "socket_event",
+        eventType: type,
+        body,
+        retryNum: retry_num,
+        timestamp: Date.now(),
+      }),
+    });
+    await adapter.handleWebhook(forwarded).catch(() => {
+      console.error("Slack event could not be handled.");
+    });
+  }
+
+  socket.on("slack_event", (envelope: Envelope) => void forward(envelope));
+
+  // Wakes the loop early: on close, or when a live connection drops.
+  let wake = new AbortController();
+  socket.on("disconnected", () => wake.abort());
+
+  const log = (text: string) =>
+    console.error(`${new Date().toISOString()} Slack ${text}`);
+
   /**
-   * Opens the Socket Mode connection. The SDK retries an unreachable Slack for
-   * a long time, so callers never block startup on this.
+   * Keeps the Socket Mode connection open until close: each attempt asks
+   * Slack for a socket URL once, and a failure waits 1s, doubling to 30s.
+   * Resolves the first time Slack accepts; rejects if Slack refuses the token.
    */
-  function connect() {
+  function hold(retry = config.retry ?? { firstMs: 1000, maxMs: 30_000 }) {
+    const first = Promise.withResolvers<void>();
+    const report = (next: SlackConnectionState) => config.onState?.(next);
+    void (async () => {
+      let failures = 0;
+      let everConnected = false;
+      while (!closed) {
+        const dropped = wake.signal;
+        let since: number | undefined;
+        try {
+          await socket.start();
+          // An attempt that finishes after close is shut again.
+          if (closed) {
+            await socket.disconnect().catch(() => {});
+            return;
+          }
+          since = Date.now();
+          if (everConnected) log("reconnected.");
+          everConnected = true;
+          report("connected");
+          first.resolve();
+          // Until the socket drops (Slack's ping check ends a dead one) or close.
+          if (!dropped.aborted)
+            await new Promise((resolve) =>
+              dropped.addEventListener("abort", resolve, { once: true }),
+            );
+        } catch (error) {
+          if (closed) return;
+          if (isRejected(error)) {
+            log("refused the app-level token; save new tokens to reconnect.");
+            report("rejected");
+            first.reject(error);
+            return;
+          }
+        }
+        if (closed) return;
+        wake = new AbortController();
+        report("reconnecting");
+        if (since !== undefined) log("connection dropped; reconnecting.");
+        // A drop after a healthy connection (Slack recycles them) retries at
+        // once; one that Slack ends straight away keeps backing off.
+        if (since !== undefined && Date.now() - since >= HEALTHY_MS) {
+          failures = 0;
+          continue;
+        }
+        failures++;
+        await delay(slackRetryDelay(failures, retry), undefined, {
+          signal: wake.signal,
+        }).catch(() => {});
+      }
+    })();
+    return first.promise;
+  }
+
+  /**
+   * Opens the Socket Mode connection and keeps it open. Resolves once Slack
+   * first accepts it; an unreachable Slack is retried for as long as the
+   * bridge lives, so callers never block startup on this.
+   */
+  async function connect() {
     // Follow the remembered threads before any event can arrive.
-    const opening = state
-      .connect()
-      .then(() =>
-        Promise.all((config.followed ?? []).map((id) => state.subscribe(id))),
-      )
-      .then(() => chat.initialize());
-    // A connection that opens after close is shut down again.
-    void opening.then(
-      () => (closed ? adapter.disconnect() : undefined),
-      () => {},
-    );
-    return opening;
+    await state.connect();
+    await Promise.all((config.followed ?? []).map((id) => state.subscribe(id)));
+    await chat.initialize();
+    if (closed) return;
+    await hold();
   }
 
   async function close() {
     closed = true;
+    wake.abort();
+    await socket.disconnect().catch(() => {});
     await chat.shutdown().catch(() => {});
   }
 

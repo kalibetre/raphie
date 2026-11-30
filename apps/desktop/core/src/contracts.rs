@@ -1775,7 +1775,12 @@ pub struct SlackChannel {
     pub channel_id: String,
     #[serde(default)]
     pub team_name: String,
+    /// False while the runtime is still connecting or reconnecting to Slack.
     pub connected: bool,
+    /// `token`: Slack refused the app-level token, so the runtime stopped
+    /// retrying.
+    #[serde(default)]
+    pub problem: Option<String>,
     #[serde(default)]
     pub token_configured: bool,
     /// Another bot on this runtime already uses this Slack app.

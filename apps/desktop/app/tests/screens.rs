@@ -74,6 +74,13 @@ fn screen_text(rt: &Runtime<Ui>) -> String {
         .join("\n")
 }
 
+/// What a channel's status pill and detail say, as screen readers hear it.
+fn channel_status(rt: &Runtime<Ui>, channel: &str) -> String {
+    element(rt, &format!("rd-{channel}-status"))
+        .label
+        .unwrap_or_default()
+}
+
 fn click(rt: &mut Runtime<Ui>, key: &str) {
     let (x, y) = rt
         .find(key)
@@ -2941,13 +2948,12 @@ fn channels_load_and_describe_each_connection() {
         },
     );
     let text = screen_text(&rt);
-    for expected in [
-        "Connected",
-        "Connected as @raphie_example_bot · 1 verified account",
-        "Loading home channel…",
-    ] {
-        assert!(text.contains(expected), "missing {expected:?}");
-    }
+    assert_eq!(channel_status(&rt, "discord"), "Connected");
+    assert_eq!(
+        channel_status(&rt, "telegram"),
+        "Connected · @raphie_example_bot · 1 verified account"
+    );
+    assert!(text.contains("Loading home channel…"));
     assert!(
         rt.find("rd-discord-settings").is_none(),
         "forms start folded"
@@ -3064,7 +3070,10 @@ fn the_discord_form_checks_ids_and_never_shows_the_token() {
 fn a_discord_conflict_is_explained_and_the_portal_opens_in_the_browser() {
     let mut rt = render_sized(scenes::settings_channels_discord, false, (1280.0, 1800.0));
     let text = screen_text(&rt);
-    assert!(text.contains("Disconnected · application used by another bot"));
+    assert_eq!(
+        channel_status(&rt, "discord"),
+        "Disconnected · Application used by another bot"
+    );
     assert!(text.contains("Discord application already in use"));
     click(&mut rt, "rd-discord-portal");
     assert_eq!(
@@ -3147,7 +3156,7 @@ fn slack_is_listed_and_connects_with_both_tokens_never_shown() {
         element(&rt, "rd-slack-message").text.as_deref(),
         Some("Slack settings saved.")
     );
-    assert!(screen_text(&rt).contains("Connected to Northwind"));
+    assert_eq!(channel_status(&rt, "slack"), "Connected · Northwind");
 }
 
 #[test]
@@ -3244,6 +3253,72 @@ fn the_slack_manifest_shows_copied_for_a_moment() {
 }
 
 #[test]
+fn a_reconnecting_slack_says_so_and_the_page_notices_it_come_back() {
+    fn reconnecting() -> raphie_core::contracts::ChannelSettings {
+        let mut settings = scenes::channel_settings(false);
+        if let Some(slack) = &mut settings.slack {
+            slack.connected = false;
+        }
+        settings
+    }
+    let mut rt = render_sized(
+        |ui| {
+            scenes::settings_channels(ui);
+            ui.model.channels.insert("default".into(), reconnecting());
+        },
+        false,
+        (1280.0, 2000.0),
+    );
+    assert_eq!(
+        channel_status(&rt, "slack"),
+        "Reconnecting · Raphie retries on its own"
+    );
+    let loads = |rt: &Runtime<Ui>| {
+        let sent = rt.state.sent.iter();
+        sent.filter(|c| matches!(c, Command::LoadChannels { .. }))
+            .count()
+    };
+    // While Slack reconnects the page asks every five seconds.
+    let before = loads(&rt);
+    rt.update(|ui, _| {
+        ui.refresh_channels(100.0);
+        ui.refresh_channels(102.0);
+        ui.refresh_channels(105.5);
+    });
+    assert_eq!(loads(&rt), before + 2);
+    deliver(
+        &mut rt,
+        Event::Channels {
+            bot_id: "default".into(),
+            settings: scenes::channel_settings(false),
+        },
+    );
+    assert_eq!(channel_status(&rt, "slack"), "Connected · Northwind");
+    rt.update(|ui, _| {
+        ui.refresh_channels(120.0);
+    });
+    assert_eq!(loads(&rt), before + 2, "connected, no polling");
+
+    // A refused token won't come back by itself: no polling for it.
+    let mut refused = reconnecting();
+    if let Some(slack) = &mut refused.slack {
+        slack.problem = Some("token".into());
+    }
+    deliver(
+        &mut rt,
+        Event::Channels {
+            bot_id: "default".into(),
+            settings: refused,
+        },
+    );
+    assert!(screen_text(&rt).contains("Slack refused the app-level token"));
+    rt.update(|ui, _| {
+        ui.refresh_channels(140.0);
+    });
+    assert_eq!(loads(&rt), before + 2, "refused, no polling");
+}
+
+#[test]
 fn a_slack_conflict_is_explained_and_old_errors_do_not_linger() {
     let mut rt = render_sized(
         |ui| {
@@ -3258,7 +3333,10 @@ fn a_slack_conflict_is_explained_and_old_errors_do_not_linger() {
         false,
         (1280.0, 2000.0),
     );
-    assert!(screen_text(&rt).contains("Disconnected · Slack app used by another bot"));
+    assert_eq!(
+        channel_status(&rt, "slack"),
+        "Disconnected · Slack app used by another bot"
+    );
     click(&mut rt, "rd-slack-toggle");
     assert!(rt.find("rd-slack-conflict").is_some());
 

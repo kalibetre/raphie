@@ -16,7 +16,10 @@ export type SlackChannel = {
   /** The one channel the bot answers @mentions in; empty for any channel it is in. */
   channelId: string;
   teamName: string;
+  /** False while the runtime is still connecting or reconnecting to Slack. */
   connected: boolean;
+  /** `token`: Slack refused the app-level token, so it stopped retrying. */
+  problem: "token" | null;
   tokenConfigured: boolean;
   conflict: boolean;
 };
