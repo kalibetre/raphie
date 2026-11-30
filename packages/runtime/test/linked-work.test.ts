@@ -10,7 +10,9 @@ import type { JsonObject } from "@earendil-works/pi-durable";
 import type { WorkItem } from "@raphie/contracts";
 
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
+import { createMcpTools } from "../src/domains/approvals/infrastructure/mcp-approval-gate.ts";
 import {
+  asksToMessage,
   linkedAppFor,
   reportKey,
   settledBrief,
@@ -159,7 +161,7 @@ function t3(
 ) {
   const client: McpClient = {
     server: { name: "t3", version: "1" },
-    tools: T3_TOOLS.map((name) => ({
+    tools: [...T3_TOOLS, "t3_thread_send"].map((name) => ({
       name,
       description: name,
       inputSchema: { type: "object", properties: {} },
@@ -651,4 +653,88 @@ test("the chat shows linked work's card at launch, at its report and when asked"
   } finally {
     await t.done();
   }
+});
+
+test("a tool that messages linked work tells the bot it is never for status", () => {
+  const tools = createMcpTools({} as never, t3([])).tools!;
+  const send = tools.find((tool) => tool.name === "mcp_t3_t3_thread_send");
+  const read = tools.find((tool) => tool.name === "mcp_t3_t3_thread_read");
+  assert.match(send!.description, /Never to ask how it is going/);
+  assert.doesNotMatch(read!.description, /Never to ask how it is going/);
+  assert.deepEqual(T3_CODE.messages.tools, ["t3_thread_send"]);
+  assert.equal(T3_CODE.messages.ref({ threadId: "abc", message: "hi" }), "abc");
+});
+
+const send = (message: string) => ({
+  name: "mcp_t3_t3_thread_send",
+  args: { threadId: "731252dd", message },
+});
+
+test("a background run never messages linked work; the chat only when the owner asks", async () => {
+  const t = await bot({
+    launch,
+    // The item's background run tries to check in on its thread.
+    "zz-start": {
+      name: "work_start",
+      args: { id: "w-1", brief: "zz-poke the thread for a status" },
+    },
+    "zz-poke": send("Status check: how is it going?"),
+    // The owner asks, from the chat, to pass an instruction on.
+    "zz-tell": send("Also add a regression test."),
+    // The owner only asks how it's going: the bot checks in anyway.
+    "zz-status": send("Status check: how is it going?"),
+  });
+  try {
+    await t.say("launch a thread for the login bug");
+    const item = await t.app.work.get("w-1");
+    assert.equal(item?.link?.ref, "731252dd");
+    // A waiting item can't start a run: make it active as the bot would.
+    await t.app.work.change("w-1", { status: "active" });
+    await t.say("zz-start it");
+    for (let n = 0; n < 300 && (await t.app.work.get("w-1"))?.run; n++) {
+      await t.approveAll();
+      await delay(10);
+    }
+    await t.app.harness.waitForIdle(context);
+    assert.equal(t.sent.includes("t3_thread_send"), false);
+    // Refused before any approval was asked for.
+    assert.equal(
+      (await t.app.toolApprovals.state()).approvals.some(
+        (a) => a.tool === "t3_thread_send",
+      ),
+      false,
+    );
+    // From the chat, a send the owner didn't ask for is refused too.
+    await t.say("zz-status: any update on the login bug?");
+    assert.equal(t.sent.includes("t3_thread_send"), false);
+    await t.say("zz-tell the thread to add a test");
+    assert.deepEqual(
+      t.sent.filter((name) => name === "t3_thread_send"),
+      ["t3_thread_send"],
+    );
+  } finally {
+    await t.done();
+  }
+});
+
+test("only the owner asking to send something lets the chat message linked work", () => {
+  for (const asks of [
+    "Tell it to also add a regression test",
+    "ask the thread whether the fix covers Safari",
+    "Reply to that session: yes, go ahead",
+    "send this to the thread: use origin/staging",
+    "pass that on to T3 Code",
+    "follow up with the thread about the flaky test",
+    "Message the agent that we're done",
+  ])
+    assert.equal(asksToMessage(asks), true, asks);
+  for (const status of [
+    "any update?",
+    "any update from this session?",
+    "tell me where it stands",
+    "how is the T3 Code thread going?",
+    "what did it find?",
+    "Send me the pull request link",
+  ])
+    assert.equal(asksToMessage(status), false, status);
 });
