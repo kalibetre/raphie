@@ -35,6 +35,7 @@ fn phrases(tool: &str) -> Option<(&'static str, &'static str)> {
         "web_search" => ("Searched the web", "Searching the web"),
         "read_document" => ("Read a document", "Reading a document"),
         "send_file" => ("Sent a file", "Sending a file"),
+        "send_to_channel" => ("Sent it to your chat", "Sending it to your chat"),
         "read_skill" => ("Read a skill", "Reading a skill"),
         "save_skill" => ("Saved a skill", "Saving a skill"),
         "handoff_create" => ("Handed off a task", "Handing off a task"),

@@ -51,7 +51,11 @@ import {
 } from "../../channels/domain/binding.ts";
 import { ChannelBindings } from "../../channels/infrastructure/pi-bindings.ts";
 import type { HomeAddress } from "../../channels/infrastructure/pi-home.ts";
-import { ChannelHomes, homeId } from "../../channels/infrastructure/pi-home.ts";
+import {
+  ChannelHomes,
+  homeId,
+  rememberDirectChat,
+} from "../../channels/infrastructure/pi-home.ts";
 import type { MemoryService } from "../../memory/application/ports.ts";
 import { memoryInstructions } from "../../memory/infrastructure/memory-instructions.ts";
 import {
@@ -646,6 +650,18 @@ export class ChatService implements ConversationCommands {
         // a private channel chat, lands in the bot's one chat. A work item's
         // brief, a scheduled job's run included, goes to the item's own
         // session; only a job run with no item yet lands in the chat.
+        // A private chat the owner writes from is where the bot can send
+        // them messages later (`send_to_channel`).
+        if (
+          !input.scheduled &&
+          replyTo &&
+          input.discordUserId &&
+          isPrivateDestination(replyTo)
+        )
+          rememberDirectChat(homes, {
+            ...replyTo,
+            userId: input.discordUserId,
+          });
         const toChat =
           conversationId === undefined &&
           !input.handoff &&

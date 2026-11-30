@@ -25,6 +25,11 @@ export const ChannelHomes = defineDoc<{
   selected: string | null;
   destinations: HomeAddress[];
   commands?: string[];
+  /**
+   * The owner's private chat with the bot on each platform and connection,
+   * as they last wrote from it: where `send_to_channel` delivers.
+   */
+  direct?: HomeAddress[];
 }>({
   kind: "raphie.channel-home",
   version: 1,
@@ -32,6 +37,32 @@ export const ChannelHomes = defineDoc<{
   checkpointWhen: () => false,
   initial: () => ({ selected: null, destinations: [] }),
 });
+
+/**
+ * Remembers a private chat the owner just wrote from, at its top level (a
+ * Slack DM thread goes to the DM itself), newest first: one per platform
+ * and connection.
+ */
+export function rememberDirectChat(
+  state: { direct?: HomeAddress[] },
+  address: HomeAddress,
+) {
+  const top: HomeAddress =
+    address.provider === "slack"
+      ? {
+          ...address,
+          conversation: `${address.conversation.split(":").slice(0, 2).join(":")}:`,
+        }
+      : address;
+  state.direct = [
+    top,
+    ...(state.direct ?? []).filter(
+      (item) =>
+        item.provider !== top.provider ||
+        item.connectionId !== top.connectionId,
+    ),
+  ];
+}
 
 export class PiChannelHome implements ChannelHome {
   /** Host checks the current connection and account authorization at admission. */

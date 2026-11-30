@@ -20,6 +20,10 @@ import {
   Activity,
   record,
 } from "../src/domains/activity/infrastructure/pi-activity-journal.ts";
+import {
+  ChannelHomes,
+  rememberDirectChat,
+} from "../src/domains/channels/infrastructure/pi-home.ts";
 import { Chats } from "../src/domains/conversations/infrastructure/pi-conversation-service.ts";
 import { newSessionId } from "../src/domains/conversations/infrastructure/session-id.ts";
 import { openLocalOtlp } from "../src/domains/diagnostics/infrastructure/local-otlp.ts";
@@ -458,7 +462,15 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
                 name: "send_file",
                 arguments: { path: "/workspace/fixture/weekly-report.pdf" },
               }
-            : null;
+            : /send this to telegram/i.test(input)
+              ? {
+                  name: "send_to_channel",
+                  arguments: {
+                    platform: "telegram",
+                    text: "Monday plan: ship the reconnect fix, then review the files PR.",
+                  },
+                }
+              : null;
   // "my schedule", "my week", "AF board", "my review", "fizzy board" and
   // "card 107" show the kinds of card.
   const card = fixtureCard(input);
@@ -709,6 +721,18 @@ const app = await Gateway.open({
     },
   },
 });
+// "send this to telegram" reaches a private Telegram chat the fixture
+// knows, as if the owner had written from it; nothing is really sent. It
+// counts as connected once the bot host has wired the real check, below.
+await app.root.commit(async (tx) => {
+  rememberDirectChat(await tx.doc(ChannelHomes), {
+    provider: "telegram",
+    owner: "owner",
+    connectionId: "telegram:fixture",
+    conversation: "telegram:7300112233",
+    userId: "7300112233",
+  });
+}, durableContext);
 // "send me the chart" and "send me the report" send these.
 await app.workspace
   .putFile("/workspace/fixture/weekly-chart.png", fixtureChart())
@@ -1126,6 +1150,10 @@ if (process.env.RAPHIE_FIXTURE_WORK === "true")
     firstRunAt: Date.now() + 3 * 86_400_000,
   });
 // Override the ports to run beside a real runtime.
+// No Telegram is connected in the fixture: its known private chat counts as usable.
+const realAvailable = app.home.available;
+app.home.available = (address) =>
+  address.provider === "telegram" || realAvailable(address);
 const server = await startServer(app, {
   bots,
   settings,

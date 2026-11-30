@@ -112,6 +112,15 @@ By default, bots keep replies short. A reply opens with the answer, or the one q
 
 To change this for one bot, set its [reply style](/guides/bots/#reply-style), or say how it should reply in its [personality](/guides/bots/#edit-identity-and-personality); a personality that asks for something else wins. What every bot knows about you, including your time zone, is set under [You](/guides/bots/#you).
 
+### Sending a message to Slack, Telegram or Discord
+
+Ask, for example, "send this to Slack", and the bot sends the message to your own private chat with it there: your direct message with the Slack app, your private chat with the Telegram bot, or your direct message with the Discord bot. To send an earlier message, quote it with **Reply** first. Files that message carried can go with it, up to four of 8 MiB each.
+
+- It reaches only you, never a channel, a group or another person, so it doesn't ask for approval.
+- Raphie learns where your private chat is when you message the bot from it. Until you have written to the bot privately on a platform, the bot tells you to do that once.
+- It is refused while that platform is disconnected, or if your account is no longer allowed to use it; see **Settings → Channels**.
+- The message goes through the same outbox as replies, so it is sent once Slack, Telegram or Discord accepts it, and a send interrupted part-way is never repeated.
+
 ## Cards
 
 When the answer is a set of items you will scan, such as a day's events, open tickets or pull requests waiting for your review, a bot shows them as a card under a short reply instead of writing a list.
