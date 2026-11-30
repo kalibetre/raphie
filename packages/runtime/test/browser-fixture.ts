@@ -83,6 +83,14 @@ function spokenResult(result: string) {
   return result;
 }
 
+/** What the bot says once a thread it launched is linked to a work item. */
+function launchReply(result: string) {
+  const linked = /\[Linked to work item (w-\d+)/.exec(result);
+  return linked
+    ? `Started a T3 Code thread on Opus at medium effort, in a new worktree from main. I'm tracking it as ${linked[1]} and will tell you when it's done.`
+    : "Started a T3 Code thread for it.";
+}
+
 /** The card a message asks for, and the short reply that goes with it. */
 function fixtureCard(
   input: string,
@@ -480,8 +488,12 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
               danger: true,
             }
           : null;
+  // "T3 Code thread" launches a thread through the fixture's T3 Code tools,
+  // which links it to a work item.
+  const launch = /t3 code thread/i.test(input);
   const useTool =
     (/tool|approval/i.test(input) ||
+      launch ||
       remember ||
       useNative ||
       !!ask ||
@@ -491,13 +503,19 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
   const text =
     toolResult?.role === "toolResult" && card
       ? card.reply
-      : toolResult?.role === "toolResult"
-        ? spokenResult(
+      : toolResult?.role === "toolResult" && launch
+        ? launchReply(
             toolResult.content
               .flatMap((p) => (p.type === "text" ? [p.text] : []))
               .join(""),
           )
-        : `Let’s make some room for the day.\n\n1. **Choose one priority.** Start with the work that matters most.\n2. **Leave a little breathing room.** Keep a gap between meetings.\n3. **Close the loop.** Write down your next step before you finish.\n\nWhat would you like to focus on first?`;
+        : toolResult?.role === "toolResult"
+          ? spokenResult(
+              toolResult.content
+                .flatMap((p) => (p.type === "text" ? [p.text] : []))
+                .join(""),
+            )
+          : `Let’s make some room for the day.\n\n1. **Choose one priority.** Start with the work that matters most.\n2. **Leave a little breathing room.** Keep a gap between meetings.\n3. **Close the loop.** Write down your next step before you finish.\n\nWhat would you like to focus on first?`;
   // "narrate" makes a step say what it is about to do before its call.
   const narration =
     useTool && /narrate/i.test(input)
@@ -513,31 +531,49 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
             id: "test-call",
             name: self
               ? self.name
-              : card
-                ? "show_card"
-                : ask
-                  ? "ask_owner"
-                  : useNative
-                    ? "bash"
-                    : remember
-                      ? "memory_retain"
-                      : "mcp_fixture_execute",
+              : launch
+                ? "mcp_fixture_t3_thread_launch"
+                : card
+                  ? "show_card"
+                  : ask
+                    ? "ask_owner"
+                    : useNative
+                      ? "bash"
+                      : remember
+                        ? "memory_retain"
+                        : "mcp_fixture_execute",
             arguments: self
               ? self.arguments
-              : card
-                ? card.arguments
-                : ask
-                  ? ask
-                  : useNative
-                    ? {
-                        command:
-                          "echo 'Created through Pi bash' > /workspace/from-chat.txt; cat /workspace/from-chat.txt",
-                      }
-                    : remember
-                      ? { content: "Owner prefers jasmine tea", kind: "fact" }
-                      : {
-                          code: 'return calendar.events.list({ date: "2026-10-21" });',
-                        },
+              : launch
+                ? {
+                    title: "Reproduce the checkout timeout",
+                    message:
+                      "Investigate the checkout timeout and reproduce it with a failing test.",
+                    modelSelection: {
+                      provider: "claudeAgent",
+                      model: "claude-opus-5-5",
+                      options: { effort: "medium" },
+                    },
+                    workspaceStrategy: {
+                      type: "worktree",
+                      baseRef: "origin/main",
+                      startFromOrigin: true,
+                    },
+                  }
+                : card
+                  ? card.arguments
+                  : ask
+                    ? ask
+                    : useNative
+                      ? {
+                          command:
+                            "echo 'Created through Pi bash' > /workspace/from-chat.txt; cat /workspace/from-chat.txt",
+                        }
+                      : remember
+                        ? { content: "Owner prefers jasmine tea", kind: "fact" }
+                        : {
+                            code: 'return calendar.events.list({ date: "2026-10-21" });',
+                          },
           },
         ]
       : [{ type: "text", text: "" }],
@@ -685,15 +721,38 @@ const app = await Gateway.open({
             properties: { code: { type: "string" } },
           },
         },
+        // T3 Code's thread tools, so a launch links to a work item.
+        ...["t3_thread_launch", "t3_thread_read", "t3_thread_wait"].map(
+          (name) => ({
+            name,
+            description: `T3 Code ${name.replaceAll("_", " ")}`,
+            inputSchema: { type: "object" as const, properties: {} },
+          }),
+        ),
       ],
-      call: async () => ({
-        content: [
-          {
-            type: "text",
-            text: "Calendar checked. You have a planning session at 10:00 and the afternoon is clear.",
-          },
-        ],
-      }),
+      call: async (name) =>
+        name === "t3_thread_launch"
+          ? {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    threadId: "5f1c2a90",
+                    title: "Reproduce the checkout timeout",
+                    link: "[Reproduce the checkout timeout](t3-thread://v2/fixture/5f1c2a90)",
+                    status: "starting",
+                  }),
+                },
+              ],
+            }
+          : {
+              content: [
+                {
+                  type: "text",
+                  text: "Calendar checked. You have a planning session at 10:00 and the afternoon is clear.",
+                },
+              ],
+            },
       close: async () => {},
     },
   },
