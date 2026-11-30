@@ -13,16 +13,24 @@ import { Button } from "../../../shared/ui/button";
 import { Input } from "../../../shared/ui/input";
 import { slackManifest } from "../application/slack-manifest";
 import { ChannelAlert } from "./channel-alert";
+import { ChannelStatus, type ChannelStatusView } from "./channel-status";
 import { Row } from "./settings-group";
 import { useSettingsGuard } from "./use-settings-guard";
 
 type Draft = Partial<SaveSlackChannel>;
 
-function describe(saved: SlackChannel | null) {
-  if (!saved) return "Not configured";
-  if (saved.conflict) return "Disconnected · Slack app used by another bot";
-  if (!saved.connected) return "Disconnected · save settings to reconnect";
-  return saved.teamName ? `Connected to ${saved.teamName}` : "Connected";
+function describe(saved: SlackChannel | null): ChannelStatusView {
+  if (!saved) return { state: "off" };
+  if (saved.conflict)
+    return { state: "disconnected", detail: "Slack app used by another bot" };
+  if (saved.problem === "token")
+    return {
+      state: "disconnected",
+      detail: "Slack refused the app-level token, save new tokens",
+    };
+  if (!saved.connected)
+    return { state: "reconnecting", detail: "Raphie retries on its own" };
+  return { state: "connected", detail: saved.teamName || undefined };
 }
 
 export function SlackSettings({
@@ -90,7 +98,7 @@ export function SlackSettings({
       <Row
         icon={<Hash size={18} />}
         title="Slack"
-        description={describe(saved)}
+        description={<ChannelStatus {...describe(saved)} />}
       >
         <Button
           variant="outline"

@@ -6,6 +6,7 @@ import { useBackend } from "../../../infrastructure/http/backend-context";
 import { Button } from "../../../shared/ui/button";
 import { Input } from "../../../shared/ui/input";
 import { ChannelAlert } from "./channel-alert";
+import { ChannelStatus } from "./channel-status";
 import { HomeChannelSettings } from "./home-channel-settings";
 import { Group, Row } from "./settings-group";
 import { SettingsStatus } from "./settings-status";
@@ -23,9 +24,15 @@ export function ChannelSettings({ bot }: { bot?: string }) {
   const query = useQuery({
     queryKey: ["channels"],
     queryFn: () => workspace.api<Channels>("/api/channels"),
-    // While a pairing code is live, notice the owner's account verifying.
-    refetchInterval: (current) =>
-      current.state.data?.telegram?.pairingExpiresAt ? 2000 : false,
+    // While a pairing code is live, notice the owner's account verifying;
+    // while Slack reconnects, notice it coming back.
+    refetchInterval: (current) => {
+      const { telegram, slack } = current.state.data ?? {};
+      if (telegram?.pairingExpiresAt) return 2000;
+      return slack && !slack.connected && !slack.problem && !slack.conflict
+        ? 5000
+        : false;
+    },
   });
   const mutation = useMutation({
     mutationFn: ({ path, input }: { path: string; input: unknown }) =>
@@ -126,13 +133,21 @@ export function ChannelSettings({ bot }: { bot?: string }) {
         }
         title="Discord"
         description={
-          saved
-            ? saved.conflict
-              ? "Disconnected · application used by another bot"
-              : saved.connected
-                ? "Connected"
-                : "Disconnected · save settings to reconnect"
-            : "Not configured"
+          <ChannelStatus
+            {...(!saved
+              ? { state: "off" }
+              : saved.conflict
+                ? {
+                    state: "disconnected",
+                    detail: "Application used by another bot",
+                  }
+                : saved.connected
+                  ? { state: "connected" }
+                  : {
+                      state: "disconnected",
+                      detail: "Save settings to reconnect",
+                    })}
+          />
         }
       >
         <Button

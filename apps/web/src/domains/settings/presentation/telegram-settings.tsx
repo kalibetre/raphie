@@ -12,6 +12,7 @@ import { useBackend } from "../../../infrastructure/http/backend-context";
 import { Button } from "../../../shared/ui/button";
 import { Input } from "../../../shared/ui/input";
 import { Switch } from "../../../shared/ui/switch";
+import { ChannelStatus, type ChannelStatusView } from "./channel-status";
 import { Row } from "./settings-group";
 import { useSettingsGuard } from "./use-settings-guard";
 
@@ -24,16 +25,25 @@ const problems: Record<TelegramProblem, string> = {
     "This Telegram bot is connected to another Raphie bot. Remove it there first.",
 };
 
-function describe(saved: TelegramChannel | null) {
-  if (!saved) return "Not configured";
-  if (!saved.enabled) return "Disabled · token saved";
-  if (saved.problem) return `Disconnected · ${problems[saved.problem]}`;
+function describe(saved: TelegramChannel | null): ChannelStatusView {
+  if (!saved) return { state: "off" };
+  if (!saved.enabled)
+    return { state: "off", label: "Disabled", detail: "Token saved" };
+  // Raphie keeps polling through a network problem; the others need the owner.
+  if (saved.problem)
+    return {
+      state: saved.problem === "network" ? "reconnecting" : "disconnected",
+      detail: problems[saved.problem],
+    };
   const accounts = saved.verifiedUserIds.length;
-  return `Connected as @${saved.botUsername} · ${
-    accounts
-      ? `${accounts} verified account${accounts === 1 ? "" : "s"}`
-      : "no verified account yet"
-  }`;
+  return {
+    state: "connected",
+    detail: `@${saved.botUsername} · ${
+      accounts
+        ? `${accounts} verified account${accounts === 1 ? "" : "s"}`
+        : "no verified account yet"
+    }`,
+  };
 }
 
 export function TelegramSettings({ saved }: { saved: TelegramChannel | null }) {
@@ -86,7 +96,7 @@ export function TelegramSettings({ saved }: { saved: TelegramChannel | null }) {
       <Row
         icon={<Send size={18} />}
         title="Telegram"
-        description={describe(saved)}
+        description={<ChannelStatus {...describe(saved)} />}
       >
         <Button
           variant="outline"

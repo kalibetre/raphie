@@ -229,6 +229,22 @@ pub fn setting(
     description: &str,
     control: Option<El>,
 ) -> El {
+    let description = text(description)
+        .font(font(12.5, 400.0))
+        .color(t.muted_foreground)
+        .wrap();
+    setting_with(t, glyph, title, description, control)
+}
+
+/// A setting whose description is drawn by the caller, such as a channel's
+/// status pill.
+pub fn setting_with(
+    t: &Theme,
+    glyph: Option<&'static Icon>,
+    title: &str,
+    description: El,
+    control: Option<El>,
+) -> El {
     let mut line = row().w_full().px(18.0).py(14.0).gap(16.0).center_y();
     if let Some(glyph) = glyph {
         line = line.child(
@@ -246,12 +262,7 @@ pub fn setting(
             .min_w(0.0)
             .gap(2.0)
             .child(text(title).font(font(13.5, 560.0)).color(t.foreground))
-            .child(
-                text(description)
-                    .font(font(12.5, 400.0))
-                    .color(t.muted_foreground)
-                    .wrap(),
-            ),
+            .child(description),
     );
     match control {
         Some(control) => line.child(control),

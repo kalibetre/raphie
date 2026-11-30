@@ -233,24 +233,82 @@ impl ChannelOutcome {
     }
 }
 
+/// Where a channel's connection stands (the web's `ChannelState`): green
+/// while connected, amber while the runtime reconnects by itself, red when
+/// it needs the owner, grey when there is nothing to connect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelState {
+    Connected,
+    Reconnecting,
+    Disconnected,
+    Off,
+}
+
+/// What a channel's row says under its name: a coloured pill, then detail.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChannelStatus {
+    pub state: ChannelState,
+    /// The pill's word.
+    pub label: &'static str,
+    /// What follows the pill: a name, a count or why it is down.
+    pub detail: Option<String>,
+}
+
+impl ChannelStatus {
+    fn of(state: ChannelState, detail: Option<&str>) -> ChannelStatus {
+        let label = match state {
+            ChannelState::Connected => "Connected",
+            ChannelState::Reconnecting => "Reconnecting",
+            ChannelState::Disconnected => "Disconnected",
+            ChannelState::Off => "Not configured",
+        };
+        ChannelStatus {
+            state,
+            label,
+            detail: detail
+                .filter(|detail| !detail.is_empty())
+                .map(str::to_owned),
+        }
+    }
+
+    /// The pill and its detail as one line, for screen readers.
+    pub fn text(&self) -> String {
+        match &self.detail {
+            Some(detail) => format!("{} · {detail}", self.label),
+            None => self.label.to_owned(),
+        }
+    }
+}
+
 /// What the Discord row says under its name.
-pub fn discord_summary(saved: Option<&DiscordChannel>) -> &'static str {
+pub fn discord_status(saved: Option<&DiscordChannel>) -> ChannelStatus {
+    use ChannelState::*;
     match saved {
-        None => "Not configured",
-        Some(discord) if discord.conflict => "Disconnected · application used by another bot",
-        Some(discord) if discord.connected => "Connected",
-        Some(_) => "Disconnected · save settings to reconnect",
+        None => ChannelStatus::of(Off, None),
+        Some(discord) if discord.conflict => {
+            ChannelStatus::of(Disconnected, Some("Application used by another bot"))
+        }
+        Some(discord) if discord.connected => ChannelStatus::of(Connected, None),
+        Some(_) => ChannelStatus::of(Disconnected, Some("Save settings to reconnect")),
     }
 }
 
 /// What the Slack row says under its name.
-pub fn slack_summary(saved: Option<&SlackChannel>) -> String {
+pub fn slack_status(saved: Option<&SlackChannel>) -> ChannelStatus {
+    use ChannelState::*;
     match saved {
-        None => "Not configured".to_owned(),
-        Some(slack) if slack.conflict => "Disconnected · Slack app used by another bot".to_owned(),
-        Some(slack) if !slack.connected => "Disconnected · save settings to reconnect".to_owned(),
-        Some(slack) if slack.team_name.is_empty() => "Connected".to_owned(),
-        Some(slack) => format!("Connected to {}", slack.team_name),
+        None => ChannelStatus::of(Off, None),
+        Some(slack) if slack.conflict => {
+            ChannelStatus::of(Disconnected, Some("Slack app used by another bot"))
+        }
+        Some(slack) if slack.problem.as_deref() == Some("token") => ChannelStatus::of(
+            Disconnected,
+            Some("Slack refused the app-level token, save new tokens"),
+        ),
+        Some(slack) if !slack.connected => {
+            ChannelStatus::of(Reconnecting, Some("Raphie retries on its own"))
+        }
+        Some(slack) => ChannelStatus::of(Connected, Some(&slack.team_name)),
     }
 }
 
@@ -337,22 +395,35 @@ settings:
 }
 
 /// What the Telegram row says under its name.
-pub fn telegram_summary(saved: Option<&TelegramChannel>) -> String {
+pub fn telegram_status(saved: Option<&TelegramChannel>) -> ChannelStatus {
+    use ChannelState::*;
     let Some(telegram) = saved else {
-        return "Not configured".to_owned();
+        return ChannelStatus::of(Off, None);
     };
     if !telegram.enabled {
-        return "Disabled · token saved".to_owned();
+        return ChannelStatus {
+            label: "Disabled",
+            ..ChannelStatus::of(Off, Some("Token saved"))
+        };
     }
     if let Some(problem) = telegram.problem {
-        return format!("Disconnected · {}", telegram_problem(problem));
+        // Raphie keeps polling through a network problem; the others need the owner.
+        let state = if problem == TelegramProblem::Network {
+            Reconnecting
+        } else {
+            Disconnected
+        };
+        return ChannelStatus::of(state, Some(telegram_problem(problem)));
     }
     let accounts = match telegram.verified_user_ids.len() {
         0 => "no verified account yet".to_owned(),
         1 => "1 verified account".to_owned(),
         many => format!("{many} verified accounts"),
     };
-    format!("Connected as @{} · {accounts}", telegram.bot_username)
+    ChannelStatus::of(
+        Connected,
+        Some(&format!("@{} · {accounts}", telegram.bot_username)),
+    )
 }
 
 fn telegram_problem(problem: TelegramProblem) -> &'static str {
@@ -496,21 +567,30 @@ mod tests {
             channel_id: String::new(),
             team_name: "Acme".into(),
             connected: true,
+            problem: None,
             token_configured: true,
             conflict: false,
         };
-        assert_eq!(slack_summary(None), "Not configured");
-        assert_eq!(slack_summary(Some(&saved)), "Connected to Acme");
+        assert_eq!(slack_status(None).text(), "Not configured");
+        assert_eq!(slack_status(Some(&saved)).text(), "Connected · Acme");
         let conflict = SlackChannel {
             conflict: true,
             ..saved.clone()
         };
-        assert!(slack_summary(Some(&conflict)).contains("another bot"));
+        assert!(slack_status(Some(&conflict)).text().contains("another bot"));
         let down = SlackChannel {
             connected: false,
+            ..saved.clone()
+        };
+        assert_eq!(slack_status(Some(&down)).state, ChannelState::Reconnecting);
+        let refused = SlackChannel {
+            connected: false,
+            problem: Some("token".into()),
             ..saved
         };
-        assert!(slack_summary(Some(&down)).contains("reconnect"));
+        let refused = slack_status(Some(&refused));
+        assert_eq!(refused.state, ChannelState::Disconnected);
+        assert!(refused.text().contains("refused"));
     }
 
     #[test]
@@ -568,16 +648,32 @@ mod tests {
             pairing_expires_at: None,
             problem: None,
         };
-        assert_eq!(telegram_summary(None), "Not configured");
+        assert_eq!(telegram_status(None).text(), "Not configured");
         assert_eq!(
-            telegram_summary(Some(&telegram)),
-            "Connected as @raphie_bot · 1 verified account"
+            telegram_status(Some(&telegram)).text(),
+            "Connected · @raphie_bot · 1 verified account"
         );
         telegram.verified_user_ids.clear();
-        assert!(telegram_summary(Some(&telegram)).ends_with("no verified account yet"));
+        assert!(
+            telegram_status(Some(&telegram))
+                .text()
+                .ends_with("no verified account yet")
+        );
+        telegram.problem = Some(TelegramProblem::Network);
+        assert_eq!(
+            telegram_status(Some(&telegram)).state,
+            ChannelState::Reconnecting
+        );
         telegram.problem = Some(TelegramProblem::Token);
-        assert!(telegram_summary(Some(&telegram)).starts_with("Disconnected · Telegram rejected"));
+        assert!(
+            telegram_status(Some(&telegram))
+                .text()
+                .starts_with("Disconnected · Telegram rejected")
+        );
         telegram.enabled = false;
-        assert_eq!(telegram_summary(Some(&telegram)), "Disabled · token saved");
+        assert_eq!(
+            telegram_status(Some(&telegram)).text(),
+            "Disabled · Token saved"
+        );
     }
 }

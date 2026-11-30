@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use raphie_core::attachments::{FileBytes, Preview, TOO_LARGE, Upload};
 use raphie_core::auth::{AccessToken, MemoryStore, Secret, TokenStore};
-use raphie_core::channels::{Channel, ChannelChange, DiscordUpdate, telegram_summary};
+use raphie_core::channels::{Channel, ChannelChange, DiscordUpdate, telegram_status};
 use raphie_core::contracts::SaveOwnerProfile;
 use raphie_core::contracts::SelfUpdates;
 use raphie_core::contracts::{ApprovalMode, HandoffStatus, ModelSelection, NewBot, TraceState};
@@ -1495,8 +1495,8 @@ fn channels_connect_pair_and_choose_a_home() {
     );
     let telegram = driver.model.channels["default"].telegram.clone().unwrap();
     assert_eq!(
-        telegram_summary(Some(&telegram)),
-        "Connected as @raphie_test_bot · 1 verified account"
+        telegram_status(Some(&telegram)).text(),
+        "Connected · @raphie_test_bot · 1 verified account"
     );
     assert!(driver.model.live_pairing("default").is_none());
     change(&mut driver, ChannelChange::PairTelegram);

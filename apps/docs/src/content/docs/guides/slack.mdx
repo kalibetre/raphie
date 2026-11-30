@@ -25,7 +25,7 @@ Only Slack members whose IDs you list can talk to the bot. Messages from anyone 
 
 </Steps>
 
-Raphie checks the bot token with Slack, encrypts both tokens, and opens the Socket Mode connection. Saving fails if Slack doesn't accept the connection within 15 seconds. When Raphie starts, it connects in the background and keeps retrying, so an unreachable Slack never holds up the runtime; Settings shows Slack as disconnected until it connects. Slack reconnects on its own after a network drop.
+Raphie checks the bot token with Slack, encrypts both tokens, and opens the Socket Mode connection. Saving fails if Slack doesn't accept the connection within 15 seconds. When Raphie starts, it connects in the background and keeps retrying, so an unreachable Slack never holds up the runtime. After a network drop it also reconnects on its own: it tries again after 1 second, doubling the wait up to 30 seconds, so Slack is back within about 30 seconds of the network, however long the outage lasted. Until then the Slack row in **Settings → Channels** shows an amber **Reconnecting** status. If Slack refuses the app-level token, because it was revoked or the app was deleted, Raphie stops retrying and the row shows a red **Disconnected** status with the reason; save new tokens to reconnect.
 
 One Slack app can serve one Raphie bot. Slack shares a Socket Mode app's events across every open connection, so connecting the same app to a second bot is refused, even with a different bot token. Raphie also refuses a bot token and an app-level token that come from different apps. Create one Slack app per Raphie bot.
 

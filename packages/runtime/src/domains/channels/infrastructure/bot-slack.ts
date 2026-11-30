@@ -20,7 +20,10 @@ import {
 } from "../../settings/infrastructure/credential-cipher.ts";
 import type { ReplyDestination } from "../domain/binding.ts";
 
-type Stored = Omit<SlackBridgeConfig, "followed" | "onFollow"> & {
+type Stored = Omit<
+  SlackBridgeConfig,
+  "followed" | "onFollow" | "onState" | "retry"
+> & {
   teamName: string;
   /** The Slack app both tokens belong to, when it is known. */
   appId?: string;
@@ -81,6 +84,8 @@ export class BotSlack {
   private config: Stored | null = null;
   private bridge?: Bridge;
   private connected = false;
+  /** Slack refused the app-level token; only new tokens reconnect. */
+  private rejected = false;
   private timer?: ReturnType<typeof setInterval>;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly db: Database;
@@ -188,6 +193,7 @@ export class BotSlack {
             channelId: this.config.channelId ?? "",
             teamName: this.config.teamName,
             connected: this.connected,
+            problem: this.rejected ? "token" : null,
             tokenConfigured: true,
             conflict: this.connections.conflicts(appKey(this.config), this),
           }
@@ -196,7 +202,7 @@ export class BotSlack {
   }
 
   /**
-   * Starts the bridge and opens its Socket Mode connection, which the SDK
+   * Starts the bridge and opens its Socket Mode connection, which the bridge
    * keeps retrying and reconnects on its own. Returns at once, or with `wait`,
    * once Slack accepts the connection, failing after that many milliseconds.
    */
@@ -207,18 +213,22 @@ export class BotSlack {
       ...config,
       followed: this.followed(),
       onFollow: (thread) => this.follow(thread),
+      onState: (state) => {
+        if (this.bridge !== bridge) return;
+        this.connected = state === "connected";
+        this.rejected = state === "rejected";
+      },
     });
     this.bridge = bridge;
     this.connected = false;
+    this.rejected = false;
     this.timer = setInterval(() => {
       if (!this.connected || this.bridge !== bridge) return;
       void bridge
         .flush()
         .catch(() => console.error("Slack delivery pump failed."));
     }, 1000);
-    const opening = bridge.connect().then(() => {
-      if (this.bridge === bridge) this.connected = true;
-    });
+    const opening = bridge.connect();
     if (wait === undefined) {
       void opening.catch(() =>
         console.error(
@@ -268,6 +278,7 @@ export class BotSlack {
     const bridge = this.bridge;
     this.bridge = undefined;
     this.connected = false;
+    this.rejected = false;
     this.timer = undefined;
     await bridge?.close();
   }

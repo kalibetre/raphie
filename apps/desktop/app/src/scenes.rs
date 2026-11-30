@@ -164,6 +164,11 @@ pub const SCENES: &[Scene] = &[
     ("settings-channels", settings_channels),
     ("settings-channels-discord", settings_channels_discord),
     ("settings-channels-slack", settings_channels_slack),
+    ("settings-channels-slack-down", settings_channels_slack_down),
+    (
+        "settings-channels-reconnecting",
+        settings_channels_reconnecting,
+    ),
     ("settings-channels-telegram", settings_channels_telegram),
     ("settings-channels-empty", settings_channels_empty),
     ("settings-channels-loading", settings_channels_loading),
@@ -1343,7 +1348,7 @@ pub fn channel_settings(pairing: bool) -> ChannelSettings {
         },
         "slack": {
             "allowedUserIds": ["U012AB3CD"], "channelId": "", "teamName": "Northwind",
-            "connected": true, "tokenConfigured": true, "conflict": false,
+            "connected": true, "problem": null, "tokenConfigured": true, "conflict": false,
         },
         "telegram": {
             "enabled": true, "connected": true, "tokenConfigured": true,
@@ -1409,6 +1414,29 @@ pub fn settings_channels_discord(ui: &mut Ui) {
 pub fn settings_channels_slack(ui: &mut Ui) {
     open_channels(ui, Some(channel_settings(false)), channel_home(true));
     ui.toggle_slack();
+}
+
+/// Channels with Slack reconnecting by itself and Discord needing a save.
+pub fn settings_channels_reconnecting(ui: &mut Ui) {
+    let mut settings = channel_settings(false);
+    if let Some(slack) = &mut settings.slack {
+        slack.connected = false;
+    }
+    if let Some(discord) = &mut settings.discord {
+        discord.connected = false;
+    }
+    open_channels(ui, Some(settings), channel_home(true));
+}
+
+/// Channels with Slack refusing its app-level token: the longest Slack
+/// status.
+pub fn settings_channels_slack_down(ui: &mut Ui) {
+    let mut settings = channel_settings(false);
+    if let Some(slack) = &mut settings.slack {
+        slack.connected = false;
+        slack.problem = Some("token".into());
+    }
+    open_channels(ui, Some(settings), channel_home(true));
 }
 
 /// Channels with the Telegram panel open and a pairing code out.
