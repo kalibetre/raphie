@@ -51,7 +51,10 @@ export function workLine(item: WorkItem) {
       : item.origin?.kind === "handoff-received"
         ? `; a task from ${item.origin.bot.name}`
         : "";
-  return `${item.id} ${flat(item.title)}: ${where}${job}${handoff}${running}${reminder}${last}`;
+  const linked = item.link
+    ? `; in ${item.link.app} as "${flat(item.link.title)}" (${item.link.ref}${item.link.state ? `, ${item.link.state}` : ""})`
+    : "";
+  return `${item.id} ${flat(item.title)}: ${where}${job}${handoff}${linked}${running}${reminder}${last}`;
 }
 
 /** Put in-flight work first and deferred items after scheduled jobs. */

@@ -8,6 +8,23 @@ export type WorkActor = "bot" | "owner";
  */
 export type WorkStatus = "active" | "waiting" | "deferred" | "done" | "dropped";
 
+/**
+ * Linked work: work a bot started in another agent app, such as a T3 Code
+ * thread, that the item follows while it runs there.
+ */
+export type WorkLink = {
+  /** The app, as the owner knows it, such as "T3 Code". */
+  app: string;
+  /** The app's own id for the work. */
+  ref: string;
+  /** What the app calls it. */
+  title: string;
+  /** Where the app opens it. It may use the app's own scheme, not http. */
+  url?: string;
+  /** The app's last known state for it, in its own words, such as "running". */
+  state?: string;
+};
+
 /** Something a bot is keeping track of for longer than one turn. */
 export type WorkItem = {
   /** Short and stable, such as "w-12". */
@@ -42,6 +59,8 @@ export type WorkItem = {
         /** The other bot: the one it was handed to, or the one it came from. */
         bot: { id: string; name: string };
       };
+  /** The work it follows in another agent app, once it has started there. */
+  link?: WorkLink;
   /** When it next wakes on its own: a job's next run. */
   nextAt?: number;
   /** When to remind the owner about this item, in epoch milliseconds. */

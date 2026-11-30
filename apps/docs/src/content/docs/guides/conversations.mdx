@@ -198,6 +198,17 @@ The reminder appears as a message in your private chat in the web workspace and 
 
 Say “Snooze the design doc reminder until Monday at 9 am” to move the reminder, or ask the bot to remove it. To do either from **Settings → Work**, edit the item to change the time or choose **Clear reminder** and save. Finishing or dropping the item also clears its pending reminder. If the reminder is aborted or its timer stops after a scheduler fault, Raphie clears the reminder time and keeps the item open. You can set a new time.
 
+### Work in another agent app
+
+When a bot starts work in another agent app through its [MCP connection](/guides/tools/), Raphie links that work to a work item. Today Raphie recognizes T3 Code: when a connection offers T3 Code's thread tools and the bot launches a thread, the thread becomes **linked work**.
+
+- **Which item:** a launch from a background run links that run's item. A launch from your chat links the one item the bot opened in the same reply, or an open item with the thread's title, or a new item named after the thread.
+- **Its status:** the item becomes **waiting**, on the app by name, such as "waiting on T3 Code". The bot sees the app, the thread's title, its id and its state when it lists the item.
+- **Your words reach the app:** say where and how to run it, such as “open a new T3 Code thread with Opus on medium on my work profile”. The bot passes the model, effort and profile to the app as you said them; Raphie doesn't interpret them.
+- **Not linked:** items from scheduled jobs and handoffs, a launch from a group chat, and a launch whose result names no thread. A connection without all of an app's tools is an ordinary connection.
+
+The launch still asks for approval like any other [MCP tool](/guides/tools/) call, unless the chat has **Full access**.
+
 ### Background work
 
 For work that takes a while, such as research, comparing options or drafting something long, the bot can start it in the background instead of in its reply. The work runs in the item's own session, apart from your chat, so the chat stays quick and the item keeps its own context: a follow-up on the same item continues where the last run left off.

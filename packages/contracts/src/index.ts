@@ -21,7 +21,7 @@ export type {
   TelegramProblem,
 } from "./bots/channels.ts";
 
-export type { WorkActor, WorkItem, WorkStatus } from "./bots/work.ts";
+export type { WorkActor, WorkItem, WorkLink, WorkStatus } from "./bots/work.ts";
 
 export type {
   Handoff,

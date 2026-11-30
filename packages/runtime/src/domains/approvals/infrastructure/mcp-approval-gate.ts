@@ -16,6 +16,8 @@ import {
 } from "../../activity/infrastructure/pi-activity-journal.ts";
 import type { ChatService } from "../../conversations/infrastructure/pi-conversation-service.ts";
 import { appsLine } from "../../settings/domain/connected-services.ts";
+import { linkedAppFor } from "../../work/domain/linked-apps.ts";
+import { linkWork } from "../../work/infrastructure/work-items.ts";
 import type { ToolApprovalService, ToolResult } from "./pi-tool-approvals.ts";
 import { commandMode, ToolApprovals } from "./pi-tool-approvals.ts";
 
@@ -104,6 +106,7 @@ export function createMcpTools(
   const apps = options.client.apps?.length
     ? `\nApps in ${options.name ?? server}: ${appsLine(options.client.apps)}`
     : "";
+  const linkedApp = linkedAppFor(options.client.tools.map((tool) => tool.name));
   const tools = options.client.tools.map((tool) =>
     defineTool({
       name: toolName(namespace, tool.name),
@@ -237,8 +240,11 @@ export function createMcpTools(
             isError: true,
           });
         let result: ToolResult;
+        let structured: unknown;
         try {
-          result = normalize(await call(approved.id));
+          const answer = await call(approved.id);
+          structured = answer.structuredContent;
+          result = normalize(answer);
         } catch (error) {
           if (ctx.abortSignal?.aborted)
             throw new Error("MCP invocation interrupted.");
@@ -294,6 +300,18 @@ export function createMcpTools(
           });
         }
         await api.commit(async (tx) => {
+          // Work started in a linked app is followed by a work item, saved
+          // with the result so a replay links nothing twice.
+          const started = result.isError
+            ? undefined
+            : linkedApp?.started(tool.name, { text: result.text, structured });
+          const linked =
+            started && (await linkWork(tx, api.conversationId, started));
+          if (linked)
+            result = {
+              ...result,
+              text: `${result.text}\n\n[Linked to work item ${linked.id}, "${linked.title}". Keep that item current instead of opening another.]`,
+            };
           const item = (await tx.doc(ToolApprovals)).approvals.find(
             (a) => a.id === approved.id,
           )!;
