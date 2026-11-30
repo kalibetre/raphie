@@ -230,7 +230,7 @@ Raphie checks each open linked item every 30 seconds with the app's own reading 
 
 - **When it stops:** when the work finishes, fails, is cancelled or waits on you with a question or an approval, the item's background run reads the app's latest message and the bot tells you what it came to, quoting your request. Each run's finish is reported once.
 - **When it runs again:** if the work starts again, for example after a follow-up, the item goes back to waiting on the app, and its next finish is reported too.
-- **Messages to the thread:** Raphie never messages the thread to ask how it's going; it reads it instead. The bot sends a message to the thread only to pass on instructions you give it in the chat, such as “tell it to add a regression test”. Background work, including the run that reports a finished thread, can't message it at all: such a call is refused before it asks for approval.
+- **Messages to the thread:** Raphie never messages the thread to ask how it's going; it reads it instead. A message is sent only when your own message in the chat asks to send something to it, such as “tell it to add a regression test”, “reply to the thread: yes” or “send this to the thread”. “Any update?” or “tell me where it stands” never does. Background work, including the run that reports a finished thread, can't message it at all. Either way a refused call never reaches approval, and the bot is told to read the thread instead.
 - **When it isn't checked:** closed and deferred items, items with a background run in progress, and items whose app is no longer connected. A check that fails is tried again 30 seconds later.
 
 <Sequence

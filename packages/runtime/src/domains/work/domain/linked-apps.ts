@@ -318,3 +318,33 @@ export const MESSAGE_RULE =
 /** Why a background run may not message linked work. */
 export const BACKGROUND_MESSAGE_REFUSAL =
   "Not sent: background work never messages work that Raphie follows in another app. Raphie checks it itself and reports it to the chat; to read where it stands, use this app's reading tool. Only the owner, from the chat, can have a message sent to it.";
+
+/** Why the chat may not message linked work the owner didn't ask to message. */
+export const UNASKED_MESSAGE_REFUSAL =
+  "Not sent: the owner's message didn't ask to send anything to this work. Raphie checks it itself; for where it stands use work_read with show: true. Send to it only when the owner asks you to tell it something.";
+
+/** What the work is called when the owner points at it. */
+const WORK = String.raw`(?:it|them|(?:the|that|this) (?:thread|session|agent|work)|t3(?: code)?)`;
+
+const ASKS_TO_MESSAGE = [
+  // "tell it to add a test", "ask the thread whether…", "reply to that session"
+  new RegExp(
+    String.raw`\b(?:tell|ask|instruct|remind|steer|nudge|answer|reply to|message)\s+${WORK}\b`,
+  ),
+  // "send this to the thread", "pass that on to it"
+  new RegExp(
+    String.raw`\b(?:send|pass|forward|post)\b[^.?!]*\b(?:to|on to)\s+${WORK}\b`,
+  ),
+  // "follow up with the thread"
+  new RegExp(String.raw`\bfollow[- ]?up\s+(?:on|with)\s+${WORK}\b`),
+];
+
+/**
+ * Whether the owner's message asks to send something to linked work, such
+ * as "tell it to add a test" or "send this to the thread". A question about
+ * how the work is going ("any update?", "tell me where it stands") does not.
+ */
+export function asksToMessage(text: string) {
+  const said = text.toLowerCase().replace(/\s+/g, " ");
+  return ASKS_TO_MESSAGE.some((pattern) => pattern.test(said));
+}

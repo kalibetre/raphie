@@ -7,12 +7,14 @@ import type { WorkItem, WorkLink } from "@raphie/contracts";
 import type { McpClient } from "../../../infrastructure/mcp/client.ts";
 import { Chats } from "../../conversations/infrastructure/pi-conversation-service.ts";
 import {
+  asksToMessage,
   BACKGROUND_MESSAGE_REFUSAL,
   type LinkedApp,
   linkedAppFor,
   type LinkedStatus,
   reportKey,
   settledBrief,
+  UNASKED_MESSAGE_REFUSAL,
 } from "../domain/linked-apps.ts";
 import { clip, isOpen, LIMITS } from "../domain/work-item.ts";
 import type { WorkService } from "./work-items.ts";
@@ -196,8 +198,9 @@ export function applyStatus(
 /**
  * Why a call that messages `ref` in `app` must not be sent, or undefined
  * when it may go ahead. Work Raphie follows there is never messaged from a
- * background run, such as the run that reports it: only the chat, passing
- * on the owner's instructions, may send to it.
+ * background run, such as the run that reports it. From the chat it is sent
+ * only when the owner's own message, in the turn being answered, asks to
+ * send something to it: never to check on it.
  */
 export async function linkedMessageRefusal(
   api: Pick<ToolExecutionApi, "conversationId" | "snapshot">,
@@ -210,8 +213,21 @@ export async function linkedMessageRefusal(
       isOpen(item.status) && item.link?.app === app && item.link.ref === ref,
   );
   if (!followed) return undefined;
-  const conversation = (await api.snapshot(Chats, ctx))?.conversations.find(
+  const chats = await api.snapshot(Chats, ctx);
+  const conversation = chats?.conversations.find(
     (c) => c.id === api.conversationId,
   );
-  return conversation?.chat ? undefined : BACKGROUND_MESSAGE_REFUSAL;
+  if (!conversation?.chat) return BACKGROUND_MESSAGE_REFUSAL;
+  // Only the owner's own messages count: not a job's prompt, a handoff or a
+  // background run's result arriving in the chat.
+  const asked = chats?.turns.some(
+    (turn) =>
+      turn.conversationId === conversation.id &&
+      turn.status === "pending" &&
+      !turn.work &&
+      !turn.scheduled &&
+      !turn.handoff &&
+      asksToMessage(turn.text),
+  );
+  return asked ? undefined : UNASKED_MESSAGE_REFUSAL;
 }

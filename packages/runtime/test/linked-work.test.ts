@@ -12,6 +12,7 @@ import type { WorkItem } from "@raphie/contracts";
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import { createMcpTools } from "../src/domains/approvals/infrastructure/mcp-approval-gate.ts";
 import {
+  asksToMessage,
   linkedAppFor,
   reportKey,
   settledBrief,
@@ -669,7 +670,7 @@ const send = (message: string) => ({
   args: { threadId: "731252dd", message },
 });
 
-test("a background run never messages linked work; the chat still can", async () => {
+test("a background run never messages linked work; the chat only when the owner asks", async () => {
   const t = await bot({
     launch,
     // The item's background run tries to check in on its thread.
@@ -680,6 +681,8 @@ test("a background run never messages linked work; the chat still can", async ()
     "zz-poke": send("Status check: how is it going?"),
     // The owner asks, from the chat, to pass an instruction on.
     "zz-tell": send("Also add a regression test."),
+    // The owner only asks how it's going: the bot checks in anyway.
+    "zz-status": send("Status check: how is it going?"),
   });
   try {
     await t.say("launch a thread for the login bug");
@@ -701,6 +704,9 @@ test("a background run never messages linked work; the chat still can", async ()
       ),
       false,
     );
+    // From the chat, a send the owner didn't ask for is refused too.
+    await t.say("zz-status: any update on the login bug?");
+    assert.equal(t.sent.includes("t3_thread_send"), false);
     await t.say("zz-tell the thread to add a test");
     assert.deepEqual(
       t.sent.filter((name) => name === "t3_thread_send"),
@@ -709,4 +715,26 @@ test("a background run never messages linked work; the chat still can", async ()
   } finally {
     await t.done();
   }
+});
+
+test("only the owner asking to send something lets the chat message linked work", () => {
+  for (const asks of [
+    "Tell it to also add a regression test",
+    "ask the thread whether the fix covers Safari",
+    "Reply to that session: yes, go ahead",
+    "send this to the thread: use origin/staging",
+    "pass that on to T3 Code",
+    "follow up with the thread about the flaky test",
+    "Message the agent that we're done",
+  ])
+    assert.equal(asksToMessage(asks), true, asks);
+  for (const status of [
+    "any update?",
+    "any update from this session?",
+    "tell me where it stands",
+    "how is the T3 Code thread going?",
+    "what did it find?",
+    "Send me the pull request link",
+  ])
+    assert.equal(asksToMessage(status), false, status);
 });
