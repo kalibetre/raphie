@@ -145,10 +145,20 @@ export function QuestionDock({
             <AskCard ask={top.ask} ownWords={false} />
           ) : top.approval ? (
             <div className="question-dock-approval">
-              <p className="question-dock-text">
-                Run <code>{top.approval.tool}</code>
-                {top.approval.server && ` on ${top.approval.server}`}?
-              </p>
+              {top.approval.summary ? (
+                <>
+                  <p className="question-dock-text">{top.approval.summary}?</p>
+                  <p className="question-dock-tool">
+                    <code>{top.approval.tool}</code>
+                    {top.approval.server && ` on ${top.approval.server}`}
+                  </p>
+                </>
+              ) : (
+                <p className="question-dock-text">
+                  Run <code>{top.approval.tool}</code>
+                  {top.approval.server && ` on ${top.approval.server}`}?
+                </p>
+              )}
               <details className="question-dock-args">
                 <summary>Arguments</summary>
                 <CodeBlock>{pretty(top.approval.argumentsJson)}</CodeBlock>

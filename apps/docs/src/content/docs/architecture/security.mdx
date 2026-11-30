@@ -122,6 +122,8 @@ The record holds the exact arguments shown to the owner and a fingerprint of the
 | Memory tools                                            | No prompt; the owner's own store                       | Same                                                                                            | Not applicable                                               |
 | Web search (`web_search`)                               | No prompt; read-only, sent to the bot's model provider | Same                                                                                            | Not applicable                                               |
 
+Two reads run without approval because the bot does not choose them: Executor's `skills` listing, and Raphie's checks on [linked work](/guides/conversations/#work-in-another-agent-app) with an agent app's reading tool, such as T3 Code's `t3_thread_read`.
+
 Session grants never apply to MCP tools. Full access does, and the gate checks the mode again just before each call, so switching back to Ask stops calls not yet sent. MCP arguments over 64 KiB are refused as too large to review. Grants survive restarts and can be revoked; revoking stops future calls only. See [tools](/guides/tools/) and [workspaces](/guides/workspaces/).
 
 ## What plugins can and cannot do

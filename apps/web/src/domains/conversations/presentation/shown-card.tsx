@@ -12,6 +12,7 @@ import type {
 import { ArrowUpRight, Check, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { appHref, onTheWeb } from "../../../shared/browser/app-link";
 import { Badge } from "../../../shared/ui/badge";
 import { Button } from "../../../shared/ui/button";
 import {
@@ -374,7 +375,15 @@ function Field({ field, today }: { field: CardField; today: string }) {
           </>
         )}
         {field.tags && <Tags tags={field.tags} />}
-        {field.value && <span>{field.value}</span>}
+        {field.value &&
+          (field.url && onTheWeb(field.url) ? (
+            <Out className="shown-card-field-link" href={field.url}>
+              {field.value}
+              <Arrow />
+            </Out>
+          ) : (
+            <span>{field.value}</span>
+          ))}
       </dd>
     </>
   );
@@ -762,6 +771,7 @@ export function ShownCard({ shown }: { shown: SessionCard }) {
   // A schedule of one day is headed by that day, read from its events.
   const single = days.length === 1 ? days[0] : undefined;
   const heading = single ? dayName(single) : card.title;
+  const opens = appHref(card.open?.url);
   const where = [
     card.type === "item" && card.key,
     card.sources.length === 1 && card.sources[0],
@@ -776,6 +786,20 @@ export function ShownCard({ shown }: { shown: SessionCard }) {
               {heading}
               <Arrow />
             </Out>
+          ) : opens ? (
+            // Linked work's title opens it in its own app: an app's link in
+            // place, for the system to hand over; a web one in a tab.
+            <a
+              className="shown-card-out"
+              href={opens}
+              title={card.open?.label}
+              {...(onTheWeb(opens)
+                ? { target: "_blank", rel: "noopener noreferrer" }
+                : {})}
+            >
+              {heading}
+              <Arrow />
+            </a>
           ) : (
             heading
           )}

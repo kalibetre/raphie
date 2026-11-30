@@ -140,7 +140,7 @@ A card is never refused for being too long. Text that wraps, such as a title, a 
 
 Cards are laid out for a phone at every width and take the full width of the conversation: a title wraps rather than being cut off, its small parts sit on one line beneath it, and a row is tall enough to press.
 
-- **Links:** a title opens the ticket, pull request or event in your browser, the card's own title opens the board or query it came from, and a row can carry one more link, such as **Join** for a meeting. Only `http` and `https` links are kept.
+- **Links:** a title opens the ticket, pull request or event in your browser, the card's own title opens the board or query it came from, and a row can carry one more link, such as **Join** for a meeting. Only `http` and `https` links are kept. The one exception is the card Raphie shows for [work in another agent app](#work-in-another-agent-app): its title may open the app itself, such as a `t3-thread://` link.
 - **Several accounts:** when a card mixes sources, such as two calendars, each row has its source's colour and the card names them at the top. An event that sits on two calendars shows once, in both colours, and events that share time are badged **Overlaps**.
 - **Your days:** events are placed on your days using the time zone under [You](/guides/bots/#you), even when a calendar answers in another zone. Without one, each event stays on the date its calendar gave. An event with no end time is not counted as busy or free.
 - **Column colours:** a board's columns take the colour the tool gives them, matched to the nearest of eight named colours and drawn in Raphie's own shade for light and dark. A column with no colour is given one.
@@ -206,6 +206,48 @@ The reminder appears as a message in your private chat in the web workspace and 
 />
 
 Say “Snooze the design doc reminder until Monday at 9 am” to move the reminder, or ask the bot to remove it. To do either from **Settings → Work**, edit the item to change the time or choose **Clear reminder** and save. Finishing or dropping the item also clears its pending reminder. If the reminder is aborted or its timer stops after a scheduler fault, Raphie clears the reminder time and keeps the item open. You can set a new time.
+
+### Work in another agent app
+
+When a bot starts work in another agent app through its [MCP connection](/guides/tools/), Raphie links that work to a work item. Today Raphie recognizes T3 Code: when a connection offers T3 Code's thread tools and the bot launches a thread, the thread becomes **linked work**.
+
+- **Which item:** a launch from a background run links that run's item. A launch from your chat links the one item the bot opened in the same reply, or an open item with the thread's title, or a new item named after the thread.
+- **Its status:** the item becomes **waiting**, on the app by name, such as "waiting on T3 Code". The bot sees the app, the thread's title, its id and its state when it lists the item.
+- **Your words reach the app:** say where and how to run it, such as “open a new T3 Code thread with Opus on medium on my work profile”. The bot passes the model, effort and profile to the app as you said them; Raphie doesn't interpret them.
+- **Not linked:** items from scheduled jobs and handoffs, a launch from a group chat, and a launch whose result names no thread. A connection without all of an app's tools is an ordinary connection.
+
+The launch still asks for approval like any other [MCP tool](/guides/tools/) call, unless the chat has **Full access**. Its approval says what it will start in words, such as “Start a T3 Code thread “Reproduce the checkout timeout” (Opus, medium effort; a new worktree from origin/main)”, above the exact tool and arguments. In the chat's activity, a launch reads “Started work in” and the connection's name.
+
+In the chat, linked work comes with a card, in the web workspace and the desktop app: under the reply that started it, under the bot's report when it stops, and under the bot's answer when you ask how it's going. The card shows the work's title and short id, its state (**Needs you** when the app waits on you), what it runs on (such as “Opus · medium effort · claude work”), its branch, its pull requests as links, and the start of the app's latest message. Its title opens the thread in the app. Like every card it is a snapshot from when it was shown. In Telegram, Slack and Discord the same details follow the reply as text.
+
+On the Work page, in the web workspace and the desktop app, a linked item carries the app's name before its title. Opened, it shows the work's title, its state (**Needs you** when the app waits on you), its branch, its pull requests and **Open in T3 Code**, which opens the thread in the app. Search also matches the app, the work's title and its branch.
+
+- **Asking about it:** ask “Any update on the checkout bug?” or quote the bot's message and ask “Any update from this session?”. The bot shows the item's card with what Raphie last read, and reads the app for more only when you ask for more.
+
+#### How the bot follows it
+
+Raphie checks each open linked item every 30 seconds with the app's own reading tool, such as T3 Code's `t3_thread_read`. These checks only read, so they don't ask for approval. The item keeps the work's state, its branch and its pull requests.
+
+- **When it stops:** when the work finishes, fails, is cancelled or waits on you with a question or an approval, the item's background run reads the app's latest message and the bot tells you what it came to, quoting your request. Each run's finish is reported once.
+- **When it runs again:** if the work starts again, for example after a follow-up, the item goes back to waiting on the app, and its next finish is reported too.
+- **When it isn't checked:** closed and deferred items, items with a background run in progress, and items whose app is no longer connected. A check that fails is tried again 30 seconds later.
+
+<Sequence
+  actors={["You", "Raphie", "T3 Code"]}
+  steps={[
+    ["You", "Raphie", "Investigate the checkout bug in a new T3 Code thread"],
+    ["Raphie", "T3 Code", "t3_thread_launch, after your approval"],
+    ["Raphie", "You", "Started it; tracking it as w-4", "reply"],
+    ["Raphie", "T3 Code", "t3_thread_read every 30 seconds"],
+    ["T3 Code", "Raphie", "completed, with its latest message", "reply"],
+    [
+      "Raphie",
+      "You",
+      "What it found, the branch and the pull request",
+      "reply",
+    ],
+  ]}
+/>
 
 ### Background work
 

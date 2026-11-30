@@ -153,3 +153,47 @@ test("a closed handoff item has no actions row", () => {
   expect(html).not.toContain("automation-actions");
   expect(html).not.toContain("Reopen");
 });
+
+test("an item whose work runs in another app shows it, its branch and pull requests", () => {
+  const linked: WorkItem = {
+    ...item,
+    waitingOn: "T3 Code",
+    link: {
+      app: "T3 Code",
+      ref: "5f1c2a90",
+      title: "Reproduce the checkout timeout",
+      url: "t3-thread://v2/env/5f1c2a90",
+      state: "running",
+      needsOwner: true,
+      branch: "fix/checkout-timeout",
+      pullRequests: [
+        {
+          label: "acme/shop#42",
+          url: "https://github.com/acme/shop/pull/42",
+          state: "open",
+        },
+      ],
+    },
+  };
+  const closed = render(linked, false);
+  expect(closed).toContain('data-source="linked"');
+  expect(closed).toContain("T3 Code");
+  const html = render(linked);
+  for (const text of [
+    "In T3 Code",
+    "Reproduce the checkout timeout",
+    "Needs you",
+    "fix/checkout-timeout",
+    'href="https://github.com/acme/shop/pull/42"',
+    "acme/shop#42",
+    'href="t3-thread://v2/env/5f1c2a90"',
+    "Open in T3 Code",
+  ])
+    expect(html).toContain(text);
+  // An address the browser shouldn't follow gets no link.
+  const unsafe = render({
+    ...linked,
+    link: { ...linked.link!, url: "javascript://alert(1)" },
+  });
+  expect(unsafe).not.toContain("Open in T3 Code");
+});

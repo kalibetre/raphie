@@ -114,6 +114,8 @@ Connecting a server lets the bot see its tools; it does not let the bot run them
 
 When the MCP server itself has approvals (for example, Executor), both apply: Raphie approves the call to the server, and the server governs what happens inside it.
 
+Raphie itself reads from one more kind of connection without asking: an agent app it recognizes, such as T3 Code. While a work item follows work started there, Raphie checks on it every 30 seconds with the app's reading tool (`t3_thread_read`), and starts nothing. The bot's own calls to the app still ask. See [work in another agent app](/guides/conversations/#work-in-another-agent-app).
+
 ## Where secrets live
 
 Tokens, command arguments, environment values and sign-in grants are encrypted in that bot's `mcp.sqlite`, using the same credential key store as model provider keys. The database is readable only by Raphie's user account. Raphie never returns saved secrets through its API or shows them again in Settings. See [credentials](/operate/credentials/) for how the key is stored and recovered.

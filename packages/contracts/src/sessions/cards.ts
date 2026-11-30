@@ -66,6 +66,8 @@ export type CardField = {
   tags?: string[];
   /** A calendar date, as YYYY-MM-DD. */
   due?: string;
+  /** Where the value leads, such as a pull request. Always http or https. */
+  url?: string;
 };
 
 /** An item's checklist: how far it has got, and its first few steps. */
@@ -108,6 +110,13 @@ export type Card = {
   stats?: CardStat[];
   /** A line under the items for what the card leaves out. */
   more?: { label: string; url?: string };
+  /**
+   * Opens what the card shows in the app it lives in, such as a T3 Code
+   * thread, from the card's title; `label` says so to a reader. Its address
+   * may use that app's own scheme. Only Raphie sets it, for work it
+   * follows; a bot's own cards never have one.
+   */
+  open?: CardLink;
 } & (
   | { type: "list"; groups: CardGroup[] }
   | { type: "timeline"; items: CardTimelineItem[] }

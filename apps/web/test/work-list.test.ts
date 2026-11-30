@@ -4,6 +4,8 @@ import type { WorkItem } from "@raphie/contracts";
 
 import {
   groupOpen,
+  linkedHref,
+  linkedState,
   matchesWork,
   workSource,
 } from "../src/domains/settings/application/work-list";
@@ -58,4 +60,24 @@ test("search matches every word across the title, notes, result and other bot", 
     "job",
   );
   expect(workSource(make("w-9"))).toBe("chat");
+});
+
+test("linked work reads in words, opens only at safe addresses and is searchable", () => {
+  const link = { app: "T3 Code", ref: "t-1", title: "Reproduce the bug" };
+  expect(linkedState({ ...link, state: "rolled_back" })).toBe("Rolled back");
+  expect(linkedState({ ...link, state: "running", needsOwner: true })).toBe(
+    "Needs you",
+  );
+  expect(linkedState(link)).toBeUndefined();
+  expect(linkedHref("t3-thread://v2/env/t-1")).toBe("t3-thread://v2/env/t-1");
+  expect(linkedHref("https://example.com/x")).toBe("https://example.com/x");
+  expect(linkedHref("javascript://alert(1)")).toBeUndefined();
+  expect(linkedHref("data://x")).toBeUndefined();
+  expect(linkedHref("see the sidebar")).toBeUndefined();
+  expect(linkedHref(undefined)).toBeUndefined();
+  const item = make("w-9", {
+    link: { ...link, branch: "fix/checkout-timeout" },
+  });
+  expect(matchesWork(item, "t3 checkout")).toBe(true);
+  expect(matchesWork(item, "reproduce")).toBe(true);
 });

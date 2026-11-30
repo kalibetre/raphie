@@ -71,6 +71,37 @@ pub fn dock(s: &Ui, items: &[DockItem], folded: bool, look: &Look) -> Option<El>
                 .mono()
                 .size(12.5)
                 .bg(t.card, 3.0);
+            let lead_line = match &approval.summary {
+                // In words first, with the exact tool under it, as the web.
+                Some(summary) => col()
+                    .w_full()
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(
+                        text(format!("{summary}?"))
+                            .font(font(13.5, 500.0).lh(19.5))
+                            .color(t.foreground),
+                    )
+                    .child({
+                        let tool = if approval.server.is_empty() {
+                            approval.tool.clone()
+                        } else {
+                            format!("{} on {}", approval.tool, approval.server)
+                        };
+                        let span = Span::new(0, approval.tool.len())
+                            .mono()
+                            .size(11.5)
+                            .bg(t.card, 3.0);
+                        rich(tool, vec![span])
+                            .font(font(12.0, 400.0))
+                            .color(t.muted_foreground)
+                    }),
+                None => col().w_full().min_w(0.0).child(
+                    rich(words, vec![code])
+                        .font(font(13.5, 500.0).lh(19.5))
+                        .color(t.foreground),
+                ),
+            };
             let mut block = col()
                 .key(format!("rd-dock-approval-{}", approval.id))
                 .w_full()
@@ -78,11 +109,7 @@ pub fn dock(s: &Ui, items: &[DockItem], folded: bool, look: &Look) -> Option<El>
                 .gap(6.0)
                 .mt(6.0)
                 .mb(8.0)
-                .child(
-                    rich(words, vec![code])
-                        .font(font(13.5, 500.0).lh(19.5))
-                        .color(t.foreground),
-                )
+                .child(lead_line)
                 .child(
                     row()
                         .key(format!("rd-dock-args-{}", approval.id))

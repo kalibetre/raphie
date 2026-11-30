@@ -21,7 +21,13 @@ export type {
   TelegramProblem,
 } from "./bots/channels.ts";
 
-export type { WorkActor, WorkItem, WorkStatus } from "./bots/work.ts";
+export type {
+  WorkActor,
+  WorkItem,
+  WorkLink,
+  WorkPullRequest,
+  WorkStatus,
+} from "./bots/work.ts";
 
 export type {
   Handoff,
@@ -193,6 +199,8 @@ export type ToolApprovalView = {
   server: string;
   tool: string;
   argumentsJson: string;
+  /** What the call does, in words, when Raphie can tell from its arguments. */
+  summary?: string;
   createdAt: number;
   expiresAt: number;
   status: ApprovalStatus;

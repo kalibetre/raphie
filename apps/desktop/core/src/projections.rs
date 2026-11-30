@@ -629,6 +629,7 @@ mod tests {
             server: "calendar".into(),
             tool: "execute".into(),
             arguments_json: "{\"code\":\"x\"}".into(),
+            summary: None,
             created_at: 1500,
             expires_at: 9000,
             status: ApprovalStatus::Approved,

@@ -148,6 +148,7 @@ export class ToolApprovalService {
       server: string;
       tool: string;
       argumentsJson: string;
+      summary?: string;
     },
   ) {
     return api.commit(async (tx) => {

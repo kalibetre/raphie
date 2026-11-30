@@ -1,5 +1,5 @@
-import type { ScheduledJob, WorkItem } from "@raphie/contracts";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import type { ScheduledJob, WorkItem, WorkLink } from "@raphie/contracts";
+import { ChevronDown, ChevronUp, ExternalLink, GitBranch } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -7,7 +7,13 @@ import remarkGfm from "remark-gfm";
 import { Button } from "../../../shared/ui/button";
 import { markdownComponents } from "../../conversations/presentation/markdown-components";
 import type { WorkChange } from "../application/work-draft";
-import { ago, workSource, workSummary } from "../application/work-list";
+import {
+  ago,
+  linkedHref,
+  linkedState,
+  workSource,
+  workSummary,
+} from "../application/work-list";
 
 const statusLabel: Record<WorkItem["status"], string> = {
   active: "Active",
@@ -153,10 +159,18 @@ export function WorkItemRow({
   );
 }
 
-/** The tag before a title for an item that came from a job or another bot. */
+/**
+ * The tag before a title for an item that came from a job or another bot,
+ * or whose work runs in another app.
+ */
 function Source({ item }: { item: WorkItem }) {
   const origin = item.origin;
-  if (!origin) return null;
+  if (!origin)
+    return item.link ? (
+      <span className="work-row-source" data-source="linked">
+        {item.link.app}
+      </span>
+    ) : null;
   return (
     <span className="work-row-source" data-source={workSource(item)}>
       {origin.kind === "job"
@@ -352,6 +366,7 @@ function OpenItem({
             </li>
           ))}
         </ul>
+        {item.link && <LinkedWork link={item.link} />}
         {item.result && (
           <section className="work-row-result" aria-label="Latest result">
             <p className="work-row-label">
@@ -425,6 +440,60 @@ function LongText({ label, text }: { label: string; text: string }) {
             </>
           )}
         </Button>
+      )}
+    </section>
+  );
+}
+
+/** Where the item's work runs in another app: its state, branch, pull requests and a way there. */
+function LinkedWork({ link }: { link: WorkLink }) {
+  const state = linkedState(link);
+  const href = linkedHref(link.url);
+  return (
+    <section className="work-row-linked" aria-label={`In ${link.app}`}>
+      <p className="work-row-label">In {link.app}</p>
+      <div className="work-row-linked-head">
+        <span className="work-row-linked-title">{link.title}</span>
+        {state && (
+          <span
+            className="work-row-linked-state"
+            data-tone={
+              link.needsOwner
+                ? "attention"
+                : link.state === "failed"
+                  ? "error"
+                  : undefined
+            }
+          >
+            {state}
+          </span>
+        )}
+      </div>
+      {link.branch && (
+        <p className="work-row-linked-branch">
+          <GitBranch aria-hidden="true" />
+          <code>{link.branch}</code>
+        </p>
+      )}
+      {!!link.pullRequests?.length && (
+        <ul className="work-row-linked-pulls" aria-label="Pull requests">
+          {link.pullRequests.map((pull) => (
+            <li key={pull.url}>
+              <a href={pull.url} target="_blank" rel="noreferrer">
+                {pull.label}
+              </a>
+              {pull.state && (
+                <span className="work-row-linked-pull-state">{pull.state}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {href && (
+        <a className="work-row-linked-open" href={href}>
+          Open in {link.app}
+          <ExternalLink aria-hidden="true" />
+        </a>
       )}
     </section>
   );

@@ -22,6 +22,9 @@ test("a connected tool says what it did in the service the owner named", () => {
   const list = { tool: "t3_thread_list", connection: "id" };
   expect(toolPhrase(list, "T3 Code")).toBe("Checked T3 Code");
   expect(toolDoing(list, "T3 Code")).toBe("Checking T3 Code");
+  expect(
+    toolPhrase({ tool: "t3_thread_launch", connection: "id" }, "T3 Code"),
+  ).toBe("Started work in T3 Code");
   expect(toolPhrase({ tool: "search", connection: "id" }, "Executor")).toBe(
     "Searched Executor",
   );

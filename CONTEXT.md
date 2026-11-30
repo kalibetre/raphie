@@ -78,6 +78,12 @@ become work items. The owner mostly asks the bot about its work items; they
 are also listed on the bot's Work page, never beside the chat.
 _Avoid_: Task, which named handoffs before; thread; conversation.
 
+**Linked work**: Work a bot started in another agent app, such as a T3 Code
+thread, through that app's MCP connection, and the work item that follows it.
+Raphie recognizes the app by the tools its connection offers, never by name
+alone; the item waits on the app while the work runs there.
+_Avoid_: Delegation, which suggests a handoff; session, which is Raphie's own.
+
 **Deferred work item**: An open work item the owner has deliberately parked.
 The bot keeps its context and waits for the owner to ask to start or resume it.
 The backlog is the bot's list of deferred work items.
@@ -139,7 +145,8 @@ action: the bot decides what to do with the answer.
 **Card**: What a bot shows under its reply in place of a list: rows, the
 events of one or more days, the columns of a board, or one task opened up,
 drawn by the client from a fixed set of parts. A card is a snapshot of what the bot read, with links out; it
-settles nothing and takes no input.
+settles nothing and takes no input. Raphie also shows linked work's card
+itself, whose title opens the app the work runs in.
 _Avoid_: View, which names a read model; widget.
 
 **Command permission mode**: A bot's Ask or Full access setting for

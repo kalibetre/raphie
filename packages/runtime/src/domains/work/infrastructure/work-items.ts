@@ -1,6 +1,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import {
+  type ConversationId,
   defineDoc,
   defineExtension,
   defineTool,
@@ -17,7 +18,7 @@ import {
   opt,
   str,
 } from "@earendil-works/pi-schema";
-import type { WorkActor, WorkItem } from "@raphie/contracts";
+import type { WorkActor, WorkItem, WorkLink } from "@raphie/contracts";
 import { z } from "zod";
 
 import { InputError } from "../../../shared/application/input-error.ts";
@@ -26,8 +27,10 @@ import {
   Activity,
   record,
 } from "../../activity/infrastructure/pi-activity-journal.ts";
+import { attachCard } from "../../cards/infrastructure/pi-cards.ts";
 import { isPrivateDestination } from "../../channels/domain/binding.ts";
 import { Chats } from "../../conversations/infrastructure/pi-conversation-service.ts";
+import { linkedCard } from "../domain/linked-card.ts";
 import {
   changeWork,
   clip,
@@ -169,6 +172,26 @@ export class WorkService {
     return item;
   }
 
+  /**
+   * Brings a check of item `id`'s linked work `ref` into the item, in the
+   * caller's transaction, and starts its report run when `update` returns a
+   * brief. Returns whether a run started.
+   */
+  async follow(
+    tx: Tx,
+    id: string,
+    ref: string,
+    update: (item: WorkItem) => { brief?: string; changed: boolean },
+  ) {
+    const item = find(await tx.doc(WorkItems), id);
+    if (!item?.link || item.link.ref !== ref || !isOpen(item.status))
+      return false;
+    const { brief, changed } = update(item);
+    if (changed) item.updatedAt = Date.now();
+    if (!brief || !this.runs) return false;
+    return typeof (await this.runs.start(tx, id, brief)) !== "string";
+  }
+
   /** Stops an item's running background work. */
   async cancel(id: string) {
     if (!this.runs) throw new InputError("Work items have no runs here.", 409);
@@ -263,6 +286,81 @@ async function openWork(
     operationId: item.id,
     details: { title: item.title, by },
   });
+  return detached(item);
+}
+
+/**
+ * Links work started in another agent app to the item that follows it, in
+ * the caller's transaction, and returns that item. A background session
+ * links its own item. A chat turn links the one item it opened itself, or
+ * an open item with the work's title, or opens one. Nothing is linked from
+ * a turn that may reply where others read, or to a job's or handoff's item.
+ */
+export async function linkWork(
+  tx: Tx,
+  conversationId: ConversationId,
+  link: WorkLink,
+): Promise<WorkItem | undefined> {
+  const conversation = (await tx.doc(Chats)).conversations.find(
+    (c) => c.id === conversationId,
+  );
+  if (!conversation) return undefined;
+  const state = await tx.doc(WorkItems);
+  const linkable = (item: WorkItem) =>
+    isOpen(item.status) && !item.origin && !item.link;
+  let item: WorkItem | undefined;
+  let turnId: string | undefined;
+  if (!conversation.chat) {
+    const own = conversation.work ? find(state, conversation.work) : undefined;
+    item = own && linkable(own) ? own : undefined;
+  } else {
+    const turn = await chatTurn(tx, { conversationId });
+    if (!turn) return undefined;
+    turnId = turn.turnId;
+    const fromTurn = turn.turnId
+      ? state.items.filter(
+          (each) => linkable(each) && each.sourceTurnId === turn.turnId,
+        )
+      : [];
+    const key = titleKey(link.title);
+    item =
+      fromTurn.length === 1
+        ? fromTurn[0]
+        : state.items.find(
+            (each) => linkable(each) && titleKey(each.title) === key,
+          );
+    if (!item) {
+      const opened = await openWork(
+        tx,
+        { title: link.title, status: "waiting", waitingOn: link.app },
+        "bot",
+        { conversationId, turnId: turn.turnId },
+      );
+      if (typeof opened === "string") return undefined;
+      item = find(state, opened.id);
+    }
+  }
+  if (!item) return undefined;
+  item.link = { ...link };
+  // Work running elsewhere is no longer parked: the item waits on it.
+  item.status = "waiting";
+  item.waitingOn = clip(link.app, LIMITS.waitingOn);
+  item.updatedAt = Date.now();
+  // The chat shows the work's card under the reply that started it.
+  if (turnId) {
+    const shown = linkedCard(item.link);
+    await attachCard(tx, turnId, shown.card, shown.text);
+  }
+  record(
+    await tx.doc(Activity),
+    "work.linked",
+    `Linked ${item.id} to ${link.app}`,
+    {
+      conversationId,
+      operationId: item.id,
+      details: { app: link.app, ref: link.ref, title: link.title },
+    },
+  );
   return detached(item);
 }
 
@@ -395,7 +493,7 @@ const NOT_IN_CHAT =
  * them (a job run with no item yet is in the chat but may answer a group
  * home). Returns the chat turn being answered, if any.
  */
-async function chatTurn(tx: Tx, api: ToolExecutionApi) {
+async function chatTurn(tx: Tx, api: Pick<ToolExecutionApi, "conversationId">) {
   const chats = await tx.doc(Chats);
   const conversation = chats.conversations.find(
     (c) => c.id === api.conversationId,
@@ -465,6 +563,8 @@ export function createWorkTools(work: WorkService, runs: WorkRuns) {
           "Keep an item current with work_update as it changes: active while you work on it, waiting while it is blocked, and deferred while deliberately parked. Close it with work_close, done or dropped, as soon as it is finished or the owner no longer wants it.",
           "When the owner asks what is going on, answer from your work items, not from memory of the chat. Use work_list for the items (closed: true for closed ones) and work_read for one item's notes.",
           "For work that takes a while, such as research, comparisons or drafting something long, start it in the background with work_start instead of doing it in this reply: it runs in the item's own session, keeps that context for follow-ups, and its result comes back to this chat as a new message. Tell the owner you are on it; don't wait for it or invent its result. Send a follow-up to the same item with work_start again once its run has ended.",
+          "When a tool starts work in another agent app, such as a thread in T3 Code, Raphie links it to a work item for you: to the one item you opened in this turn, an open item with its title, or a new one. The tool's result names that item; keep it current instead of opening another. Pass the owner's words about where and how to run it, such as the model, effort or profile, to the app as they said them.",
+          "Raphie checks linked work for you and reports it to this chat when it finishes, fails or needs the owner; don't poll the app or promise to check back. When the owner asks about it (“any update?”, “this session”, “that thread”), take the linked item their message quotes, else the one they name, else the most recently changed open linked item; if that still leaves several, ask which. Answer with work_read and show: true, so they see its card (state, branch, pull requests and a way to open it), and add only what the card doesn't say; read the app itself with its own tools only when they want more than that.",
           "Work items are only for your chat with the owner; never mention them anywhere else.",
         ].join("\n"),
       ),
@@ -608,15 +708,29 @@ export function createWorkTools(work: WorkService, runs: WorkRuns) {
       defineTool({
         name: "work_read",
         description:
-          "Read one work item in full, open or closed: its notes and latest result.",
-        parameters: obj({ id }),
+          "Read one work item in full, open or closed: its notes and latest result. For an item whose work runs in another app, show: true also shows the owner its card under your reply.",
+        parameters: obj({ id, show: opt(bool()) }),
         replay: "safe",
         execute: (args, api, ctx) =>
           mutate(api, ctx, async (tx) => {
-            if (!(await chatTurn(tx, api))) return { error: NOT_IN_CHAT };
+            const chat = await chatTurn(tx, api);
+            if (!chat) return { error: NOT_IN_CHAT };
             const item = find(await tx.doc(WorkItems), args.id);
             if (!item) return { error: `No work item ${args.id}.` };
-            return JSON.stringify(item);
+            if (!args.show || !item.link) return JSON.stringify(item);
+            const shown = linkedCard(item.link);
+            const drawn = await attachCard(
+              tx,
+              chat.turnId,
+              shown.card,
+              shown.text,
+            );
+            return JSON.stringify({
+              item,
+              card: drawn
+                ? "Shown under your reply: don't repeat its details, say what matters."
+                : "Not shown: there is no reply to show it under.",
+            });
           }),
       }),
       defineTool({

@@ -434,6 +434,9 @@
   .work-row-source[data-source="handoff"] {
     color: var(--source-3);
   }
+  .work-row-source[data-source="linked"] {
+    color: var(--source-4);
+  }
   /* Open, its header stays in view while a long prompt scrolls under it. */
   .work-row-head {
     position: sticky;
@@ -501,6 +504,100 @@
   .work-row-result {
     padding-left: 10px;
     border-left: 2px solid var(--accent);
+  }
+  .work-row-linked {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
+  }
+  .work-row-linked .work-row-label {
+    margin: 0;
+  }
+  .work-row-linked-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+  .work-row-linked-title {
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+  .work-row-linked-state {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+    font-weight: 550;
+  }
+  .work-row-linked-state[data-tone="attention"] {
+    background: var(--attention-soft);
+    color: var(--attention);
+  }
+  .work-row-linked-state[data-tone="error"] {
+    color: var(--destructive);
+  }
+  .work-row-linked-branch {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .work-row-linked-branch svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+  }
+  .work-row-linked-branch code {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .work-row-linked-pulls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12.5px;
+  }
+  .work-row-linked-pulls a {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .work-row-linked-pull-state {
+    margin-left: 5px;
+    color: var(--muted-foreground);
+  }
+  .work-row-linked-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    align-self: flex-start;
+    color: var(--foreground);
+    font-size: 12.5px;
+    font-weight: 550;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .work-row-linked-open svg {
+    width: 12px;
+    height: 12px;
   }
   .work-row-result-text {
     margin: 0;

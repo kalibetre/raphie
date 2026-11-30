@@ -88,6 +88,55 @@ function spokenResult(result: string) {
   return result;
 }
 
+/**
+ * The fixture's T3 Code thread as `t3_thread_read` reports it: running for
+ * its first two checks, then finished with a branch and a pull request.
+ */
+let fixtureReads = 0;
+
+function fixtureThread() {
+  fixtureReads += 1;
+  const done = fixtureReads > 2;
+  return {
+    thread: {
+      threadId: "5f1c2a90",
+      title: "Reproduce the checkout timeout",
+      status: done ? "completed" : "running",
+      latestRunId: "run:5f1c2a90:1",
+      model: "claude-opus-5-5",
+      providerInstanceId: "claudeAgent_claude_work",
+      pendingRequestCount: 0,
+      branch: "fix/checkout-timeout",
+      pullRequests: done
+        ? [
+            {
+              repository: "acme/shop",
+              number: 42,
+              url: "https://github.com/acme/shop/pull/42",
+              state: "open",
+            },
+          ]
+        : [],
+    },
+    items: done
+      ? [
+          {
+            type: "assistant_message",
+            text: "Reproduced it: checkout times out when the payment provider takes over 30 seconds. Added a failing test and a fix that retries with backoff, in acme/shop#42.",
+          },
+        ]
+      : [],
+  };
+}
+
+/** What the bot says once a thread it launched is linked to a work item. */
+function launchReply(result: string) {
+  const linked = /\[Linked to work item (w-\d+)/.exec(result);
+  return linked
+    ? `On it: I started a T3 Code thread for this and I'm tracking it as ${linked[1]}. I'll tell you when it's done.`
+    : "Started a T3 Code thread for it.";
+}
+
 /** The card a message asks for, and the short reply that goes with it. */
 function fixtureCard(
   input: string,
@@ -503,24 +552,43 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
               danger: true,
             }
           : null;
+  // "T3 Code thread" launches a thread through the fixture's T3 Code tools,
+  // which links it to a work item.
+  const launch = /t3 code thread/i.test(input);
+  // Linked work coming back: the item's run retells T3 Code's message, and
+  // the chat passes it on.
+  const linkedReport = /<latest>/.test(input)
+    ? "The T3 Code thread finished. It reproduced the timeout (the payment provider taking over 30 seconds) and opened acme/shop#42 on fix/checkout-timeout with a failing test and a retry fix."
+    : report && /T3 Code thread finished/.test(input)
+      ? "The checkout timeout thread is done: it reproduced the bug and opened a pull request with a fix. Want me to review it?"
+      : undefined;
   const useTool =
+    !linkedReport &&
     (/tool|approval/i.test(input) ||
+      launch ||
       remember ||
       useNative ||
       !!ask ||
       !!card ||
       !!self) &&
     !toolResult;
-  const text =
-    toolResult?.role === "toolResult" && card
+  const text = linkedReport
+    ? linkedReport
+    : toolResult?.role === "toolResult" && card
       ? card.reply
-      : toolResult?.role === "toolResult"
-        ? spokenResult(
+      : toolResult?.role === "toolResult" && launch
+        ? launchReply(
             toolResult.content
               .flatMap((p) => (p.type === "text" ? [p.text] : []))
               .join(""),
           )
-        : `Let’s make some room for the day.\n\n1. **Choose one priority.** Start with the work that matters most.\n2. **Leave a little breathing room.** Keep a gap between meetings.\n3. **Close the loop.** Write down your next step before you finish.\n\nWhat would you like to focus on first?`;
+        : toolResult?.role === "toolResult"
+          ? spokenResult(
+              toolResult.content
+                .flatMap((p) => (p.type === "text" ? [p.text] : []))
+                .join(""),
+            )
+          : `Let’s make some room for the day.\n\n1. **Choose one priority.** Start with the work that matters most.\n2. **Leave a little breathing room.** Keep a gap between meetings.\n3. **Close the loop.** Write down your next step before you finish.\n\nWhat would you like to focus on first?`;
   // "narrate" makes a step say what it is about to do before its call.
   const narration =
     useTool && /narrate/i.test(input)
@@ -536,31 +604,49 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
             id: "test-call",
             name: self
               ? self.name
-              : card
-                ? "show_card"
-                : ask
-                  ? "ask_owner"
-                  : useNative
-                    ? "bash"
-                    : remember
-                      ? "memory_retain"
-                      : "mcp_fixture_execute",
+              : launch
+                ? "mcp_fixture_t3_thread_launch"
+                : card
+                  ? "show_card"
+                  : ask
+                    ? "ask_owner"
+                    : useNative
+                      ? "bash"
+                      : remember
+                        ? "memory_retain"
+                        : "mcp_fixture_execute",
             arguments: self
               ? self.arguments
-              : card
-                ? card.arguments
-                : ask
-                  ? ask
-                  : useNative
-                    ? {
-                        command:
-                          "echo 'Created through Pi bash' > /workspace/from-chat.txt; cat /workspace/from-chat.txt",
-                      }
-                    : remember
-                      ? { content: "Owner prefers jasmine tea", kind: "fact" }
-                      : {
-                          code: 'return calendar.events.list({ date: "2026-10-21" });',
-                        },
+              : launch
+                ? {
+                    title: "Reproduce the checkout timeout",
+                    message:
+                      "Investigate the checkout timeout and reproduce it with a failing test.",
+                    modelSelection: {
+                      provider: "claudeAgent",
+                      model: "claude-opus-5-5",
+                      options: { effort: "medium" },
+                    },
+                    workspaceStrategy: {
+                      type: "worktree",
+                      baseRef: "origin/main",
+                      startFromOrigin: true,
+                    },
+                  }
+                : card
+                  ? card.arguments
+                  : ask
+                    ? ask
+                    : useNative
+                      ? {
+                          command:
+                            "echo 'Created through Pi bash' > /workspace/from-chat.txt; cat /workspace/from-chat.txt",
+                        }
+                      : remember
+                        ? { content: "Owner prefers jasmine tea", kind: "fact" }
+                        : {
+                            code: 'return calendar.events.list({ date: "2026-10-21" });',
+                          },
           },
         ]
       : [{ type: "text", text: "" }],
@@ -689,6 +775,8 @@ const app = await Gateway.open({
   containerNamePrefix: "raphie-test",
   identity: { ...(await appDataIdentity(directory)), kind: "fixture" },
   deferResume: true,
+  // Linked work is checked often, so a launched thread finishes in view.
+  linkedWorkEveryMs: 5_000,
   memory,
   modelConnectionGate: settings.connectionGate,
   directory,
@@ -708,15 +796,44 @@ const app = await Gateway.open({
             properties: { code: { type: "string" } },
           },
         },
+        // T3 Code's thread tools, so a launch links to a work item.
+        ...["t3_thread_launch", "t3_thread_read", "t3_thread_wait"].map(
+          (name) => ({
+            name,
+            description: `T3 Code ${name.replaceAll("_", " ")}`,
+            inputSchema: { type: "object" as const, properties: {} },
+          }),
+        ),
       ],
-      call: async () => ({
-        content: [
-          {
-            type: "text",
-            text: "Calendar checked. You have a planning session at 10:00 and the afternoon is clear.",
-          },
-        ],
-      }),
+      call: async (name) =>
+        name === "t3_thread_read"
+          ? {
+              content: [
+                { type: "text", text: JSON.stringify(fixtureThread()) },
+              ],
+            }
+          : name === "t3_thread_launch"
+            ? {
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      threadId: "5f1c2a90",
+                      title: "Reproduce the checkout timeout",
+                      link: "[Reproduce the checkout timeout](t3-thread://v2/fixture/5f1c2a90)",
+                      status: "starting",
+                    }),
+                  },
+                ],
+              }
+            : {
+                content: [
+                  {
+                    type: "text",
+                    text: "Calendar checked. You have a planning session at 10:00 and the afternoon is clear.",
+                  },
+                ],
+              },
       close: async () => {},
     },
   },

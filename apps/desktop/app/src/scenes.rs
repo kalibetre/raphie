@@ -101,6 +101,7 @@ pub const SCENES: &[Scene] = &[
     ("card-board", card_board),
     ("card-board-narrow", card_board_narrow),
     ("card-item", card_item),
+    ("card-linked", card_linked),
     ("command-approval", command_approval),
     ("settings-account", settings_account),
     ("settings-account-unreachable", settings_account_unreachable),
@@ -150,6 +151,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-work-running", settings_work_running),
     ("settings-work-job", settings_work_job),
     ("settings-work-item", settings_work_item),
+    ("settings-work-linked", settings_work_linked),
     ("conversation-work", conversation_work),
     ("settings-jobs", settings_jobs),
     ("settings-jobs-create", settings_jobs_create),
@@ -1087,6 +1089,30 @@ pub fn settings_work_job(ui: &mut Ui) {
 pub fn settings_work_item(ui: &mut Ui) {
     settings_work(ui);
     ui.work_view.open = Some("w-1".into());
+}
+
+/// Work with an item whose work runs in T3 Code open: waiting on the
+/// owner there, with its branch and pull request.
+pub fn settings_work_linked(ui: &mut Ui) {
+    settings_work(ui);
+    let linked: raphie_core::contracts::WorkItem = serde_json::from_value(json!({
+        "id": "w-7", "title": "Reproduce the checkout timeout", "status": "waiting",
+        "waitingOn": "T3 Code",
+        "notes": "Some users see checkout time out after 30 seconds.",
+        "link": {
+            "app": "T3 Code", "ref": "5f1c2a90", "title": "Reproduce the checkout timeout",
+            "url": "t3-thread://v2/fixture/5f1c2a90", "state": "running", "needsOwner": true,
+            "branch": "fix/checkout-timeout",
+            "pullRequests": [{ "label": "acme/shop#42", "url": "https://github.com/acme/shop/pull/42", "state": "open" }],
+        },
+        "opened": { "at": 1_794_660_000_000_i64, "by": "bot" },
+        "updatedAt": 1_794_670_000_000_i64,
+    }))
+    .expect("the scene's linked item matches the contract");
+    if let Some(lists) = ui.model.work.get_mut("default") {
+        lists.open.insert(0, linked);
+    }
+    ui.work_view.open = Some("w-7".into());
 }
 
 /// Work with its first item running in the background.
@@ -3124,6 +3150,30 @@ pub fn card_item(ui: &mut Ui) {
                 { "label": "Ask for a second read" },
                 { "label": "Publish" }
             ] }
+        }),
+    );
+}
+
+/// Linked work's card, as Raphie shows it when a T3 Code thread finishes:
+/// its state, what it runs on, branch, pull request, latest message and a
+/// way into the app.
+pub fn card_linked(ui: &mut Ui) {
+    showing(
+        ui,
+        "Investigate the checkout timeout in a new T3 Code thread",
+        "The checkout timeout thread is done. It reproduced the bug and opened acme/shop#42.",
+        json!({
+            "type": "item", "title": "Reproduce the checkout timeout",
+            "sources": ["T3 Code"], "key": "5f1c2a90",
+            "fields": [
+                { "label": "Status", "badge": { "label": "Completed", "tone": "good" } },
+                { "label": "Runs on", "value": "Opus · medium effort · claude work" },
+                { "label": "Branch", "value": "fix/checkout-timeout" },
+                { "label": "Pull request", "value": "acme/shop#42 · open",
+                  "url": "https://github.com/acme/shop/pull/42" }
+            ],
+            "body": "Reproduced it: checkout times out when the payment provider takes over 30 seconds. Added a failing test and a fix that retries with backoff.",
+            "open": { "label": "Open in T3 Code", "url": "t3-thread://v2/fixture/5f1c2a90" }
         }),
     );
 }

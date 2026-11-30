@@ -13,7 +13,7 @@ use raphie_core::contracts::{
     Card, CardBody, CardColumn, CardEvent, CardField, CardGroup, CardLink, CardProgress, CardRow,
     CardSteps, CardTone, SessionCard,
 };
-use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Span, Tx, col, el, icon, row, text};
 
 use super::Look;
 use crate::format;
@@ -102,7 +102,7 @@ pub fn card(s: &Ui, shown: &SessionCard, now: i64, look: &Look) -> El {
             body: about,
             steps,
             ..
-        } => item(body, fields, about.as_deref(), steps.as_ref(), today, t),
+        } => item(body, id, fields, about.as_deref(), steps.as_ref(), today, t),
         // A kind of card this version cannot draw still shows its heading.
         CardBody::Unknown => body,
     };
@@ -141,8 +141,13 @@ fn head(shown: &SessionCard, single: Option<&ScheduleDay>, now: i64, t: &Theme) 
         .shrink()
         .min_w(0.0);
     let mut name = row().w_full().gap(4.0).center_y().min_w(0.0);
-    name = match &card.url {
-        Some(url) => name
+    // Linked work's title opens it in its own app, such as a T3 Code thread.
+    let opens = card
+        .open
+        .as_ref()
+        .and_then(|open| crate::work::linked_href(Some(&open.url)).map(|url| (open, url)));
+    name = match (&card.url, opens) {
+        (Some(url), _) => name
             .child(link(
                 title,
                 format!("rd-card-{}-title", shown.id),
@@ -150,7 +155,20 @@ fn head(shown: &SessionCard, single: Option<&ScheduleDay>, now: i64, t: &Theme) 
                 url,
             ))
             .child(out_arrow(t)),
-        None => name.child(title),
+        (None, Some((open, url))) => {
+            let url = url.to_owned();
+            name.child(
+                title
+                    .key(format!("rd-card-{}-title", shown.id))
+                    .role("link")
+                    .label(format!("{heading} ({})", open.label))
+                    .focusable(true)
+                    .cursor(Cursor::Pointer)
+                    .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_linked(&url, tx)),
+            )
+            .child(out_arrow(t))
+        }
+        (None, None) => name.child(title),
     };
     let read = if format::is_today(shown.created_at, now) {
         format::clock(shown.created_at)
@@ -813,6 +831,7 @@ fn schedule_day(
 /// One task opened up: its facts, the start of its description, its steps.
 fn item(
     mut body: El,
+    id: &str,
     fields: &[CardField],
     about: Option<&str>,
     steps: Option<&CardSteps>,
@@ -828,7 +847,7 @@ fn item(
             .unwrap_or(0) as f32
             * 7.2;
         let mut grid = col().w_full().px(12.0).py(10.0).gap(6.0);
-        for field in fields {
+        for (n, field) in fields.iter().enumerate() {
             let mut value = row()
                 .grow(1.0)
                 .shrink()
@@ -862,7 +881,25 @@ fn item(
                 value = value.child(self::tag(tag, t));
             }
             if let Some(words) = &field.value {
-                value = value.child(plain(words.clone()));
+                value = match field
+                    .url
+                    .as_deref()
+                    .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+                {
+                    // A value that leads somewhere, such as a pull request.
+                    Some(url) => {
+                        let underline = Span::new(0, words.len()).underline(t.border);
+                        value
+                            .child(link(
+                                plain(words.clone()).spans(vec![underline]),
+                                format!("rd-card-{id}-field-{n}"),
+                                words,
+                                url,
+                            ))
+                            .child(out_arrow(t))
+                    }
+                    None => value.child(plain(words.clone())),
+                };
             }
             grid = grid.child(
                 row()

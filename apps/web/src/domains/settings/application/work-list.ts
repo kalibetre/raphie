@@ -1,4 +1,6 @@
-import type { WorkItem } from "@raphie/contracts";
+import type { WorkItem, WorkLink } from "@raphie/contracts";
+
+import { appHref } from "../../../shared/browser/app-link";
 
 /** Where an item came from, as the Work page filters it. */
 export type WorkSource = "chat" | "job" | "handoff";
@@ -10,7 +12,10 @@ export const workSource = (item: WorkItem): WorkSource =>
       ? "handoff"
       : "chat";
 
-/** True when the item's title, notes, result, waiting reason or id has every word of `query`. */
+/**
+ * True when the item's title, notes, result, waiting reason, id, other bot or
+ * linked work has every word of `query`.
+ */
 export function matchesWork(item: WorkItem, query: string) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
@@ -21,6 +26,9 @@ export function matchesWork(item: WorkItem, query: string) {
     item.waitingOn,
     item.result?.text,
     item.origin && "bot" in item.origin ? item.origin.bot.name : undefined,
+    item.link?.app,
+    item.link?.title,
+    item.link?.branch,
   ]
     .filter(Boolean)
     .join("\n")
@@ -77,3 +85,14 @@ export function workSummary(item: WorkItem) {
     said,
   };
 }
+
+/** Linked work's state in words: "Needs you", "Running", "Rolled back". */
+export function linkedState(link: WorkLink) {
+  if (link.needsOwner) return "Needs you";
+  if (!link.state) return undefined;
+  const words = link.state.replaceAll(/[_-]+/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : undefined;
+}
+
+/** The address linked work opens at, when it is safe to follow. */
+export const linkedHref = appHref;
