@@ -6,6 +6,15 @@ import { attachmentDrafts } from "../infrastructure/attachment-drafts";
 
 export { readDraftAttachments } from "../infrastructure/attachment-drafts";
 
+/**
+ * The files a paste should attach: a file copied in a file manager, or a
+ * screenshot. Rich text copied from a document may carry a picture of itself
+ * beside its words, so anything with HTML is pasted as text instead.
+ */
+export function pastedFiles(data: Pick<DataTransfer, "files" | "types">) {
+  return data.types.includes("text/html") ? [] : Array.from(data.files);
+}
+
 export function useComposerAttachments(
   key: string,
   onError: (error: string) => void,
@@ -23,7 +32,8 @@ export function useComposerAttachments(
   return {
     files: draft.files,
     uploading: draft.uploading,
-    upload: (selected: FileList) => store.upload(key, Array.from(selected)),
+    upload: (selected: FileList | File[]) =>
+      store.upload(key, Array.from(selected)),
     save: (files: Attachment[], targetKey = key) =>
       store.save(targetKey, files),
     removeSent: (files: Attachment[], targetKey = key) =>

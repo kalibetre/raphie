@@ -20,7 +20,10 @@ import { McpPermissions } from "./mcp-permissions";
 import { ModelPicker } from "./model-picker";
 import { ComposerQuote } from "./quote";
 import { type SlashCommand, useSlashMenu } from "./slash-menu";
-import { useComposerAttachments } from "./use-composer-attachments";
+import {
+  pastedFiles,
+  useComposerAttachments,
+} from "./use-composer-attachments";
 import { useComposerLayout } from "./use-composer-layout";
 
 export function Composer({
@@ -361,6 +364,14 @@ export function Composer({
             onChange={(event) => {
               update(event.target.value);
               track();
+            }}
+            onPaste={(event) => {
+              // A copied file also carries its name as text: attach the
+              // file and keep the name out of the draft.
+              const pasted = pastedFiles(event.clipboardData);
+              if (!pasted.length) return;
+              event.preventDefault();
+              if (!disabled && !locked) void upload(pasted);
             }}
             onKeyDown={(event) => {
               if (slash.onKeyDown(event)) return;
