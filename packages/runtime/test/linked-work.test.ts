@@ -10,6 +10,7 @@ import type { JsonObject } from "@earendil-works/pi-durable";
 import type { WorkItem } from "@raphie/contracts";
 
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
+import { createMcpTools } from "../src/domains/approvals/infrastructure/mcp-approval-gate.ts";
 import {
   linkedAppFor,
   reportKey,
@@ -159,7 +160,7 @@ function t3(
 ) {
   const client: McpClient = {
     server: { name: "t3", version: "1" },
-    tools: T3_TOOLS.map((name) => ({
+    tools: [...T3_TOOLS, "t3_thread_send"].map((name) => ({
       name,
       description: name,
       inputSchema: { type: "object", properties: {} },
@@ -648,6 +649,63 @@ test("the chat shows linked work's card at launch, at its report and when asked"
     shown = await cards();
     assert.equal(shown.length, 3);
     assert.equal(shown[2].turnId, asked.id);
+  } finally {
+    await t.done();
+  }
+});
+
+test("a tool that messages linked work tells the bot it is never for status", () => {
+  const tools = createMcpTools({} as never, t3([])).tools!;
+  const send = tools.find((tool) => tool.name === "mcp_t3_t3_thread_send");
+  const read = tools.find((tool) => tool.name === "mcp_t3_t3_thread_read");
+  assert.match(send!.description, /Never to ask how it is going/);
+  assert.doesNotMatch(read!.description, /Never to ask how it is going/);
+  assert.deepEqual(T3_CODE.messages.tools, ["t3_thread_send"]);
+  assert.equal(T3_CODE.messages.ref({ threadId: "abc", message: "hi" }), "abc");
+});
+
+const send = (message: string) => ({
+  name: "mcp_t3_t3_thread_send",
+  args: { threadId: "731252dd", message },
+});
+
+test("a background run never messages linked work; the chat still can", async () => {
+  const t = await bot({
+    launch,
+    // The item's background run tries to check in on its thread.
+    "zz-start": {
+      name: "work_start",
+      args: { id: "w-1", brief: "zz-poke the thread for a status" },
+    },
+    "zz-poke": send("Status check: how is it going?"),
+    // The owner asks, from the chat, to pass an instruction on.
+    "zz-tell": send("Also add a regression test."),
+  });
+  try {
+    await t.say("launch a thread for the login bug");
+    const item = await t.app.work.get("w-1");
+    assert.equal(item?.link?.ref, "731252dd");
+    // A waiting item can't start a run: make it active as the bot would.
+    await t.app.work.change("w-1", { status: "active" });
+    await t.say("zz-start it");
+    for (let n = 0; n < 300 && (await t.app.work.get("w-1"))?.run; n++) {
+      await t.approveAll();
+      await delay(10);
+    }
+    await t.app.harness.waitForIdle(context);
+    assert.equal(t.sent.includes("t3_thread_send"), false);
+    // Refused before any approval was asked for.
+    assert.equal(
+      (await t.app.toolApprovals.state()).approvals.some(
+        (a) => a.tool === "t3_thread_send",
+      ),
+      false,
+    );
+    await t.say("zz-tell the thread to add a test");
+    assert.deepEqual(
+      t.sent.filter((name) => name === "t3_thread_send"),
+      ["t3_thread_send"],
+    );
   } finally {
     await t.done();
   }

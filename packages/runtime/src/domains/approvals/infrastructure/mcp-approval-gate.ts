@@ -16,7 +16,8 @@ import {
 } from "../../activity/infrastructure/pi-activity-journal.ts";
 import type { ChatService } from "../../conversations/infrastructure/pi-conversation-service.ts";
 import { appsLine } from "../../settings/domain/connected-services.ts";
-import { linkedAppFor } from "../../work/domain/linked-apps.ts";
+import { linkedAppFor, MESSAGE_RULE } from "../../work/domain/linked-apps.ts";
+import { linkedMessageRefusal } from "../../work/infrastructure/linked-work.ts";
 import { linkWork } from "../../work/infrastructure/work-items.ts";
 import type { ToolApprovalService, ToolResult } from "./pi-tool-approvals.ts";
 import { commandMode, ToolApprovals } from "./pi-tool-approvals.ts";
@@ -113,7 +114,10 @@ export function createMcpTools(
       deferred: options.namespace ? true : undefined,
       // The name and apps are what a tool search for "calendar" matches
       // when the tool itself is a gateway's generic "search" or "call".
-      description: `${label}${tool.description ?? tool.name}${apps}\n${options.documentationTools?.includes(tool.name) ? "Documentation lookup." : "Requires the owner to approve the exact arguments before execution."}`,
+      description: `${label}${tool.description ?? tool.name}${apps}\n${
+        // A tool that messages linked work says it is never for status.
+        linkedApp?.messages.tools.includes(tool.name) ? `${MESSAGE_RULE}\n` : ""
+      }${options.documentationTools?.includes(tool.name) ? "Documentation lookup." : "Requires the owner to approve the exact arguments before execution."}`,
       parameters: {
         ...tool.inputSchema,
         type: "object",
@@ -147,6 +151,14 @@ export function createMcpTools(
             });
           }
         }
+        // Work Raphie follows is never messaged from background work.
+        const messaged =
+          linkedApp?.messages.tools.includes(tool.name) &&
+          linkedApp.messages.ref(args);
+        const refused =
+          messaged &&
+          (await linkedMessageRefusal(api, ctx, linkedApp!.app, messaged));
+        if (refused) return output({ text: refused, isError: true });
         const argumentsJson = JSON.stringify(args, null, 2);
         if (Buffer.byteLength(argumentsJson) > 64 * 1024)
           return output({
