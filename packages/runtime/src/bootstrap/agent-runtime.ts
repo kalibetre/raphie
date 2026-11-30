@@ -240,7 +240,15 @@ export class Gateway {
     this.work.runs = this.workRuns;
     this.linkedWork = new LinkedWorkFollower({
       work: this.work,
-      clients: () => this.mcpConnections.map((connection) => connection.client),
+      // Managed connections, and the one passed in, whose tools stay
+      // installed when the managed list changes.
+      clients: () => [
+        ...new Set(
+          [...this.mcpConnections, ...(options.mcp ? [options.mcp] : [])].map(
+            (connection) => connection.client,
+          ),
+        ),
+      ],
       everyMs: options.linkedWorkEveryMs,
     });
   }

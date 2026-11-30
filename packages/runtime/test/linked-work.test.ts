@@ -499,3 +499,16 @@ test("linked work is not checked once its item is closed", async () => {
     await t.done();
   }
 });
+
+test("the connection passed in is still followed once managed ones are set", async () => {
+  const reading = { now: thread("completed") as unknown };
+  const t = await bot({ launch }, undefined, reading);
+  try {
+    await t.say("launch a thread for the login bug");
+    t.app.setMcp([]);
+    await t.app.linkedWork.check();
+    assert.equal((await t.app.work.get("w-1"))?.link?.state, "completed");
+  } finally {
+    await t.done();
+  }
+});
