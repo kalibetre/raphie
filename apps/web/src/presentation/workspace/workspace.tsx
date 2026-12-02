@@ -432,6 +432,7 @@ export function Workspace({
         style={
           {
             "--sidebar-width": `${visibleNavigationWidth}px`,
+            "--sidebar-width-icon": "64px",
           } as CSSProperties
         }
         // No width animation: the sidebar tracks its resize handle exactly.
@@ -442,7 +443,11 @@ export function Workspace({
         </a>
         {/* Mobile chat keeps its bot strip; mobile settings use the sheet. */}
         {(settings || !mobile) && (
-          <Sidebar aria-label={settings ? "Settings navigation" : "Bots"}>
+          <Sidebar
+            aria-label={settings ? "Settings navigation" : "Bots"}
+            // Collapsed, the team stays as a rail of avatars; settings hide.
+            collapsible={settings ? "offcanvas" : "icon"}
+          >
             {settings ? (
               <SettingsNav
                 section={section}
