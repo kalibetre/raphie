@@ -82,6 +82,8 @@ export async function connectMcp(
           throw new Error("Tool was not advertised by the connected server.");
         return client.callTool(name, args, { signal, timeoutMs: 30_000 });
       },
+      /** Rejects when the server no longer answers this connection. */
+      ping: (signal?: AbortSignal) => client.ping({ signal, timeoutMs: 5000 }),
       close: () => client.close(),
     };
   } catch (error) {
@@ -93,9 +95,11 @@ export async function connectMcp(
 /** A connected server. What it says about itself is absent when it says nothing. */
 export type McpClient = Omit<
   Awaited<ReturnType<typeof connectMcp>>,
-  "instructions"
+  "instructions" | "ping"
 > & {
   instructions?: string;
+  /** Absent on a client that cannot be asked, which counts as answering. */
+  ping?: (signal?: AbortSignal) => Promise<void>;
   /** The apps a gateway holds, each as "Name (slug)", when it lists them. */
   apps?: string[];
 };

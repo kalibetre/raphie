@@ -163,3 +163,77 @@ test("legacy config parsing rejects unsupported transports and never echoes secr
     expect(String(error)).not.toContain("synthetic-private-argument");
   }
 });
+
+test("a connection that was down at start or stops answering comes back on its own", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-mcp-reconnect-"));
+  const path = join(directory, "mcp.sqlite");
+  const keyStore = memoryCredentialKeyStore();
+  let up = true;
+  let busy = false;
+  let connects = 0;
+  const published: number[] = [];
+  const options = {
+    keyStore,
+    gate: new ModelConnectionGate(),
+    busy: async () => busy,
+    publish: (tools: unknown[]) => published.push(tools.length),
+    connect: async () => {
+      if (!up) throw new Error("Server is down.");
+      connects++;
+      return {
+        server: { name: "fixture", version: "1" },
+        tools: [],
+        call: async () => ({ content: [] }),
+        ping: async () => {
+          if (!up) throw new Error("Server is down.");
+        },
+        close: async () => {},
+      };
+    },
+  };
+  let service = await BotMcp.open(path, options);
+  try {
+    await service.add({
+      name: "Gateway",
+      transport: "http",
+      url: "http://localhost/mcp",
+      token: "synthetic-token",
+    });
+    await service.close();
+    up = false;
+    service = await BotMcp.open(path, options);
+    expect(service.read()[0].connected).toBe(false);
+    expect(published.at(-1)).toBe(0);
+
+    up = true;
+    busy = true;
+    await service.reconnect();
+    expect(service.read()[0].connected).toBe(false); // Not while working.
+    busy = false;
+    await service.reconnect();
+    expect(service.read()[0].connected).toBe(true);
+    expect(published.at(-1)).toBe(1);
+
+    const before = connects;
+    await service.reconnect();
+    expect(connects).toBe(before); // A server that answers is left alone.
+
+    up = false;
+    await service.reconnect();
+    expect(service.read()[0].connected).toBe(false);
+    expect(published.at(-1)).toBe(0);
+    up = true;
+    await service.reconnect();
+    expect(service.read()[0].connected).toBe(true);
+
+    await service.change(service.read()[0].id, "disable");
+    up = false;
+    await service.reconnect();
+    up = true;
+    await service.reconnect();
+    expect(service.read()[0].connected).toBe(false); // Paused stays paused.
+  } finally {
+    await service.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

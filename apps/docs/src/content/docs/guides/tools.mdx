@@ -77,6 +77,8 @@ To say what a connection is for, such as "Executor holds my calendar, mail and J
 | **Cancel authorization**   | Abandons a sign-in that is still waiting and pauses the connection.                   |
 | **Remove**                 | Deletes the connection and its saved secrets.                                         |
 
+If a server is down when Raphie starts, or stops answering later, Raphie tries it again every minute and its tools return to the bot once it answers, without **Reconnect**. While it is down its tools are removed from the bot and its row shows it disconnected. Raphie waits while the bot has a turn running or an approval waiting, and a paused connection or one waiting for you to sign in is left alone.
+
 To change a connection, remove it and add the replacement. Changes are refused while the bot has a turn running or an approval waiting.
 
 ## How a tool call is approved
