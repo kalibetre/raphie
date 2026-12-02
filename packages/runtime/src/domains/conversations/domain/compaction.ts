@@ -9,28 +9,50 @@ export type CompactionPolicy = {
 };
 
 /**
- * The most a session works in before a summary starts in the background. A
- * bot's one chat never ends, so filling a large window would make every
- * message pay for it.
+ * The least a large window works in before a summary starts in the
+ * background, whatever its size.
  */
 export const WORKING_TOKENS = 64_000;
 
 /**
+ * The share of a large window a session works in before a summary starts in
+ * the background. A bot's one chat never ends, so the window is not filled to
+ * the end, but a large window should still be used: summarizing at a fixed
+ * size summarizes a long-window chat every few turns.
+ */
+export const WORKING_SHARE = 0.6;
+
+/**
+ * The most a session works in before a summary starts in the background, so
+ * every message on a very large window does not pay to read most of it.
+ */
+export const MAX_WORKING_TOKENS = 256_000;
+
+/**
  * Thresholds as fractions of the window, capped at the library's defaults, so
  * a small window is not summarized on every turn; on a large one a summary
- * starts in the background once the session holds `WORKING_TOKENS`. A 200k
- * window starts at 64k and waits above ~184k; a 32k window starts at ~24k and
- * waits above ~29k, keeping ~8k word for word.
+ * starts in the background once the session holds `WORKING_SHARE` of the
+ * window, between `WORKING_TOKENS` and `MAX_WORKING_TOKENS`. A 200k window
+ * starts at 120k and waits above ~184k, keeping 20k word for word; a 1M window
+ * starts at 256k and keeps 100k; a 32k window starts at ~24k and waits above ~29k, keeping ~8k.
  */
 export function compactionPolicy(contextWindow: number): CompactionPolicy {
   const reserveTokens = Math.min(16_384, Math.round(contextWindow * 0.1));
+  const waitAt = contextWindow - reserveTokens;
+  const startAt = Math.min(
+    waitAt - Math.min(32_768, Math.round(contextWindow * 0.15)),
+    Math.min(
+      MAX_WORKING_TOKENS,
+      Math.max(WORKING_TOKENS, Math.round(contextWindow * WORKING_SHARE)),
+    ),
+  );
   return {
     reserveTokens,
-    keepRecentTokens: Math.min(20_000, Math.round(contextWindow * 0.25)),
-    backgroundTokens: Math.max(
-      Math.min(32_768, Math.round(contextWindow * 0.15)),
-      contextWindow - reserveTokens - WORKING_TOKENS,
+    keepRecentTokens: Math.min(
+      Math.round(contextWindow * 0.25),
+      Math.max(20_000, Math.round(contextWindow * 0.1)),
     ),
+    backgroundTokens: waitAt - startAt,
   };
 }
 
