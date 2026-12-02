@@ -201,15 +201,17 @@ pub fn roster(s: &Ui, look: &Look) -> El {
         .child(footer(s, look))
 }
 
-/// How wide the roster is when it is folded to a rail of avatars.
-pub const RAIL: f32 = 64.0;
+/// How wide the roster is when it is folded to a rail of avatars: wider
+/// than the web's 64, so the macOS window buttons (about 68 points in) sit
+/// inside it rather than across its edge.
+pub const RAIL: f32 = 84.0;
 
 /// The roster folded to a rail: what waits on the owner, each teammate and
 /// "Add a teammate" as avatars named on hover, then the brand mark and the
 /// gear. The web's collapsed `.bot-roster`.
 pub fn rail(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
-    let mut list = col().w_full().px(8.0).gap(2.0);
+    let mut list = col().w_full().px(14.0).gap(2.0);
     for bot in &s.model.bots {
         list = list.child(rail_bot(s, bot, look));
     }
@@ -277,7 +279,7 @@ fn rail_requests(s: &Ui, look: &Look) -> Option<El> {
         .role("region")
         .label("Needs you")
         .w_full()
-        .px(8.0)
+        .px(14.0)
         .pb(14.0)
         .gap(6.0);
     for (bot, waiting) in waiting.into_iter().take(3) {
