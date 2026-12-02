@@ -15,7 +15,6 @@ import {
   defineExtension,
   Harness,
 } from "@earendil-works/pi-durable";
-import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
 import type {
   BotProfile,
   OwnerProfile,
@@ -75,6 +74,7 @@ import type { MemoryService } from "../domains/memory/application/ports.ts";
 import { createMemoryTools } from "../domains/memory/infrastructure/pi-memory-tools.ts";
 import { Jobs } from "../domains/schedules/infrastructure/bot-jobs.ts";
 import { connectedServicesInstructions } from "../domains/settings/domain/connected-services.ts";
+import { createConnectedToolSearch } from "../domains/settings/infrastructure/connected-tool-search.ts";
 import {
   createSkillTools,
   createSkillWriter,
@@ -134,7 +134,7 @@ type Options = {
 
 export class Gateway {
   mcpConnections: McpTools[] = [];
-  private toolSearch = createToolSearchExtension();
+  private toolSearch = createConnectedToolSearch();
 
   install(extension: Extension) {
     this.registry.install(extension);
