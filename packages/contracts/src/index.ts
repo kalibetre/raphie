@@ -290,6 +290,22 @@ export type {
 } from "./sessions/cards.ts";
 
 export type {
+  ReplyPart,
+  UiChildren,
+  UiColor,
+  UiComponentSpec,
+  UiLink,
+  UiMore,
+  UiNode,
+  UiNodeOf,
+  UiPlace,
+  UiPropKind,
+  UiPropSpec,
+  UiTone,
+  UiType,
+} from "./sessions/ui-blocks.ts";
+
+export type {
   RuntimeSettings,
   UpdateRuntimeSettings,
   ProviderConnection,

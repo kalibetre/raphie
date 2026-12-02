@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./projections": "./src/sessions/projections.ts"
+    "./projections": "./src/sessions/projections.ts",
+    "./ui-blocks": "./src/sessions/ui-blocks.ts"
   },
   "scripts": {
     "check": "tsc --noEmit"
