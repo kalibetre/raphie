@@ -51,6 +51,7 @@ import { ReplyActions } from "./reply-actions";
 import { ReplyFiles } from "./reply-files";
 import { SelfUpdateNotes } from "./self-update-notes";
 import { ShownCard } from "./shown-card";
+import { UiBlock } from "./ui-block";
 import { WorkTab } from "./work-tab";
 
 const noBots: readonly { id: string; name: string }[] = [];
@@ -465,14 +466,32 @@ export function Chat({
             onCancel={(id) => onCancelHandoff?.(id) ?? Promise.resolve()}
           />
         )}
-        <div className="markdown">
-          <ReactMarkdown
-            components={mentions.components}
-            remarkPlugins={mentions.plugins}
-          >
-            {text}
-          </ReactMarkdown>
-        </div>
+        {turn?.replyParts ? (
+          // A reply written with UI blocks: its markdown and its blocks, in order.
+          turn.replyParts.map((part, n) =>
+            part.kind === "ui" ? (
+              <UiBlock key={n} nodes={part.nodes} />
+            ) : (
+              <div key={n} className="markdown">
+                <ReactMarkdown
+                  components={mentions.components}
+                  remarkPlugins={mentions.plugins}
+                >
+                  {part.text}
+                </ReactMarkdown>
+              </div>
+            ),
+          )
+        ) : (
+          <div className="markdown">
+            <ReactMarkdown
+              components={mentions.components}
+              remarkPlugins={mentions.plugins}
+            >
+              {text}
+            </ReactMarkdown>
+          </div>
+        )}
         {turn?.status === "done" && turn.replyFiles?.length ? (
           <ReplyFiles
             files={turn.replyFiles}

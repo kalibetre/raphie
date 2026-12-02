@@ -137,6 +137,246 @@ function launchReply(result: string) {
     : "Started a T3 Code thread for it.";
 }
 
+/**
+ * A reply composed with UI blocks: "ui blocks" in a message shows every
+ * component, and "ui broken" shows how a block that cannot be read degrades.
+ */
+function fixtureUi(input: string): string | null {
+  const day = (offset: number, clock?: string) => {
+    const at = new Date(Date.now() + offset * 86_400_000);
+    const date = at.toISOString().slice(0, 10);
+    return clock ? `${date}T${clock}:00Z` : date;
+  };
+  const block = (value: unknown) =>
+    `\`\`\`ui\n${JSON.stringify(value, null, 2)}\n\`\`\``;
+  if (/ui broken/i.test(input))
+    return [
+      "One block used a component that does not exist, and one is not valid JSON.",
+      block({
+        type: "section",
+        title: "Spend by month",
+        children: [
+          { type: "chart", title: "A chart the catalog does not have" },
+          {
+            type: "row",
+            children: [
+              "Plain words in a row",
+              { type: "badge", text: "kept", tone: "good" },
+            ],
+          },
+        ],
+      }),
+      '```ui\n{"type": "section",}\n```',
+    ].join("\n\n");
+  if (!/ui blocks/i.test(input)) return null;
+  return [
+    "Two pull requests need you, and **AF-512's CI is red**.",
+    block({
+      type: "section",
+      title: "Waiting on your review",
+      url: "https://github.com/pulls/review-requested",
+      source: "GitHub",
+      warning: "Bitbucket could not be read: its token has expired.",
+      children: [
+        {
+          type: "row",
+          children: [
+            { type: "key", text: "#88" },
+            {
+              type: "link",
+              text: "Fix token refresh after reconnect",
+              url: "https://github.com/acme/api/pull/88",
+            },
+            { type: "badge", text: "CI failing", tone: "bad" },
+            { type: "people", names: ["Mara Tesfaye"] },
+            { type: "meta", text: "3d" },
+          ],
+        },
+        {
+          type: "row",
+          children: [
+            { type: "key", text: "#91" },
+            {
+              type: "link",
+              text: "Cache board queries",
+              url: "https://github.com/acme/api/pull/91",
+            },
+            { type: "badge", text: "Passing", tone: "good" },
+            { type: "tag", text: "perf" },
+            { type: "progress", done: 2, total: 3 },
+            { type: "meta", text: "5h" },
+          ],
+        },
+      ],
+      more: { text: "and 4 more on GitHub", url: "https://github.com/pulls" },
+    }),
+    "This week so far:",
+    block({
+      type: "grid",
+      columns: 3,
+      children: [
+        { type: "stat", label: "Merged", value: "12", tone: "good" },
+        { type: "stat", label: "Open", value: "7" },
+        { type: "stat", label: "Failing", value: "1", tone: "bad" },
+      ],
+    }),
+    block({
+      type: "table",
+      columns: ["Check", "Result", "Took"],
+      children: [
+        {
+          type: "table-row",
+          children: [
+            "lint",
+            { type: "badge", text: "passing", tone: "good" },
+            { type: "meta", text: "38s" },
+          ],
+        },
+        {
+          type: "table-row",
+          children: [
+            "unit tests",
+            { type: "badge", text: "2 failed", tone: "bad" },
+            { type: "meta", text: "4m 12s" },
+          ],
+        },
+        {
+          type: "table-row",
+          children: [
+            "build",
+            { type: "badge", text: "skipped", tone: "neutral" },
+            { type: "meta", text: "—" },
+          ],
+        },
+      ],
+    }),
+    block({
+      type: "timeline",
+      title: "Your next two days",
+      children: [
+        {
+          type: "event",
+          title: "Standup",
+          start: day(0, "06:30"),
+          end: day(0, "06:45"),
+          source: "Work",
+          link: { text: "Join", url: "https://meet.example.com/abc" },
+        },
+        {
+          type: "event",
+          title: "Dentist",
+          start: day(0, "11:00"),
+          end: day(0, "12:00"),
+          source: "Personal",
+          url: "https://calendar.example.com/e/1",
+        },
+        { type: "event", title: "Holiday", start: day(1) },
+        {
+          type: "event",
+          title: "Sprint review",
+          start: day(1, "12:00"),
+          end: day(1, "13:00"),
+          source: "Work",
+        },
+      ],
+    }),
+    block({
+      type: "board",
+      title: "AF board",
+      url: "https://example.atlassian.net/boards/7",
+      children: [
+        {
+          type: "column",
+          title: "In progress",
+          color: "blue",
+          children: [
+            {
+              type: "row",
+              children: [
+                { type: "key", text: "AF-512" },
+                {
+                  type: "link",
+                  text: "Retry failed webhook deliveries",
+                  url: "https://example.atlassian.net/browse/AF-512",
+                },
+                { type: "date", value: day(-2), due: true },
+                { type: "people", names: ["Kalkidan Betre", "Mara Tesfaye"] },
+              ],
+            },
+          ],
+        },
+        {
+          type: "column",
+          title: "Review",
+          color: "purple",
+          count: 4,
+          children: [
+            {
+              type: "row",
+              children: [
+                { type: "key", text: "AF-498" },
+                {
+                  type: "link",
+                  text: "Export audit log as CSV",
+                  url: "https://example.atlassian.net/browse/AF-498",
+                },
+                { type: "tag", text: "backend" },
+              ],
+            },
+          ],
+        },
+        { type: "column", title: "Done", color: "green", children: [] },
+      ],
+    }),
+    block({
+      type: "section",
+      title: "AF-512 · Retry failed webhook deliveries",
+      url: "https://example.atlassian.net/browse/AF-512",
+      children: [
+        {
+          type: "field",
+          label: "Status",
+          children: [{ type: "badge", text: "In progress", tone: "attention" }],
+        },
+        {
+          type: "field",
+          label: "Assignee",
+          children: [
+            { type: "people", names: ["Kalkidan Betre"] },
+            "Kalkidan Betre",
+          ],
+        },
+        {
+          type: "field",
+          label: "Due",
+          children: [{ type: "date", value: day(1), due: true }],
+        },
+        {
+          type: "text",
+          text: "Deliveries that fail with a 5xx are dropped. Retry them with backoff, up to five times, and record each attempt.",
+        },
+        {
+          type: "checklist",
+          children: [
+            { type: "step", text: "Store failed deliveries", done: true },
+            {
+              type: "step",
+              text: "Retry with exponential backoff",
+              done: true,
+            },
+            { type: "step", text: "Show attempts in the admin page" },
+          ],
+        },
+        {
+          type: "code",
+          language: "sh",
+          text: "bun test packages/webhooks --filter retry",
+        },
+      ],
+    }),
+  ].join("\n\n");
+}
+
 /** The card a message asks for, and the short reply that goes with it. */
 function fixtureCard(
   input: string,
@@ -523,6 +763,7 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
   // "my schedule", "my week", "AF board", "my review", "fizzy board" and
   // "card 107" show the kinds of card.
   const card = fixtureCard(input);
+  const ui = fixtureUi(input);
   // "dentist", "clinic" and "inbox" show the three kinds of question. A
   // background run's report quotes its request, so it never asks again.
   const report = /Your background work on w-\d+/.test(input);
@@ -574,21 +815,23 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
     !toolResult;
   const text = linkedReport
     ? linkedReport
-    : toolResult?.role === "toolResult" && card
-      ? card.reply
-      : toolResult?.role === "toolResult" && launch
-        ? launchReply(
-            toolResult.content
-              .flatMap((p) => (p.type === "text" ? [p.text] : []))
-              .join(""),
-          )
-        : toolResult?.role === "toolResult"
-          ? spokenResult(
+    : ui && !toolResult
+      ? ui
+      : toolResult?.role === "toolResult" && card
+        ? card.reply
+        : toolResult?.role === "toolResult" && launch
+          ? launchReply(
               toolResult.content
                 .flatMap((p) => (p.type === "text" ? [p.text] : []))
                 .join(""),
             )
-          : `Let’s make some room for the day.\n\n1. **Choose one priority.** Start with the work that matters most.\n2. **Leave a little breathing room.** Keep a gap between meetings.\n3. **Close the loop.** Write down your next step before you finish.\n\nWhat would you like to focus on first?`;
+          : toolResult?.role === "toolResult"
+            ? spokenResult(
+                toolResult.content
+                  .flatMap((p) => (p.type === "text" ? [p.text] : []))
+                  .join(""),
+              )
+            : `Let’s make some room for the day.\n\n1. **Choose one priority.** Start with the work that matters most.\n2. **Leave a little breathing room.** Keep a gap between meetings.\n3. **Close the loop.** Write down your next step before you finish.\n\nWhat would you like to focus on first?`;
   // "narrate" makes a step say what it is about to do before its call.
   const narration =
     useTool && /narrate/i.test(input)
@@ -682,7 +925,9 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
     }
     const said = useTool ? narration : text;
     if (said) {
-      for (const delta of said.match(/.{1,8}/gs) ?? []) {
+      // A reply with UI blocks is long: it streams in bigger pieces.
+      const piece = ui ? /.{1,96}/gs : /.{1,8}/gs;
+      for (const delta of said.match(piece) ?? []) {
         await delay(90);
         if (options?.signal?.aborted) break;
         const content = message.content[0];

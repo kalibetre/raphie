@@ -14,6 +14,7 @@ import {
 import { toolDoing } from "../application/tool-phrases";
 import { AskMarker } from "./ask-marker";
 import { ShownCard } from "./shown-card";
+import { pendingUi } from "./ui-block";
 
 type Markdown = Pick<
   ComponentProps<typeof ReactMarkdown>,
@@ -42,6 +43,11 @@ export function ActiveRun({
   markdown?: Markdown;
 }) {
   const names = useConnectionNames();
+  // A UI block shows as a placeholder until the reply is complete.
+  const words = {
+    ...markdown,
+    components: pendingUi(markdown?.components ?? undefined),
+  };
   const [now, setNow] = useState(Date.now());
   const asking = asks.some((a) => a.status === "pending");
   const live = state.live[turn.conversationId];
@@ -73,12 +79,12 @@ export function ActiveRun({
         <div className="run-said">
           {notes.map((note, index) => (
             <div key={index} className="markdown run-note">
-              <ReactMarkdown {...markdown}>{note}</ReactMarkdown>
+              <ReactMarkdown {...words}>{note}</ReactMarkdown>
             </div>
           ))}
           {current && (
             <div className="markdown run-writing">
-              <ReactMarkdown {...markdown}>{current}</ReactMarkdown>
+              <ReactMarkdown {...words}>{current}</ReactMarkdown>
             </div>
           )}
         </div>

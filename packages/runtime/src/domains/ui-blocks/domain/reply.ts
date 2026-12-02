@@ -59,9 +59,13 @@ export function readReply(text: string): ReadReply {
   return { parts, problems };
 }
 
-/** A reply's parts when it holds a UI block; undefined when it is only markdown. */
+/**
+ * A reply's parts when it was written with a UI block, even one that could
+ * not be read; undefined when it is only markdown.
+ */
 export function replyParts(answer: string | null) {
   if (!answer || !/(?:`{3,}|~{3,})ui/.test(answer)) return undefined;
-  const { parts } = readReply(answer);
-  return parts.some((part) => part.kind === "ui") ? parts : undefined;
+  if (!splitFences(answer).some((piece) => piece.kind === "ui"))
+    return undefined;
+  return readReply(answer).parts;
 }

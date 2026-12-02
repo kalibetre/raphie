@@ -50,8 +50,9 @@ export type SessionTurn = Omit<
   origin?: ChannelOrigin;
   scheduledDelivery?: "home" | "web-only" | "home-unavailable";
   /**
-   * The reply in order, when it holds a UI block: its markdown and each
-   * block's components. Absent when the reply is only markdown.
+   * The reply in order, when it was written with a UI block: its markdown
+   * and each block's components. A block that could not be read is code in
+   * the markdown. Absent when the reply is only markdown.
    */
   replyParts?: ReplyPart[];
 };
