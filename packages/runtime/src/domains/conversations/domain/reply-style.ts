@@ -15,11 +15,11 @@ export function replyStyleOf(stored: Partial<ReplyStyle> | undefined) {
 
 const FORMATTING: Record<ReplyStyle["formatting"], string> = {
   prose:
-    "Add only what the owner needs to act on it, in short plain paragraphs; use a list or table only for steps or a comparison.",
+    "Add only what the owner needs to act on it, in short plain paragraphs; use a list only for steps. Items you read with a tool go in a UI block, never in a markdown list or table.",
   default:
-    "Add only what the owner needs to act on it, as a short list or table rather than paragraphs.",
+    "Add only what the owner needs to act on it, as a short list rather than paragraphs. Items you read with a tool go in a UI block, never in a markdown list or table.",
   structured:
-    "Add what the owner needs to act on it, organised with short headings, lists and tables so it can be scanned.",
+    "Add what the owner needs to act on it, organised with short headings and lists so it can be scanned. Items you read with a tool go in UI blocks, never in markdown lists or tables.",
 };
 
 const LENGTH: Record<ReplyStyle["length"], string> = {

@@ -119,7 +119,7 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
       "Cite sources.",
     );
     // Every bot reads Raphie's instructions; a bot's own stay with it.
-    expect(told.every((p) => p.includes("call show_card"))).toBe(true);
+    expect(told.every((p) => p.includes("## UI blocks"))).toBe(true);
     expect(
       told.filter((p) => p.includes("My calendar is in Executor.")),
     ).toHaveLength(1);

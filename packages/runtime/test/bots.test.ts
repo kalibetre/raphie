@@ -784,11 +784,12 @@ test("profiles saved with a `soul` keep their personality after the rename", asy
 
 test("a bot's reply style changes how it is told to write, and the defaults keep replies short", () => {
   expect(replyInstructions()).toBe(
-    "Replies: open with the answer, or the one question you need answered, in one or two sentences as their own paragraph. Add only what the owner needs to act on it, as a short list or table rather than paragraphs. No preamble, no restating the request, no closing summary or offers of more help. Most replies fit in under 80 words; go longer only when the owner asks for detail or the work itself is long, such as code or a draft they asked for. If the personality the owner wrote asks for a different length or format, follow it.\n",
+    "Replies: open with the answer, or the one question you need answered, in one or two sentences as their own paragraph. Add only what the owner needs to act on it, as a short list rather than paragraphs. Items you read with a tool go in a UI block, never in a markdown list or table. No preamble, no restating the request, no closing summary or offers of more help. Most replies fit in under 80 words; go longer only when the owner asks for detail or the work itself is long, such as code or a draft they asked for. If the personality the owner wrote asks for a different length or format, follow it.\n",
   );
   const text = replyInstructions(detailed);
   expect(text).toContain("Explain fully when it helps");
-  expect(text).toContain("short headings, lists and tables");
+  expect(text).toContain("short headings and lists");
+  expect(text).toContain("go in UI blocks");
   expect(text).toContain("Write warmly");
   expect(text).toContain("emoji");
   expect(text).not.toContain("under 80 words");
