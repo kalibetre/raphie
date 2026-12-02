@@ -625,11 +625,18 @@ impl ApiClient {
         self.get_json(&bot_path(bot_id, &path)).await
     }
 
-    /// A bot's most recent durable events, across its conversations.
-    pub async fn bot_activity(&self, bot_id: &str) -> Result<Vec<ActivityEvent>, ApiError> {
-        let page: Page<ActivityEvent> = self
-            .get_json(&bot_path(bot_id, "/api/inspection/activity?limit=100"))
-            .await?;
+    /// A bot's most recent durable events, across its conversations, or
+    /// with `run`, only that run's events.
+    pub async fn bot_activity(
+        &self,
+        bot_id: &str,
+        run: Option<&str>,
+    ) -> Result<Vec<ActivityEvent>, ApiError> {
+        let path = match run {
+            Some(run) => format!("/api/inspection/activity?limit=100&run={}", encode(run)),
+            None => "/api/inspection/activity?limit=100".to_owned(),
+        };
+        let page: Page<ActivityEvent> = self.get_json(&bot_path(bot_id, &path)).await?;
         Ok(page.items)
     }
 

@@ -254,6 +254,7 @@ fn traces(s: &Ui, t: &Theme) -> El {
                 )),
                 time: time_seconds(span.started_at),
                 failed,
+                marked: false,
                 open: s.spans.open.contains(&id),
                 facts: vec![
                     ("Bot", bot.unwrap_or_else(|| "Not recorded".to_owned())),

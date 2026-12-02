@@ -133,6 +133,12 @@ pub static CHEVRON_RIGHT: Icon = Icon {
     body: r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></g>"#,
 };
 
+pub static ARROW_RIGHT: Icon = Icon {
+    name: "rd-arrow-right",
+    view: 24.0,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></g>"#,
+};
+
 pub static SETTINGS: Icon = Icon {
     name: "rd-settings",
     view: 24.0,
