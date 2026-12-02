@@ -62,6 +62,8 @@ import {
   finishJobRun,
   JobRuns,
 } from "../../schedules/infrastructure/job-runs.ts";
+import { readReply, replyParts } from "../../ui-blocks/domain/reply.ts";
+import { replyText } from "../../ui-blocks/domain/text.ts";
 import { openWorkContext } from "../../work/domain/work-item.ts";
 import {
   receiveHandoff,
@@ -233,14 +235,31 @@ export const chatWorkflow = defineTask<
             ...(turn.failure ? { details: turn.failure } : {}),
           },
         );
+        // What the bot wrote that could not be drawn as written, to measure
+        // how often a bot strays from the catalog.
+        const problems = answer ? readReply(answer).problems : [];
+        if (problems.length)
+          record(
+            await tx.doc(Activity),
+            "ui.invalid",
+            "A UI block was not drawn as written",
+            {
+              conversationId: turn.conversationId,
+              runId: turn.id,
+              details: { problems },
+            },
+          );
         const destination = turn.replyTo?.conversation;
         if (destination) {
           // A chat cannot draw a card, so it reads each one as text.
           const cards = (await tx.doc(Cards)).cards.filter(
             (c) => c.turnId === turn.id,
           );
+          // A chat cannot draw a UI block either, so it reads the reply's text form.
+          const parts = replyParts(answer);
           const text = [
-            answer ??
+            (parts && replyText(parts, { timeZone: turn.timeZone })) ??
+              answer ??
               `I could not complete that reply. ${turn.failure?.message ?? "Send a new message to retry."}`,
             ...cards.map((c) => c.text),
           ].join("\n\n");
@@ -885,6 +904,9 @@ export class ChatService implements ConversationCommands {
           status: "pending",
           answer: null,
           replyTo: destination,
+          ...(knownTimeZone(owner.timeZone)
+            ? { timeZone: owner.timeZone }
+            : {}),
           ...(input.source !== "web" && input.discordUserId
             ? { discordUserId: input.discordUserId }
             : {}),

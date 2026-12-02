@@ -58,3 +58,10 @@ export function readReply(text: string): ReadReply {
   flush();
   return { parts, problems };
 }
+
+/** A reply's parts when it holds a UI block; undefined when it is only markdown. */
+export function replyParts(answer: string | null) {
+  if (!answer || !/(?:`{3,}|~{3,})ui/.test(answer)) return undefined;
+  const { parts } = readReply(answer);
+  return parts.some((part) => part.kind === "ui") ? parts : undefined;
+}

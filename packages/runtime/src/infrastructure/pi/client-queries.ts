@@ -24,6 +24,7 @@ import type { CardService } from "../../domains/cards/infrastructure/pi-cards.ts
 import { ChannelBindings } from "../../domains/channels/infrastructure/pi-bindings.ts";
 import type { ChatService } from "../../domains/conversations/infrastructure/pi-conversation-service.ts";
 import type { Observations } from "../../domains/conversations/infrastructure/pi-observations.ts";
+import { replyParts } from "../../domains/ui-blocks/domain/reply.ts";
 import { isOpen } from "../../domains/work/domain/work-item.ts";
 import { WorkItems } from "../../domains/work/infrastructure/work-store.ts";
 import { InputError } from "../../shared/application/input-error.ts";
@@ -275,29 +276,33 @@ export class PiClientQueries implements ClientQueries {
     const end = before ? turns.findIndex((t) => t.id === before) : turns.length;
     if (end < 0) throw new InputError("History page anchor not found.", 404);
     const start = Math.max(0, end - size);
-    const items: SessionTurn[] = turns.slice(start, end).map((t) => ({
-      id: t.id,
-      conversationId: id,
-      source: t.source,
-      ...(t.origin ? { origin: t.origin } : {}),
-      text: t.text,
-      ...(t.attachments?.length ? { attachments: t.attachments } : {}),
-      ...(t.replyFiles?.length ? { replyFiles: t.replyFiles } : {}),
-      createdAt: t.createdAt,
-      status: t.status,
-      answer: t.answer,
-      queueMode: t.queueMode,
-      cancelled: t.cancelled,
-      ...(t.failure ? { failure: t.failure } : {}),
-      ...(t.scheduled
-        ? { scheduled: t.scheduled, scheduledDelivery: t.scheduledDelivery }
-        : {}),
-      ...(t.handoff ? { handoff: t.handoff } : {}),
-      ...(t.work ? { work: t.work } : {}),
-      ...(t.readSessions?.length ? { readSessions: t.readSessions } : {}),
-      ...(t.compaction ? { compaction: t.compaction } : {}),
-      ...(t.quote ? { quote: t.quote } : {}),
-    }));
+    const items: SessionTurn[] = turns.slice(start, end).map((t) => {
+      const parts = replyParts(t.answer);
+      return {
+        id: t.id,
+        conversationId: id,
+        source: t.source,
+        ...(t.origin ? { origin: t.origin } : {}),
+        text: t.text,
+        ...(t.attachments?.length ? { attachments: t.attachments } : {}),
+        ...(t.replyFiles?.length ? { replyFiles: t.replyFiles } : {}),
+        createdAt: t.createdAt,
+        status: t.status,
+        answer: t.answer,
+        queueMode: t.queueMode,
+        cancelled: t.cancelled,
+        ...(t.failure ? { failure: t.failure } : {}),
+        ...(t.scheduled
+          ? { scheduled: t.scheduled, scheduledDelivery: t.scheduledDelivery }
+          : {}),
+        ...(t.handoff ? { handoff: t.handoff } : {}),
+        ...(t.work ? { work: t.work } : {}),
+        ...(t.readSessions?.length ? { readSessions: t.readSessions } : {}),
+        ...(t.compaction ? { compaction: t.compaction } : {}),
+        ...(t.quote ? { quote: t.quote } : {}),
+        ...(parts ? { replyParts: parts } : {}),
+      };
+    });
     return { items, next: start > 0 ? items[0]!.id : null };
   }
 

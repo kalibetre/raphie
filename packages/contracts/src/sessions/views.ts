@@ -10,6 +10,7 @@ import type {
 } from "../index.ts";
 import type { SessionAsk } from "./asks.ts";
 import type { SessionCard } from "./cards.ts";
+import type { ReplyPart } from "./ui-blocks.ts";
 
 export type SessionSummary = Omit<Session, "id" | "discordThreadId"> & {
   id: string;
@@ -48,6 +49,11 @@ export type SessionTurn = Omit<
   conversationId: string;
   origin?: ChannelOrigin;
   scheduledDelivery?: "home" | "web-only" | "home-unavailable";
+  /**
+   * The reply in order, when it holds a UI block: its markdown and each
+   * block's components. Absent when the reply is only markdown.
+   */
+  replyParts?: ReplyPart[];
 };
 
 export type SessionApproval = Omit<ToolApprovalView, "conversationId"> & {
