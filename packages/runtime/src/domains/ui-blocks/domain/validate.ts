@@ -26,8 +26,13 @@ const MOMENT =
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type BlockReading =
-  /** Its components, and what was wrong with what the bot wrote. */
-  | { nodes: UiNode[]; problems: string[] }
+  | {
+      /** Its components, and what was wrong with what the bot wrote. */
+      nodes: UiNode[];
+      problems: string[];
+      /** Something is not drawn as written: worth asking the bot to correct. */
+      serious: boolean;
+    }
   /** Nothing in it could be drawn. */
   | { problem: string };
 
@@ -151,6 +156,9 @@ function described(children: UiChildren) {
   return children === "inline" ? "inline components" : "components";
 }
 
+/** Props that say nothing on their own: a container with only these and no children is empty. */
+const QUIET_PROPS = new Set(["gap", "columns", "source", "color", "url"]);
+
 /** Reads one block's components, noting what was wrong as it goes. */
 class Reader {
   problems: string[] = [];
@@ -159,6 +167,13 @@ class Reader {
 
   /** Components left out because the block was full. */
   full = false;
+
+  /**
+   * Something the bot wrote is not drawn as written, beyond a prop left out:
+   * a component the catalog lacks, one out of place or one missing a prop it
+   * needs. Worth asking the bot to correct.
+   */
+  serious = false;
 
   /** `items` as they may stand among `children`, past the first `most`. */
   list(
@@ -198,12 +213,14 @@ class Reader {
     const { type } = raw;
     const at = `${path} > ${typeof type === "string" ? type : "?"}`;
     if (!isType(type)) {
+      this.serious = true;
       this.problems.push(
         `${at}: there is no component "${String(type)}"; it is drawn as text.`,
       );
       return this.salvage(raw, children, at, depth);
     }
     if (!fits(children, type)) {
+      this.serious = true;
       this.problems.push(
         `${at}: ${type} cannot stand here, only ${described(children)}; it is drawn as text.`,
       );
@@ -233,6 +250,7 @@ class Reader {
       .filter(([name, prop]) => prop.required && !(name in props))
       .map(([name]) => name);
     if (missing.length) {
+      this.serious = true;
       this.problems.push(
         `${at}: ${type} needs ${missing.join(" and ")}; it is drawn as text.`,
       );
@@ -265,6 +283,16 @@ class Reader {
       depth + 1,
       "most" in spec ? spec.most : Infinity,
     );
+    // A container with nothing in it and nothing of its own to say, such as
+    // a section with no title and no children, would draw an empty frame.
+    if (
+      !kept.nodes.length &&
+      Object.keys(props).every((name) => QUIET_PROPS.has(name))
+    ) {
+      this.nodes--;
+      this.problems.push(`${at}: ${type} holds nothing; it is left out.`);
+      return [];
+    }
     return [
       {
         type,
@@ -310,6 +338,47 @@ class Reader {
 }
 
 /**
+ * `source` with the JSON mistakes bots make most mended: comments and
+ * trailing commas removed, and an unfinished string, object or list closed
+ * at the end. Text inside strings is left as it is.
+ */
+export function mendJson(source: string) {
+  let out = "";
+  const open: string[] = [];
+  let inString = false;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]!;
+    if (inString) {
+      out += c;
+      if (c === "\\") out += source[++i] ?? "";
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "/") {
+      while (i < source.length && source[i] !== "\n") i++;
+      out += "\n";
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "*") {
+      const end = source.indexOf("*/", i + 2);
+      i = end < 0 ? source.length : end + 1;
+      continue;
+    }
+    if (c === '"') inString = true;
+    else if (c === "{" || c === "[") open.push(c === "{" ? "}" : "]");
+    else if (c === "}" || c === "]") {
+      // A comma before a closing bracket is a trailing comma.
+      out = out.replace(/,\s*$/, "");
+      open.pop();
+    }
+    out += c;
+  }
+  if (inString) out += '"';
+  out = out.replace(/,\s*$/, "");
+  return out + open.reverse().join("");
+}
+
+/**
  * The components a `ui` block's source holds, checked against the catalog:
  * one component, or a list of them. What cannot be drawn is drawn as text or
  * left out, and noted in `problems`; a block with nothing left to draw is a
@@ -321,12 +390,19 @@ export function readBlock(source: string): BlockReading {
       problem: `The block is longer than ${MAX_BLOCK_SOURCE} characters.`,
     };
   let value: unknown;
+  let mended = false;
   try {
     value = JSON.parse(source);
   } catch (error) {
-    return {
-      problem: `The block is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
-    };
+    // The mistakes bots make most, mended without asking them.
+    try {
+      value = JSON.parse(mendJson(source));
+      mended = true;
+    } catch {
+      return {
+        problem: `The block is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
   }
   const reader = new Reader();
   const { nodes } = reader.list(
@@ -339,8 +415,12 @@ export function readBlock(source: string): BlockReading {
     reader.problems.push(
       `The block holds more than ${MAX_BLOCK_NODES} components; the rest are left out.`,
     );
+  if (mended)
+    reader.problems.unshift(
+      "The block's JSON had a trailing comma, a comment or a missing closing bracket; it was mended.",
+    );
   return nodes.length
-    ? { nodes, problems: reader.problems }
+    ? { nodes, problems: reader.problems, serious: reader.serious }
     : {
         problem: reader.problems.length
           ? `Nothing in the block can be drawn. ${reader.problems.join(" ")}`

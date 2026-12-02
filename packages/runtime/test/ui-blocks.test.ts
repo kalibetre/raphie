@@ -9,10 +9,15 @@ import { UI_CATALOG } from "@raphie/contracts/ui-blocks";
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import { splitFences } from "../src/domains/ui-blocks/domain/fences.ts";
 import { uiBlockInstructions } from "../src/domains/ui-blocks/domain/instructions.ts";
-import { readReply } from "../src/domains/ui-blocks/domain/reply.ts";
+import {
+  repairPrompt,
+  spliceRepair,
+} from "../src/domains/ui-blocks/domain/repair.ts";
+import { NOT_SHOWN, readReply } from "../src/domains/ui-blocks/domain/reply.ts";
 import { blockText, replyText } from "../src/domains/ui-blocks/domain/text.ts";
 import {
   MAX_BLOCK_NODES,
+  mendJson,
   readBlock,
 } from "../src/domains/ui-blocks/domain/validate.ts";
 import { chatModel } from "./chat-model.ts";
@@ -84,20 +89,95 @@ test("only top-level ui fences are blocks, as CommonMark reads fences", () => {
   });
 });
 
-test("a block that cannot be read stays in the reply as code", () => {
-  const read = readReply('Here.\n\n```ui\n{"type": "section",}\n```');
+test("a block that cannot be read is a line saying so, never its JSON", () => {
+  const read = readReply(
+    'Here.\n\n```ui\n{"type": "section" "title": "x"}\n```',
+  );
   expect(read.parts).toEqual([
-    { kind: "markdown", text: 'Here.\n\n```json\n{"type": "section",}\n```' },
+    { kind: "markdown", text: `Here.\n\n${NOT_SHOWN}` },
   ]);
   expect(read.problems[0]).toStartWith("Block 1: The block is not valid JSON");
+  expect(read.broken).toEqual([
+    {
+      block: 1,
+      problem: expect.stringMatching(/^The block is not valid JSON/),
+    },
+  ]);
 
   const cutOff = readReply('Here.\n\n```ui\n{"type": "sect');
   expect(cutOff.parts).toEqual([
-    { kind: "markdown", text: 'Here.\n\n```json\n{"type": "sect\n```' },
+    { kind: "markdown", text: `Here.\n\n${NOT_SHOWN}` },
   ]);
   expect(cutOff.problems).toEqual([
-    "Block 1: it is never closed; it is shown as code.",
+    "Block 1: It is never closed. It is not shown.",
   ]);
+});
+
+test("the JSON mistakes bots make most are mended without asking them", () => {
+  expect(
+    JSON.parse(mendJson('{"a": [1, 2,], // two\n "b": "x // y",}')),
+  ).toEqual({
+    a: [1, 2],
+    b: "x // y",
+  });
+  expect(JSON.parse(mendJson('{"a": /* note */ {"b": "c\\"d'))).toEqual({
+    a: { b: 'c"d' },
+  });
+  const read = readReply('```ui\n{"type": "badge", "text": "Done",}\n```');
+  expect(read.parts).toEqual([
+    { kind: "ui", nodes: [{ type: "badge", text: "Done" }] },
+  ] as never);
+  expect(read.broken).toEqual([]);
+  expect(read.problems).toEqual([
+    "Block 1: The block's JSON had a trailing comma, a comment or a missing closing bracket; it was mended.",
+  ]);
+});
+
+test("a component the catalog lacks is worth correcting; a prop left out is not", () => {
+  const unknown = readReply(fence({ type: "chart", title: "Spend" }));
+  expect(unknown.broken).toEqual([
+    {
+      block: 1,
+      problem:
+        'block > chart: there is no component "chart"; it is drawn as text.',
+    },
+  ]);
+  const prop = readReply(fence({ type: "badge", text: "Done", tone: "green" }));
+  expect(prop.broken).toEqual([]);
+  expect(prop.problems).toHaveLength(1);
+});
+
+test("a correction replaces only the blocks that were broken, in order", () => {
+  const answer = [
+    "Intro.",
+    fence({ type: "badge", text: "ok" }),
+    "Middle.",
+    "```ui\n{bad\n```",
+    "End.",
+  ].join("\n\n");
+  const broken = readReply(answer).broken;
+  expect(broken.map((b) => b.block)).toEqual([2]);
+  const fixed = spliceRepair(
+    answer,
+    broken,
+    'Sorry.\n\n```ui\n{"type": "badge", "text": "fixed"}\n```',
+  );
+  expect(readReply(fixed).parts).toEqual([
+    { kind: "markdown", text: "Intro." },
+    { kind: "ui", nodes: [{ type: "badge", text: "ok" }] },
+    { kind: "markdown", text: "Middle." },
+    { kind: "ui", nodes: [{ type: "badge", text: "fixed" }] },
+    { kind: "markdown", text: "End." },
+  ] as never);
+  // A lone block corrected without its fence still counts.
+  expect(
+    spliceRepair(answer, broken, '{"type": "tag", "text": "bare"}'),
+  ).toContain('```ui\n{"type": "tag", "text": "bare"}\n```');
+  // A correction with nothing in it leaves the reply as it was.
+  expect(spliceRepair(answer, broken, "I can't.")).toBe(answer);
+  expect(repairPrompt(broken)).toContain(
+    "Reply with only the corrected blocks, in this order: block 2.",
+  );
 });
 
 test("a component the catalog lacks is drawn as its text and children", () => {
@@ -143,13 +223,13 @@ test("props that are not valid are left out, and required ones fall back to text
   const read = nodes([
     { type: "link", text: "Local", url: "file:///etc/passwd" },
     { type: "badge", text: "Done", tone: "green" },
-    { type: "grid", columns: "3", children: [] },
+    { type: "grid", columns: "3", children: ["one"] },
     { type: "date", value: "2026-02-30" },
   ]);
   expect(read.nodes).toEqual([
     { type: "text", text: "Local" },
     { type: "badge", text: "Done" },
-    { type: "grid", columns: 3, children: [] },
+    { type: "grid", columns: 3, children: [{ type: "text", text: "one" }] },
   ] as never);
   expect(read.problems).toEqual([
     'block > link: url "file:///etc/passwd" is not valid; it is left out.',
@@ -190,6 +270,21 @@ test("long text is cut, and a block past its size is cut short", () => {
   expect(big.problems.at(-1)).toBe(
     `The block holds more than ${MAX_BLOCK_NODES} components; the rest are left out.`,
   );
+});
+
+test("a container with nothing in it is left out rather than drawn empty", () => {
+  const read = nodes([
+    { type: "section" },
+    { type: "section", title: "Done", children: [] },
+    { type: "badge", text: "kept" },
+  ]);
+  expect(read.nodes).toEqual([
+    { type: "section", title: "Done", children: [] },
+    { type: "badge", text: "kept" },
+  ] as never);
+  expect(read.problems).toEqual([
+    "block > section: section holds nothing; it is left out.",
+  ]);
 });
 
 test("a block with nothing to draw is a problem", () => {
@@ -264,10 +359,11 @@ async function replying(
     turn: { id: string; sessionId: string },
   ) => Promise<void>,
   channel?: { discordThreadId: string },
+  model?: Parameters<typeof chatModel>[0],
 ) {
   const directory = await mkdtemp(join(tmpdir(), "raphie-ui-blocks-"));
-  // The fixture model answers with the owner's own words.
-  const app = await Gateway.open({ directory, ...chatModel() });
+  // The fixture model answers with the owner's own words, unless told otherwise.
+  const app = await Gateway.open({ directory, ...chatModel(model) });
   try {
     const turn = await app.chats.send({
       source: channel ? "discord" : "web",
@@ -318,23 +414,98 @@ test("a reply with a UI block comes to clients as its parts; one without has non
   });
 }, 20_000);
 
-test("what could not be drawn as written is recorded with the reply", async () => {
-  const block = fence({
+/** A model that writes `first`, and `correction` when asked to correct it. */
+const correcting = (first: string, correction: string) => ({
+  answer: (texts: string[]) =>
+    texts
+      .at(-1)
+      ?.includes("Some UI blocks in your last reply could not be drawn")
+      ? correction
+      : first,
+});
+
+test("a broken block is corrected by the bot in the same turn before the owner sees it", async () => {
+  const broken = `Here.\n\n${fence({ type: "section", children: [{ type: "chart", title: "Spend" }] })}`;
+  const fixed = fence({
     type: "section",
-    children: [{ type: "chart", title: "Spend" }],
+    children: [{ type: "stat", label: "Spend", value: "$120" }],
   });
-  await replying(`Here.\n\n${block}`, async (app, turn) => {
-    const activity = (
-      await app.queries.session(app.actors.establish("web"), turn.sessionId)
-    ).activity;
-    const invalid = activity.find((e) => e.type === "ui.invalid");
-    expect(invalid?.runId).toBe(turn.id);
-    expect(JSON.parse(invalid!.detailsJson!)).toEqual({
-      problems: [
-        'Block 1: block > section > chart: there is no component "chart"; it is drawn as text.',
-      ],
-    });
-  });
+  await replying(
+    "Show my spend",
+    async (app, turn) => {
+      const owner = app.actors.establish("web");
+      const shown = (
+        await app.queries.history(owner, turn.sessionId)
+      ).items.find((t) => t.id === turn.id)!;
+      expect(shown.status).toBe("done");
+      expect(shown.replyParts).toEqual([
+        { kind: "markdown", text: "Here." },
+        {
+          kind: "ui",
+          nodes: [
+            {
+              type: "section",
+              children: [{ type: "stat", label: "Spend", value: "$120" }],
+            },
+          ],
+        },
+      ] as never);
+      const activity = (await app.queries.session(owner, turn.sessionId))
+        .activity;
+      const invalid = activity.find((e) => e.type === "ui.invalid")!;
+      expect(invalid.runId).toBe(turn.id);
+      expect(JSON.parse(invalid.detailsJson!)).toEqual({
+        problems: [
+          'Block 1: block > section > chart: there is no component "chart"; it is drawn as text.',
+        ],
+        corrected: true,
+        remaining: [],
+      });
+      // The repair round's model calls belong to the turn it corrects.
+      expect(
+        activity.filter(
+          (e) => e.type === "model.completed" && e.runId === turn.id,
+        ),
+      ).toHaveLength(2);
+    },
+    undefined,
+    correcting(broken, `\n${fixed}`),
+  );
+}, 20_000);
+
+test("a block still broken after its one correction is a line saying so", async () => {
+  const broken = 'Here.\n\n```ui\n{"type": "section" "title": "x"}\n```';
+  let rounds = 0;
+  await replying(
+    "Show my spend",
+    async (app, turn) => {
+      const owner = app.actors.establish("web");
+      const shown = (
+        await app.queries.history(owner, turn.sessionId)
+      ).items.find((t) => t.id === turn.id)!;
+      expect(shown.replyParts).toEqual([
+        { kind: "markdown", text: `Here.\n\n${NOT_SHOWN}` },
+      ]);
+      // One correction, never a second.
+      expect(rounds).toBe(2);
+      const invalid = (
+        await app.queries.session(owner, turn.sessionId)
+      ).activity.find((e) => e.type === "ui.invalid")!;
+      expect(JSON.parse(invalid.detailsJson!)).toMatchObject({
+        corrected: true,
+        remaining: [expect.stringMatching(/not valid JSON/)],
+      });
+    },
+    undefined,
+    {
+      answer: (texts) => {
+        rounds++;
+        return texts.at(-1)?.includes("could not be drawn")
+          ? '```ui\n{"still": broken}\n```'
+          : broken;
+      },
+    },
+  );
 }, 20_000);
 
 test("a channel chat reads a reply's UI blocks as text", async () => {

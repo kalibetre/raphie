@@ -149,6 +149,36 @@ function fixtureUi(input: string): string | null {
   };
   const block = (value: unknown) =>
     `\`\`\`ui\n${JSON.stringify(value, null, 2)}\n\`\`\``;
+  // Raphie asks for the blocks it could not draw: the fixture corrects both.
+  if (/Some UI blocks in your last reply could not be drawn/.test(input))
+    return [
+      block({
+        type: "section",
+        title: "Spend by month",
+        children: [
+          {
+            type: "grid",
+            columns: 2,
+            children: [
+              { type: "stat", label: "October", value: "$412" },
+              { type: "stat", label: "November", value: "$388", tone: "good" },
+            ],
+          },
+          {
+            type: "row",
+            children: [
+              "Plain words in a row",
+              { type: "badge", text: "kept", tone: "good" },
+            ],
+          },
+        ],
+      }),
+      block({
+        type: "section",
+        title: "Fixed",
+        children: ["This block was not valid JSON."],
+      }),
+    ].join("\n\n");
   if (/ui broken/i.test(input))
     return [
       "One block used a component that does not exist, and one is not valid JSON.",
@@ -166,7 +196,7 @@ function fixtureUi(input: string): string | null {
           },
         ],
       }),
-      '```ui\n{"type": "section",}\n```',
+      '```ui\n{"type": "section" "title": "Missing a comma"}\n```',
     ].join("\n\n");
   if (!/ui blocks/i.test(input)) return null;
   return [

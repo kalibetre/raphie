@@ -41,6 +41,8 @@ export function chatModel(
     notes?: (transcript: string) => void;
     /** Raphie's own summary fails, so Pi writes one instead. */
     failNotes?: boolean;
+    /** The reply to each request, from its owner messages in order; the echo otherwise. */
+    answer?: (texts: string[]) => string;
   } = {},
 ) {
   const models = createModels();
@@ -121,11 +123,13 @@ export function chatModel(
     if (noting) options.notes?.(texts.join("\n"));
     const answer = noting
       ? "## Commitments\n- Fixture notes of the earlier messages."
-      : !options.contextWindow
-        ? texts.join(" | ")
-        : summarizing
-          ? "Fixture summary of the earlier messages."
-          : `Noted: ${texts.at(-1)?.slice(0, 40) ?? ""}`;
+      : options.answer
+        ? options.answer(texts)
+        : !options.contextWindow
+          ? texts.join(" | ")
+          : summarizing
+            ? "Fixture summary of the earlier messages."
+            : `Noted: ${texts.at(-1)?.slice(0, 40) ?? ""}`;
     const input = options.contextWindow
       ? Math.ceil(JSON.stringify(context.messages).length / 4)
       : 1;

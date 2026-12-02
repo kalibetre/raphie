@@ -26,7 +26,13 @@ Two things need you today: the 14:00 clashes with your 1:1, and AF-512's CI is r
 - **The catalog lives in `@raphie/contracts`, as one definition (`UI_CATALOG`).** Each component has a `type`, its props, where it may stand and the children it accepts. The same definition produces the node types both clients render, the runtime's validation, and the catalog section of Raphie's instructions for every bot. Nothing is described twice, so the prompt cannot drift from what clients draw.
 - **Props say what something means, never how it looks.** Tones, sizes and colours are enums that each client maps to its own theme in light and dark. A bot cannot set a colour, a size in pixels, a font or a style.
 - **The runtime parses; clients only draw.** The runtime turns each block into a validated tree that is part of the message, in the contracts. Web and desktop render the same tree, so the two clients stay at parity, and the desktop app, which is native Rust, needs no parser of its own.
-- **Invalid input degrades instead of failing.** A node with an unknown `type` is drawn as its `text` and children, as plain text. An unknown prop is dropped. A block that is not valid JSON is shown as a code block. The reply always reads, and every problem is recorded in the activity journal (`ui.invalid`) with the block, so we can measure how often a bot strays.
+- **The owner never sees a broken block.** What a bot gets wrong is handled in three layers, cheapest first:
+  1. **Mended without the bot.** Trailing commas, comments and a missing closing bracket at the end are fixed before the JSON is read.
+  2. **Corrected by the bot, once, in the same turn.** When a block still cannot be read, or uses a component that is not in the catalog, is out of place or lacks a prop it needs, the runtime asks the bot for only the corrected blocks before the turn completes, and splices them into the reply. The owner sees the placeholder until then. It is one round per reply, never a loop; a prop left out is not worth one. The round runs as the turn it corrects, so its model calls count toward that turn.
+  3. **Left out with a line saying so.** A block that is still unreadable is replaced by "Part of this reply couldn't be shown." A component that is still unknown is drawn as its text and children, and an unknown prop is dropped.
+
+  Everything the bot wrote that was not drawn as written is recorded in the activity journal (`ui.invalid`), with whether a correction was asked for and what remained after it, so we can measure how often bots stray.
+
 - **A UI block is drawn once it is complete.** While the reply streams, an unfinished block shows as a placeholder, never as half-parsed JSON.
 - **Every component has a text form.** Telegram, Slack and Discord cannot draw UI blocks, so each node writes itself as markdown or plain text: a section becomes a heading and its rows a list.
 - **The prose around a block says what matters, and never repeats it.** A block is the answer's detail; the sentences before it are the answer. Raphie's instructions say so next to the catalog, as `show_card`'s result does today.
@@ -108,5 +114,4 @@ Images are not a component: a bot sends a file or image with `send_file`, which 
 
 ## Open questions
 
-- Whether to add a one-step repair, which sends only an invalid block back to the bot with the error and the valid types. Decide after `ui.invalid` shows how often it is needed.
 - Whether a UI block should be able to show a chart. Left out until there is a reply that needs one.
