@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { chmod, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
+import { JSON_RPC_ERROR_CODES, McpError } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import type { BotMcpConnection, SaveMcpConnection } from "@raphie/contracts";
 
@@ -28,6 +29,22 @@ import { gatewayApps } from "./gateway-apps.ts";
 
 /** How often a connected gateway is asked for its apps again. */
 const APPS_REFRESH_MS = 60 * 60_000;
+
+/** How often connections that failed or stopped answering are tried again. */
+const RECONNECT_MS = 60_000;
+
+/** Whether a server still answers its connection; one without ping counts. */
+async function answers(client: McpClient) {
+  try {
+    await client.ping?.();
+    return true;
+  } catch (error) {
+    return (
+      error instanceof McpError &&
+      error.code === JSON_RPC_ERROR_CODES.methodNotFound
+    );
+  }
+}
 
 type Entry = {
   id: string;
@@ -58,6 +75,8 @@ export class BotMcp {
   private oauth = new Map<string, McpOAuth>();
   private closed = false;
   private refresh?: ReturnType<typeof setInterval>;
+  private retry?: ReturnType<typeof setInterval>;
+  private reconnecting = false;
 
   private constructor(
     db: Database,
@@ -125,6 +144,11 @@ export class BotMcp {
         APPS_REFRESH_MS,
       );
       service.refresh.unref();
+      service.retry = setInterval(
+        () => void service?.reconnect().catch(() => {}),
+        RECONNECT_MS,
+      );
+      service.retry.unref();
       return service;
     } catch (error) {
       if (service) await service.close();
@@ -269,6 +293,65 @@ export class BotMcp {
           continue;
         client.apps = apps;
         changed = true;
+      }
+      if (changed && !this.closed) this.publish();
+    });
+  }
+
+  /**
+   * Connects again each enabled connection that failed to connect or whose
+   * server stopped answering, so a server that was down comes back without
+   * the owner. One that still fails is left out of the bot's tools rather
+   * than offered dead. Skipped while the bot is working: it changes its tools.
+   */
+  async reconnect() {
+    if (this.closed || this.reconnecting) return;
+    this.reconnecting = true;
+    try {
+      await this.reconnectStale();
+    } finally {
+      this.reconnecting = false;
+    }
+  }
+
+  private async reconnectStale() {
+    // Connected outside the gate: it also admits the owner's messages,
+    // which must not wait on a server that is down.
+    const attempts = await Promise.all(
+      this.entries.map(async (entry) => {
+        const old = this.clients.get(entry.id);
+        if (
+          !entry.enabled ||
+          (old && (await answers(old))) ||
+          // A connection waiting for the owner to authorize stays waiting.
+          (!old && this.oauth.get(entry.id)?.authorizationUrl)
+        )
+          return undefined;
+        const fresh = await this.connect(entry).catch(() => undefined);
+        return { entry, old, fresh };
+      }),
+    );
+    const stale = attempts.filter((attempt) => attempt !== undefined);
+    if (!stale.length) return;
+    await this.options.gate.run(async () => {
+      const busy = this.closed || (await this.options.busy());
+      let changed = false;
+      for (const { entry, old, fresh } of stale) {
+        // The owner may have changed the connection meanwhile.
+        if (
+          busy ||
+          !entry.enabled ||
+          !this.entries.includes(entry) ||
+          this.clients.get(entry.id) !== old ||
+          (!old && !fresh)
+        ) {
+          await fresh?.close().catch(() => {});
+          continue;
+        }
+        if (fresh) this.clients.set(entry.id, fresh);
+        else this.clients.delete(entry.id);
+        changed = true;
+        await old?.close().catch(() => {});
       }
       if (changed && !this.closed) this.publish();
     });
@@ -449,6 +532,7 @@ export class BotMcp {
   async close() {
     this.closed = true;
     clearInterval(this.refresh);
+    clearInterval(this.retry);
     await Promise.allSettled(
       [...this.oauth.values()].map((oauth) => oauth.close()),
     );
