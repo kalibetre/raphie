@@ -687,22 +687,96 @@ fn finished_replies_show_their_tools_time_and_cost() {
 
         click(&mut rt, "rd-steps-toggle-t2");
         let text = screen_text(&rt);
-        // What it did, in its words; the tools wait behind a toggle.
+        // What it did, in its words; the tools are in Activity, not here.
         assert!(
             text.contains("Used read_file") && text.contains("Docs · search"),
             "{text}"
         );
-        assert!(rt.find("rd-step-op-1").is_none(), "tools start folded");
-        click(&mut rt, "rd-technical-t2");
-        assert!(
-            !screen_text(&rt).contains("notes/rust.md"),
-            "details start folded"
-        );
-        click(&mut rt, "rd-step-toggle-op-1");
-        assert!(screen_text(&rt).contains("notes/rust.md"));
+        assert!(rt.find("rd-step-op-1").is_none(), "no tools in the chat");
+        assert!(!text.contains("notes/rust.md"), "{text}");
+        assert!(text.contains("View in activity"), "{text}");
         click(&mut rt, "rd-steps-toggle-t2");
-        assert!(rt.find("rd-step-op-1").is_none());
+        assert!(rt.find("rd-steps-activity-t2").is_none());
     }
+}
+
+#[test]
+fn a_replys_steps_open_its_events_in_activity() {
+    let mut rt = render(scenes::conversation, false);
+    let bot_id = rt.state.model.bot_id.clone().expect("a bot");
+    click(&mut rt, "rd-steps-toggle-t2");
+    click(&mut rt, "rd-steps-activity-t2");
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::LoadBotActivity {
+            bot_id: bot_id.clone(),
+            run: Some("t2".into()),
+        })
+    );
+    // Events loaded for all of the bot's activity are not this run's.
+    deliver(
+        &mut rt,
+        Event::BotActivity {
+            bot_id: bot_id.clone(),
+            run: None,
+            items: scenes::bot_events(),
+        },
+    );
+    assert_eq!(
+        element(&rt, "rd-activity-status").text.as_deref(),
+        Some("Loading activity…")
+    );
+    deliver(
+        &mut rt,
+        Event::BotActivity {
+            bot_id: bot_id.clone(),
+            run: Some("t2".into()),
+            items: scenes::bot_events(),
+        },
+    );
+    let text = screen_text(&rt);
+    assert!(text.contains("One reply’s events"), "{text}");
+    assert!(rt.find("rd-activity-focus").is_some());
+    // Asking again keeps to the run.
+    rt.update(|ui, _| {
+        ui.refresh_inspection(1000.0);
+    });
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::LoadBotActivity {
+            bot_id: bot_id.clone(),
+            run: Some("t2".into()),
+        })
+    );
+    click(&mut rt, "rd-activity-show-all");
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::LoadBotActivity {
+            bot_id: bot_id.clone(),
+            run: None,
+        })
+    );
+    assert!(rt.state.activity_focus.is_none());
+}
+
+#[test]
+fn activity_unfolds_the_step_a_reply_named() {
+    let mut rt = render_sized(scenes::settings_account, false, (1280.0, 1600.0));
+    rt.update(|ui, _| ui.open_run_activity("run-320", Some("call-88".into())));
+    settle(&mut rt);
+    deliver(
+        &mut rt,
+        Event::BotActivity {
+            bot_id: "default".into(),
+            run: Some("run-320".into()),
+            items: scenes::bot_events(),
+        },
+    );
+    // The step's failure is unfolded without a press.
+    assert!(screen_text(&rt).contains("\"error\": \"timeout\""));
+    // And folds like any row.
+    click(&mut rt, "rd-event-4103");
+    assert!(!screen_text(&rt).contains("\"error\": \"timeout\""));
 }
 
 #[test]
@@ -745,11 +819,10 @@ fn a_finished_reply_shows_no_step_as_running() {
     // The second call's end is missing from the journal, as when a nested
     // call leaves with its caller.
     for dark in [false, true] {
-        // The scene opens the steps; the tools wait behind a toggle.
-        let mut rt = render(scenes::tools_unfinished, dark);
-        click(&mut rt, "rd-technical-t2");
+        // The scene opens the steps.
+        let rt = render(scenes::tools_unfinished, dark);
         let text = screen_text(&rt);
-        assert!(text.contains("finished"), "{text}");
+        assert!(!text.contains("in progress"), "{text}");
         assert!(!text.contains("running"), "{text}");
     }
 }
@@ -1685,7 +1758,8 @@ fn activity_lists_events_newest_first_and_filters_and_exports_them() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::LoadBotActivity {
-            bot_id: "default".into()
+            bot_id: "default".into(),
+            run: None,
         })
     );
     assert_eq!(
@@ -1706,6 +1780,7 @@ fn activity_lists_events_newest_first_and_filters_and_exports_them() {
         &mut rt,
         Event::BotActivity {
             bot_id: "default".into(),
+            run: None,
             items: scenes::bot_events(),
         },
     );
@@ -1713,6 +1788,7 @@ fn activity_lists_events_newest_first_and_filters_and_exports_them() {
         element(&rt, "rd-activity-count").text.as_deref(),
         Some("4 events")
     );
+    assert!(rt.find("rd-activity-focus").is_none());
     // Newest first: the last event the runtime listed is the first row.
     let text = screen_text(&rt);
     let newest = text.find("model completed").expect("the newest event");

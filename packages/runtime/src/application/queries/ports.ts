@@ -25,10 +25,12 @@ export interface ClientQueries {
     limit?: number,
   ): Promise<Page<SessionTurn>>;
   approvals(actor: ActorContext, id: string): Promise<SessionApproval[]>;
+  /** The bot's activity journal, or with `run`, only that run's events. */
   activity(
     actor: ActorContext,
     before?: string,
     limit?: number,
+    run?: string,
   ): Promise<Page<SessionActivity>>;
   resolveLegacy(actor: ActorContext, id: number): Promise<string>;
 }

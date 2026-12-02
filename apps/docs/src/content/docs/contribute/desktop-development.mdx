@@ -178,7 +178,7 @@ The web's root font size is 14 px, so its Tailwind rem sizes are 14/16 of their 
 
 Tests catch silent drift: `avatar.rs`, `projections.rs` and `model_library.rs` compare against values printed by the web's TypeScript, and `tests/screens.rs` checks page colours against the tokens in both themes. To compare by eye, put `scripts/snapshots.sh` output beside the web workspace at 1280×800.
 
-The app differs from the web on purpose where a control would be dead (no UI plugins page), where security calls for it (one provider form open at a time, so at most one typed key is in memory, and channel forms that drop typed tokens when you leave the page instead of holding you on it), and where the platform helps (system notifications, dropping files on the conversation).
+The app differs from the web on purpose where a control would be dead (no UI plugins page), where security calls for it (one provider form open at a time, so at most one typed key is in memory, and channel forms that drop typed tokens when you leave the page instead of holding you on it), where the platform helps (system notifications, dropping files on the conversation), and where it has no use (Activity opened from a reply unfolds the step it names but does not scroll to it, since one reply's events fit on the page).
 
 ## Keep the contracts in sync
 

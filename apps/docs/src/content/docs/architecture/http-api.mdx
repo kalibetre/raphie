@@ -181,10 +181,10 @@ Secrets are write-only: keys and tokens are accepted but never returned.
 
 ### Inspection
 
-| Method | Path                                            | Purpose                                   |
-| ------ | ----------------------------------------------- | ----------------------------------------- |
-| GET    | `/inspection/activity?before=<event>&limit=100` | Page through the bot's activity journal   |
-| GET    | `/diagnostics/traces?hours=1`                   | Trace spans for the last 1, 6 or 24 hours |
+| Method | Path                                                      | Purpose                                                                                              |
+| ------ | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| GET    | `/inspection/activity?before=<event>&limit=100&run=<run>` | Page through the bot's activity journal; `run` keeps one run's events, with its approvals' execution |
+| GET    | `/diagnostics/traces?hours=1`                             | Trace spans for the last 1, 6 or 24 hours                                                            |
 
 ### Compatibility routes
 

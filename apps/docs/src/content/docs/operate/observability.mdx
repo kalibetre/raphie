@@ -11,14 +11,14 @@ Raphie records what it does in two separate places. **Activity** is the durable 
 
 ## Which one to use
 
-|                   | Activity                                                                       | Diagnostics                                                        |
-| ----------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| Answers           | What happened in this session or bot: model, tool, approval and recovery steps | How long things took, where they failed, how many tokens they used |
-| Where to see it   | Tool steps under each reply in a session; **Settings → Activity** for a bot    | **Settings → Diagnostics**, one page for every bot                 |
-| Stored in         | Each bot's execution database                                                  | `traces.sqlite` in the data directory, shared by all bots          |
-| Kept for          | The latest 5,000 events per bot, across restarts                               | 48 hours, at most 100,000 spans                                    |
-| Can be turned off | No; recovery depends on it                                                     | Yes, with **Collect diagnostic traces**                            |
-| Delivery          | Written in the same transaction as the work it describes                       | Best effort; spans can be lost                                     |
+|                   | Activity                                                                                      | Diagnostics                                                        |
+| ----------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Answers           | What happened in this session or bot: model, tool, approval and recovery steps                | How long things took, where they failed, how many tokens they used |
+| Where to see it   | **Settings → Activity** for a bot; **View in activity** under a reply for that reply's events | **Settings → Diagnostics**, one page for every bot                 |
+| Stored in         | Each bot's execution database                                                                 | `traces.sqlite` in the data directory, shared by all bots          |
+| Kept for          | The latest 5,000 events per bot, across restarts                                              | 48 hours, at most 100,000 spans                                    |
+| Can be turned off | No; recovery depends on it                                                                    | Yes, with **Collect diagnostic traces**                            |
+| Delivery          | Written in the same transaction as the work it describes                                      | Best effort; spans can be lost                                     |
 
 Neither shows private model reasoning. Activity and traces are independent: old Activity is never converted into traces, and Diagnostics never falls back to Activity.
 

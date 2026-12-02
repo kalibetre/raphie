@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { activityId } from "../../domains/activity/presentation/activity-focus";
 import {
   isSection,
   type Section,
@@ -16,6 +17,10 @@ export const Route = createFileRoute("/sessions/$sessionId")({
     message?: string;
     /** A work item to show under Settings → Work. */
     item?: string;
+    /** A run whose events Settings → Activity shows. */
+    run?: string;
+    /** The step of that run to open, by the id its events carry. */
+    step?: string;
   } => ({
     bot:
       typeof search.bot === "string" && /^[a-zA-Z0-9-]{1,80}$/.test(search.bot)
@@ -45,6 +50,8 @@ export const Route = createFileRoute("/sessions/$sessionId")({
       /^w-[0-9]{1,9}$/.test(search.item)
         ? search.item
         : undefined,
+    run: activityId(search, search.run),
+    step: search.run ? activityId(search, search.step) : undefined,
   }),
   component: SessionPage,
 });

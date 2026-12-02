@@ -201,9 +201,10 @@ pub enum Event {
         bot_id: String,
         hours: u8,
     },
-    /// A bot's most recent durable events.
+    /// A bot's most recent durable events, or one run's when `run` is set.
     BotActivity {
         bot_id: String,
+        run: Option<String>,
         items: Vec<ActivityEvent>,
     },
     BotActivityFailed {
@@ -887,6 +888,8 @@ pub struct Model {
     pub traces: TraceView,
     /// Each bot's most recent events, once loaded.
     pub activity: HashMap<String, Vec<ActivityEvent>>,
+    /// The run each bot's loaded events belong to, or `None` for all of them.
+    pub activity_runs: HashMap<String, Option<String>>,
     /// The bot whose events could not be loaded. Events loaded before stay.
     pub activity_failed: Option<String>,
     /// The telemetry switch is being changed.
@@ -1060,6 +1063,7 @@ impl Default for Model {
             delete_bot_error: None,
             traces: TraceView::default(),
             activity: HashMap::new(),
+            activity_runs: HashMap::new(),
             activity_failed: None,
             setting_telemetry: false,
             telemetry_error: None,
@@ -1352,10 +1356,11 @@ impl Model {
                 data,
             } => self.traces.loaded(&bot_id, hours, *data),
             Event::TracesFailed { bot_id, hours } => self.traces.load_failed(&bot_id, hours),
-            Event::BotActivity { bot_id, items } => {
+            Event::BotActivity { bot_id, run, items } => {
                 if self.activity_failed.as_deref() == Some(bot_id.as_str()) {
                     self.activity_failed = None;
                 }
+                self.activity_runs.insert(bot_id.clone(), run);
                 self.activity.insert(bot_id, items);
             }
             Event::BotActivityFailed { bot_id } => self.activity_failed = Some(bot_id),

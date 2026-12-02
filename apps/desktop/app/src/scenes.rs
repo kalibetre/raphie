@@ -201,6 +201,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-activity", settings_activity),
     ("settings-activity-empty", settings_activity_empty),
     ("settings-activity-loading", settings_activity_loading),
+    ("settings-activity-run", settings_activity_run),
 ];
 
 const ORIGIN: &str = "https://raphie.example.ts.net";
@@ -868,6 +869,7 @@ fn open_activity(ui: &mut Ui, events: Option<Vec<ActivityEvent>>) {
     if let Some(items) = events {
         ui.model.apply(Event::BotActivity {
             bot_id: "default".into(),
+            run: None,
             items,
         });
     }
@@ -887,6 +889,18 @@ pub fn settings_activity_empty(ui: &mut Ui) {
 /// Activity before the events have arrived.
 pub fn settings_activity_loading(ui: &mut Ui) {
     open_activity(ui, None);
+}
+
+/// Activity opened from a reply's steps: one run's events, its failed step
+/// unfolded and marked.
+pub fn settings_activity_run(ui: &mut Ui) {
+    settings_account(ui);
+    ui.open_run_activity("run-320", Some("call-88".into()));
+    ui.model.apply(Event::BotActivity {
+        bot_id: "default".into(),
+        run: Some("run-320".into()),
+        items: bot_events(),
+    });
 }
 
 /// Made-up jobs in the states a card can show: recurring and active with a

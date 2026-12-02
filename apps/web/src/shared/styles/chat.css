@@ -449,20 +449,24 @@
   .did-rejected .did-note {
     color: var(--error);
   }
-  .steps-technical {
-    border: 0;
-    background: transparent;
-    padding: 0;
+  .steps-activity {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     color: var(--muted-foreground);
     font-size: 12px;
     text-decoration: underline;
     text-underline-offset: 3px;
   }
-  .steps-technical:hover {
+  .steps-activity:hover {
     color: var(--foreground);
   }
-  .steps-detail .steps-list {
-    justify-self: stretch;
+  .steps-said-only {
+    display: grid;
+    gap: 6px;
+  }
+  .steps-said-only .did-said {
+    margin: 0;
   }
   .message-assistant .steps {
     display: block;

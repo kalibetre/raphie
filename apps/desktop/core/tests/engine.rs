@@ -887,8 +887,27 @@ fn traces_activity_telemetry_and_exports() {
     assert!(driver.model.traces.failed && driver.model.traces.data.is_some());
     host.with(|h| h.traces_down = false);
 
-    driver.send(Command::LoadBotActivity { bot_id: bot_id() });
-    driver.until("the activity", |m, _| m.activity.contains_key("default"));
+    driver.send(Command::LoadBotActivity {
+        bot_id: bot_id(),
+        run: Some("run 1".into()),
+    });
+    driver.until("one run's activity", |m, _| {
+        m.activity_runs.get("default") == Some(&Some("run 1".into()))
+    });
+    host.with(|h| {
+        let asked = h
+            .requests
+            .iter()
+            .any(|seen| seen.path.ends_with("&run=run%201"));
+        assert!(asked, "the run is part of the request, encoded");
+    });
+    driver.send(Command::LoadBotActivity {
+        bot_id: bot_id(),
+        run: None,
+    });
+    driver.until("the activity", |m, _| {
+        m.activity_runs.get("default") == Some(&None)
+    });
     let event = driver.model.activity["default"][0].clone();
     assert_eq!(event.kind, "model.completed");
     assert_eq!(

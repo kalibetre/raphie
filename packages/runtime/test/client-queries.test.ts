@@ -165,6 +165,30 @@ test("headless HTTP client submits, pages, observes, disconnects, approves and r
     const retry = await post("/api/sessions/messages", input);
     assert.deepEqual(await retry.json(), receipt);
     assert.equal(calls.length, 1);
+    // One run's events include the approval's execution, which has no run.
+    const run = reconnected.turns.at(-1)!.id;
+    const ofRun = (await (
+      await fetch(`${http.url}/api/inspection/activity?run=${run}`, {
+        headers: { "x-raphie-client": "web" },
+      })
+    ).json()) as Page<SessionObservation["activity"][number]>;
+    assert.ok(ofRun.items.some((e) => e.type === "tool.started"));
+    assert.ok(
+      ofRun.items.some(
+        (e) => e.type === "action.completed" && e.operationId === proposal.id,
+      ),
+    );
+    assert.ok(
+      ofRun.items.every(
+        (e) => e.runId === run || e.operationId === proposal.id,
+      ),
+    );
+    const none = (await (
+      await fetch(`${http.url}/api/inspection/activity?run=missing`, {
+        headers: { "x-raphie-client": "web" },
+      })
+    ).json()) as Page<unknown>;
+    assert.deepEqual(none, { items: [], next: null });
   } finally {
     await http.close();
     await app.close();
