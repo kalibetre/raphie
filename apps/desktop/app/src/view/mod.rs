@@ -40,6 +40,7 @@ mod settings;
 mod setup;
 mod sign_in;
 mod steps;
+mod ui_blocks;
 mod viewer;
 mod welcome;
 mod work_tab;

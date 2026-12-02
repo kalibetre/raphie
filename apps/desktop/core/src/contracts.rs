@@ -911,6 +911,10 @@ pub struct SessionTurn {
     /// Set while the message waits behind the run in progress.
     #[serde(default)]
     pub queue_mode: Option<QueueMode>,
+    /// The reply in order, when it was written with a UI block: its
+    /// markdown and each block's components. Absent when it is only markdown.
+    #[serde(default)]
+    pub reply_parts: Option<Vec<ReplyPart>>,
 }
 
 /// `TurnFailure` in `packages/contracts/src/index.ts`: why a reply ended
@@ -2564,6 +2568,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reply_parts_decode_and_unknown_components_are_left_out() {
+        let parts: Vec<ReplyPart> = serde_json::from_value(serde_json::json!([
+            { "kind": "markdown", "text": "Two need you." },
+            { "kind": "ui", "nodes": [{
+                "type": "section", "title": "Review", "omitted": 2,
+                "children": [
+                    { "type": "row", "children": [
+                        { "type": "key", "text": "#88" },
+                        { "type": "badge", "text": "CI failing", "tone": "bad" }
+                    ] },
+                    { "type": "table", "columns": ["A"], "children": [
+                        { "type": "table-row", "children": [{ "type": "text", "text": "x" }] }
+                    ] },
+                    { "type": "chart-from-the-future", "points": [1, 2] }
+                ]
+            }] },
+            { "kind": "video" }
+        ]))
+        .unwrap();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[2], ReplyPart::Unknown);
+        let ReplyPart::Ui { nodes } = &parts[1] else {
+            panic!("expected a UI part");
+        };
+        let UiNode::Section {
+            children, omitted, ..
+        } = &nodes[0]
+        else {
+            panic!("expected a section");
+        };
+        assert_eq!(*omitted, Some(2));
+        assert!(matches!(&children[0], UiNode::Row { children, .. }
+            if children[1] == UiNode::Badge { text: "CI failing".into(), tone: CardTone::Bad }));
+        assert!(matches!(&children[1], UiNode::Table { children, .. }
+            if matches!(children[0], UiNode::TableRow { .. })));
+        assert_eq!(children[2], UiNode::Unknown);
+    }
+
+    #[test]
     fn a_slack_save_leaves_out_the_tokens_it_keeps() {
         let ids = vec!["U012AB3CD".to_owned()];
         let keep = SaveSlackBody {
@@ -2750,4 +2793,199 @@ mod tests {
         .expect("an unknown kind of card parses");
         assert_eq!(newer.body, CardBody::Unknown);
     }
+}
+
+/// `ReplyPart` in `packages/contracts/src/sessions/ui-blocks.ts`: one part of
+/// a reply written with UI blocks, in order.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ReplyPart {
+    Markdown {
+        text: String,
+    },
+    Ui {
+        nodes: Vec<UiNode>,
+    },
+    /// A kind of part this version cannot draw.
+    #[serde(other)]
+    Unknown,
+}
+
+/// `UiLink`: a link out of a UI block. Always http or https.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct UiLink {
+    pub text: String,
+    pub url: String,
+}
+
+/// `UiMore`: what a section leaves out, and where to see it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct UiMore {
+    pub text: String,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+/// `UiNode` in `packages/contracts/src/sessions/ui-blocks.ts`: one checked
+/// component of a UI block, by its `type`. The runtime checked it against the
+/// catalog, so every field present is valid. Tones and colours share the
+/// card enums, which hold the same names. A component this version does not
+/// know decodes to `Unknown` and is not drawn.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum UiNode {
+    Section {
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        url: Option<String>,
+        #[serde(default)]
+        source: Option<String>,
+        #[serde(default)]
+        warning: Option<String>,
+        #[serde(default)]
+        more: Option<UiMore>,
+        #[serde(default)]
+        children: Vec<UiNode>,
+        #[serde(default)]
+        omitted: Option<u32>,
+    },
+    Stack {
+        #[serde(default)]
+        children: Vec<UiNode>,
+        #[serde(default)]
+        omitted: Option<u32>,
+    },
+    Row {
+        #[serde(default)]
+        source: Option<String>,
+        #[serde(default)]
+        children: Vec<UiNode>,
+    },
+    Grid {
+        columns: u8,
+        #[serde(default)]
+        children: Vec<UiNode>,
+    },
+    Divider,
+    Heading {
+        text: String,
+    },
+    Text {
+        text: String,
+        #[serde(default)]
+        tone: Option<CardTone>,
+    },
+    Meta {
+        text: String,
+    },
+    Code {
+        text: String,
+        #[serde(default)]
+        language: Option<String>,
+    },
+    Link {
+        text: String,
+        url: String,
+    },
+    Badge {
+        text: String,
+        #[serde(default)]
+        tone: CardTone,
+    },
+    Tag {
+        text: String,
+    },
+    Key {
+        text: String,
+    },
+    People {
+        names: Vec<String>,
+    },
+    Date {
+        value: String,
+        #[serde(default)]
+        due: bool,
+    },
+    Progress {
+        done: u32,
+        total: u32,
+    },
+    Stat {
+        label: String,
+        value: String,
+        #[serde(default)]
+        tone: Option<CardTone>,
+    },
+    Field {
+        label: String,
+        #[serde(default)]
+        children: Vec<UiNode>,
+    },
+    Checklist {
+        #[serde(default)]
+        children: Vec<UiNode>,
+        #[serde(default)]
+        omitted: Option<u32>,
+    },
+    Step {
+        text: String,
+        #[serde(default)]
+        done: bool,
+    },
+    Table {
+        columns: Vec<String>,
+        #[serde(default)]
+        children: Vec<UiNode>,
+        #[serde(default)]
+        omitted: Option<u32>,
+    },
+    TableRow {
+        #[serde(default)]
+        children: Vec<UiNode>,
+    },
+    Timeline {
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        children: Vec<UiNode>,
+        #[serde(default)]
+        omitted: Option<u32>,
+    },
+    Event {
+        title: String,
+        /// ISO 8601 with its UTC offset, or a date for an all-day event.
+        start: String,
+        #[serde(default)]
+        end: Option<String>,
+        #[serde(default)]
+        url: Option<String>,
+        #[serde(default)]
+        source: Option<String>,
+        #[serde(default)]
+        link: Option<UiLink>,
+    },
+    Board {
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        url: Option<String>,
+        #[serde(default)]
+        children: Vec<UiNode>,
+        #[serde(default)]
+        omitted: Option<u32>,
+    },
+    Column {
+        title: String,
+        #[serde(default)]
+        color: CardColor,
+        #[serde(default)]
+        count: Option<u32>,
+        #[serde(default)]
+        children: Vec<UiNode>,
+        #[serde(default)]
+        omitted: Option<u32>,
+    },
+    #[serde(other)]
+    Unknown,
 }

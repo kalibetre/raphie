@@ -102,6 +102,8 @@ pub const SCENES: &[Scene] = &[
     ("card-board-narrow", card_board_narrow),
     ("card-item", card_item),
     ("card-linked", card_linked),
+    ("ui-blocks", ui_blocks),
+    ("ui-blocks-writing", ui_blocks_writing),
     ("command-approval", command_approval),
     ("settings-account", settings_account),
     ("settings-account-unreachable", settings_account_unreachable),
@@ -2788,6 +2790,152 @@ pub fn streaming(ui: &mut Ui) {
                 turn("t2", -1_000, "And tomorrow?", None, "pending"),
             ],
             Some("Tomorrow, start with the **review**, then"),
+            "writing",
+            vec![],
+            vec![activity(
+                1,
+                -900,
+                "t2",
+                None,
+                "model.started",
+                "model started",
+                json!({}),
+            )],
+        ),
+    );
+}
+
+/// A reply composed with UI blocks, as the fixture's "ui blocks" message
+/// shows it on the web: every component of the catalog.
+pub fn ui_blocks(ui: &mut Ui) {
+    let now = now_ms();
+    let day = |offset: i64, clock: Option<&str>| {
+        let date = chrono::DateTime::from_timestamp_millis(now + offset * 86_400_000)
+            .map(|at| at.format("%Y-%m-%d").to_string())
+            .unwrap_or_default();
+        clock.map_or(date.clone(), |clock| format!("{date}T{clock}:00Z"))
+    };
+    let mut reply = turn(
+        "t1",
+        -30_000,
+        "Show me ui blocks",
+        Some("Two pull requests need you."),
+        "done",
+    );
+    reply["replyParts"] = json!([
+        { "kind": "markdown", "text": "Two pull requests need you, and **AF-512's CI is red**." },
+        { "kind": "ui", "nodes": [{
+            "type": "section", "title": "Waiting on your review",
+            "url": "https://github.com/pulls/review-requested", "source": "GitHub",
+            "warning": "Bitbucket could not be read: its token has expired.",
+            "more": { "text": "and 4 more on GitHub", "url": "https://github.com/pulls" },
+            "children": [
+                { "type": "row", "children": [
+                    { "type": "key", "text": "#88" },
+                    { "type": "link", "text": "Fix token refresh after reconnect",
+                      "url": "https://github.com/acme/api/pull/88" },
+                    { "type": "badge", "text": "CI failing", "tone": "bad" },
+                    { "type": "people", "names": ["Mara Tesfaye"] },
+                    { "type": "meta", "text": "3d" }
+                ] },
+                { "type": "row", "children": [
+                    { "type": "key", "text": "#91" },
+                    { "type": "link", "text": "Cache board queries",
+                      "url": "https://github.com/acme/api/pull/91" },
+                    { "type": "badge", "text": "Passing", "tone": "good" },
+                    { "type": "tag", "text": "perf" },
+                    { "type": "progress", "done": 2, "total": 3 },
+                    { "type": "meta", "text": "5h" }
+                ] }
+            ]
+        }] },
+        { "kind": "markdown", "text": "This week so far:" },
+        { "kind": "ui", "nodes": [{ "type": "grid", "columns": 3, "children": [
+            { "type": "stat", "label": "Merged", "value": "12", "tone": "good" },
+            { "type": "stat", "label": "Open", "value": "7" },
+            { "type": "stat", "label": "Failing", "value": "1", "tone": "bad" }
+        ] }] },
+        { "kind": "ui", "nodes": [{ "type": "table", "columns": ["Check", "Result", "Took"], "children": [
+            { "type": "table-row", "children": [
+                { "type": "text", "text": "lint" },
+                { "type": "badge", "text": "passing", "tone": "good" },
+                { "type": "meta", "text": "38s" } ] },
+            { "type": "table-row", "children": [
+                { "type": "text", "text": "unit tests" },
+                { "type": "badge", "text": "2 failed", "tone": "bad" },
+                { "type": "meta", "text": "4m 12s" } ] }
+        ] }] },
+        { "kind": "ui", "nodes": [{ "type": "timeline", "title": "Your next two days", "children": [
+            { "type": "event", "title": "Standup", "start": day(0, Some("06:30")),
+              "end": day(0, Some("06:45")), "source": "Work",
+              "link": { "text": "Join", "url": "https://meet.example.com/abc" } },
+            { "type": "event", "title": "Dentist", "start": day(0, Some("11:00")),
+              "end": day(0, Some("12:00")), "source": "Personal",
+              "url": "https://calendar.example.com/e/1" },
+            { "type": "event", "title": "Holiday", "start": day(1, None) },
+            { "type": "event", "title": "Sprint review", "start": day(1, Some("12:00")),
+              "end": day(1, Some("13:00")), "source": "Work" }
+        ] }] },
+        { "kind": "ui", "nodes": [{ "type": "board", "title": "AF board",
+            "url": "https://example.atlassian.net/boards/7", "children": [
+            { "type": "column", "title": "In progress", "color": "blue", "children": [
+                { "type": "row", "children": [
+                    { "type": "key", "text": "AF-512" },
+                    { "type": "link", "text": "Retry failed webhook deliveries",
+                      "url": "https://example.atlassian.net/browse/AF-512" },
+                    { "type": "date", "value": day(-2, None), "due": true },
+                    { "type": "people", "names": ["Kalkidan Betre", "Mara Tesfaye"] }
+                ] } ] },
+            { "type": "column", "title": "Review", "color": "purple", "count": 4, "children": [
+                { "type": "row", "children": [
+                    { "type": "key", "text": "AF-498" },
+                    { "type": "link", "text": "Export audit log as CSV",
+                      "url": "https://example.atlassian.net/browse/AF-498" },
+                    { "type": "tag", "text": "backend" }
+                ] } ] },
+            { "type": "column", "title": "Done", "color": "green", "children": [] }
+        ] }] },
+        { "kind": "ui", "nodes": [{ "type": "section",
+            "title": "AF-512 · Retry failed webhook deliveries",
+            "url": "https://example.atlassian.net/browse/AF-512", "children": [
+            { "type": "field", "label": "Status", "children": [
+                { "type": "badge", "text": "In progress", "tone": "attention" } ] },
+            { "type": "field", "label": "Assignee", "children": [
+                { "type": "people", "names": ["Kalkidan Betre"] },
+                { "type": "text", "text": "Kalkidan Betre" } ] },
+            { "type": "field", "label": "Due", "children": [
+                { "type": "date", "value": day(1, None), "due": true } ] },
+            { "type": "text", "text": "Deliveries that fail with a 5xx are dropped. Retry them with backoff, up to five times, and record each attempt." },
+            { "type": "checklist", "children": [
+                { "type": "step", "text": "Store failed deliveries", "done": true },
+                { "type": "step", "text": "Retry with exponential backoff", "done": true },
+                { "type": "step", "text": "Show attempts in the admin page" } ] },
+            { "type": "code", "language": "sh", "text": "bun test packages/webhooks --filter retry" }
+        ] }] }
+    ]);
+    let seen = observation(
+        "Show me ui blocks",
+        vec![reply],
+        None,
+        "idle",
+        vec![],
+        finished_activity(),
+    );
+    open(ui, "s-3", seen);
+}
+
+/// A reply still being written: its UI block is a placeholder until the
+/// reply is complete.
+pub fn ui_blocks_writing(ui: &mut Ui) {
+    open(
+        ui,
+        "s-1",
+        observation(
+            "Show me ui blocks",
+            vec![turn("t2", -1_000, "Show me ui blocks", None, "pending")],
+            Some(
+                "Two pull requests need you.\n\n```ui\n{\"type\": \"section\", \"title\": \"Waiting",
+            ),
             "writing",
             vec![],
             vec![activity(

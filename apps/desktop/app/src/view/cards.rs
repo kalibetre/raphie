@@ -988,7 +988,7 @@ fn item(
 }
 
 /// One row of a card, tall enough to press with a thumb.
-fn line(key: &str) -> El {
+pub(super) fn line(key: &str) -> El {
     row()
         .key(key.to_owned())
         .w_full()
@@ -1001,19 +1001,19 @@ fn line(key: &str) -> El {
 }
 
 /// The small parts of a row, on one line that wraps when it must.
-fn meta() -> El {
+pub(super) fn meta() -> El {
     row().w_full().gaps(2.0, 6.0).center_y().flex_wrap()
 }
 
 /// Small quiet text: a key, a detail, a time, a count.
-fn small(words: String, t: &Theme) -> El {
+pub(super) fn small(words: String, t: &Theme) -> El {
     text(words)
         .font(font(12.0, 400.0))
         .color(t.muted_foreground)
 }
 
 /// An item's title, linked when it has a page. It wraps rather than cuts.
-fn title(key: &str, words: &str, url: Option<&str>, ink: Color) -> El {
+pub(super) fn title(key: &str, words: &str, url: Option<&str>, ink: Color) -> El {
     let name = text(words.to_owned())
         .font(font(14.0, 400.0))
         .color(ink)
@@ -1026,7 +1026,7 @@ fn title(key: &str, words: &str, url: Option<&str>, ink: Color) -> El {
     }
 }
 
-fn badge(label: &str, tone: CardTone, t: &Theme) -> El {
+pub(super) fn badge(label: &str, tone: CardTone, t: &Theme) -> El {
     let (ink, fill) = match tone {
         CardTone::Good => (t.accent, t.accent_soft),
         CardTone::Attention => (t.attention, t.attention_soft),
@@ -1041,7 +1041,7 @@ fn badge(label: &str, tone: CardTone, t: &Theme) -> El {
 }
 
 /// A due date: a badge when it is close or past, plain words otherwise.
-fn due(date: &str, today: i64, t: &Theme) -> El {
+pub(super) fn due(date: &str, today: i64, t: &Theme) -> El {
     let due = due_label(date, today);
     if due.soon {
         badge(&due.label, due.tone, t)
@@ -1050,7 +1050,7 @@ fn due(date: &str, today: i64, t: &Theme) -> El {
     }
 }
 
-fn tag(label: &str, t: &Theme) -> El {
+pub(super) fn tag(label: &str, t: &Theme) -> El {
     row().px(6.0).radius(5.0).border(1.0, t.border).child(
         text(label.to_owned())
             .font(font(11.0, 400.0))
@@ -1059,7 +1059,7 @@ fn tag(label: &str, t: &Theme) -> El {
 }
 
 /// A checklist's progress: a short bar and "2/5".
-fn progress(progress: CardProgress, t: &Theme) -> El {
+pub(super) fn progress(progress: CardProgress, t: &Theme) -> El {
     let share = if progress.total == 0 {
         0.0
     } else {
@@ -1087,7 +1087,7 @@ fn progress(progress: CardProgress, t: &Theme) -> El {
 }
 
 /// Who has it: their initials, named for a screen reader.
-fn people(names: &[String], t: &Theme) -> El {
+pub(super) fn people(names: &[String], t: &Theme) -> El {
     let mut faces = row()
         .role("img")
         .label(format!("Assigned to {}", names.join(", ")))
@@ -1112,7 +1112,7 @@ fn people(names: &[String], t: &Theme) -> El {
 }
 
 /// A second link beside a row, such as a meeting's "Join".
-fn second(key: &str, second: &CardLink, t: &Theme) -> El {
+pub(super) fn second(key: &str, second: &CardLink, t: &Theme) -> El {
     let url = second.url.clone();
     button(t, Kind::Outline, Size::Small, None, &second.label)
         .key(format!("{key}-link"))
@@ -1156,7 +1156,7 @@ fn bars(of: &[usize], names: &[String], past: bool, t: &Theme) -> El {
 }
 
 /// A group's, column's or day's heading on the muted band, with its count.
-fn heading(label: String, count: Option<u32>, t: &Theme) -> El {
+pub(super) fn heading(label: String, count: Option<u32>, t: &Theme) -> El {
     let words = |words: String| {
         text(words)
             .font(font(12.0, 500.0))
@@ -1176,18 +1176,18 @@ fn heading(label: String, count: Option<u32>, t: &Theme) -> El {
     band
 }
 
-fn rule(t: &Theme) -> El {
+pub(super) fn rule(t: &Theme) -> El {
     col().h(1.0).w_full().fill(t.border).a11y_hidden()
 }
 
-fn out_arrow(t: &Theme) -> El {
+pub(super) fn out_arrow(t: &Theme) -> El {
     icon(&icons::ARROW_UP_RIGHT, 12.0)
         .color(t.muted_foreground)
         .a11y_hidden()
 }
 
 /// Makes `e` open `url` in the owner's browser.
-fn link(e: El, key: String, name: &str, url: &str) -> El {
+pub(super) fn link(e: El, key: String, name: &str, url: &str) -> El {
     let url = url.to_owned();
     e.key(key)
         .role("link")
