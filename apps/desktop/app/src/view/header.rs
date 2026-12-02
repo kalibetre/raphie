@@ -36,9 +36,9 @@ pub fn header(s: &Ui, look: &Look) -> El {
         )
     } else {
         let button = if s.roster_open {
-            icon_button(t, &icons::CHEVRONS_LEFT, 16.0, "Hide sidebar (⌘B)")
+            icon_button(t, &icons::CHEVRONS_LEFT, 16.0, "Collapse sidebar (⌘B)")
         } else {
-            icon_button(t, &icons::CHEVRONS_RIGHT, 16.0, "Show sidebar (⌘B)")
+            icon_button(t, &icons::CHEVRONS_RIGHT, 16.0, "Expand sidebar (⌘B)")
         };
         pressable(button.key("rd-toggle-roster"), true, |s: &mut Ui| {
             s.roster_open = !s.roster_open;
@@ -84,11 +84,15 @@ pub fn header(s: &Ui, look: &Look) -> El {
         );
     }
 
-    // With the roster hidden, the bar starts right of the window's buttons.
+    // With the roster folded to a rail, the bar starts right of the
+    // window's buttons.
     let left = if s.roster_open && !narrow {
         24.0
-    } else {
+    } else if narrow {
         (look.lights + 16.0).max(24.0)
+    } else {
+        // The rail is there; the window's buttons may reach past it.
+        (look.lights + 16.0 - super::roster::RAIL).max(24.0)
     };
     row()
         .key("rd-header")

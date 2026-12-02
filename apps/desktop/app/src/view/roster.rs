@@ -201,6 +201,178 @@ pub fn roster(s: &Ui, look: &Look) -> El {
         .child(footer(s, look))
 }
 
+/// How wide the roster is when it is folded to a rail of avatars.
+pub const RAIL: f32 = 64.0;
+
+/// The roster folded to a rail: what waits on the owner, each teammate and
+/// "Add a teammate" as avatars named on hover, then the brand mark and the
+/// gear. The web's collapsed `.bot-roster`.
+pub fn rail(s: &Ui, look: &Look) -> El {
+    let t = &look.theme;
+    let mut list = col().w_full().px(8.0).gap(2.0);
+    for bot in &s.model.bots {
+        list = list.child(rail_bot(s, bot, look));
+    }
+    list = list.child(rail_add(t));
+    let bots_list = col()
+        .key("rd-bots")
+        .role("navigation")
+        .label("Your team")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(list);
+    let brand = tone_of("#b5c99b").unwrap_or_else(|| look.tones.of("default"));
+    col()
+        .key("rd-rail")
+        .w(RAIL)
+        .h_full()
+        .pb(14.0)
+        .fill(t.sidebar)
+        .border_sides([0.0, 1.0, 0.0, 0.0], t.border)
+        // The window's buttons sit over this band and reach past the rail.
+        .child(
+            row()
+                .w_full()
+                .h(if look.lights > 0.0 { 44.0 } else { 14.0 })
+                .window_drag(),
+        )
+        .children(rail_requests(s, look))
+        .child(bots_list)
+        .child(
+            col()
+                .key("rd-account")
+                .w_full()
+                .mt(12.0)
+                .gap(10.0)
+                .items_center()
+                .child(bot_avatar("default", brand, MARK))
+                .child(
+                    icon_button(t, &icons::SETTINGS, GEAR, "Settings (⌘,)")
+                        .key("rd-settings")
+                        .on_press(|s: &mut Ui| s.open_settings(None)),
+                ),
+        )
+}
+
+/// What waits on the owner on the rail: each teammate's avatar on the
+/// request's tint, the line on hover.
+fn rail_requests(s: &Ui, look: &Look) -> Option<El> {
+    let t = &look.theme;
+    let mut waiting: Vec<(&BotProfile, WaitingOnOwner)> = s
+        .model
+        .bots
+        .iter()
+        .filter_map(|bot| Some((bot, waiting_on_owner(&s.sessions_of(&bot.id))?)))
+        .collect();
+    if waiting.is_empty() {
+        return None;
+    }
+    waiting.sort_by_key(|(_, waiting)| std::cmp::Reverse(waiting.last_at));
+    let mut list = col()
+        .key("rd-requests")
+        .role("region")
+        .label("Needs you")
+        .w_full()
+        .px(8.0)
+        .pb(14.0)
+        .gap(6.0);
+    for (bot, waiting) in waiting.into_iter().take(3) {
+        let headline = waiting_line(&bot.name, waiting.questions, waiting.approvals);
+        let card = row()
+            .key(format!("rd-request-{}", bot.id))
+            .role("button")
+            .label(format!("{headline}: {}", waiting.title))
+            .help(headline)
+            .w_full()
+            .py(7.0)
+            .center()
+            .radius(10.0)
+            .fill(t.attention_soft.mix(t.card, 0.45))
+            .border(1.0, t.attention.mix(t.border, 0.65))
+            .child(bot_avatar(&bot.id, look.tones.of(&bot.id), 30.0));
+        let (bot_id, session_id) = (bot.id.clone(), waiting.session.id.clone());
+        list = list.child(pressable(card, true, move |s: &mut Ui| {
+            s.open_conversation(&bot_id, &session_id)
+        }));
+    }
+    Some(list)
+}
+
+fn rail_bot(s: &Ui, bot: &BotProfile, look: &Look) -> El {
+    let t = &look.theme;
+    let selected = s.model.bot_id.as_deref() == Some(bot.id.as_str());
+    let status = presence(s, &bot.id);
+    let id = bot.id.clone();
+    let row = row()
+        .key(format!("rd-bot-{}", bot.id))
+        .role("button")
+        .label(format!("{}, {}", bot.name, status.label()))
+        .help(format!("{} · {}", bot.name, status.label()))
+        .w_full()
+        .py(7.0)
+        .center()
+        .radius(9.0)
+        .child(avatar_with_presence(bot, status, selected, look));
+    let row = if selected {
+        row.fill(t.hover)
+    } else {
+        row.hover(t.hover.alpha(0.55))
+    };
+    pressable(row, true, move |s: &mut Ui| s.choose_bot(&id))
+}
+
+fn rail_add(t: &Theme) -> El {
+    let row = row()
+        .key("rd-add-teammate")
+        .role("button")
+        .label("Add a teammate")
+        .help("Add a teammate")
+        .w_full()
+        .py(7.0)
+        .center()
+        .radius(9.0)
+        .hover(t.hover.alpha(0.55))
+        .child(add_icon(t));
+    pressable(row, true, |s: &mut Ui| s.open_settings(Some(Page::NewBot)))
+}
+
+/// A bot's avatar with its presence dot on the corner, ringed in the row's
+/// colour.
+fn avatar_with_presence(bot: &BotProfile, status: Presence, selected: bool, look: &Look) -> El {
+    let t = &look.theme;
+    row()
+        .size(30.0, 30.0)
+        .center()
+        .child(bot_avatar(&bot.id, look.tones.of(&bot.id), 30.0))
+        .child(
+            el().key(format!("rd-bot-{}-presence", bot.id))
+                .size(10.0, 10.0)
+                .radius(5.0)
+                .fill(status.dot(t))
+                .border(2.0, if selected { t.hover } else { t.sidebar })
+                .absolute(21.0, 21.0)
+                .a11y_hidden(),
+        )
+}
+
+/// The plus in a muted circle, "Add a teammate"'s avatar.
+fn add_icon(t: &Theme) -> El {
+    row()
+        .size(30.0, 30.0)
+        .center()
+        .radius(15.0)
+        .fill(t.muted)
+        .child(
+            icon(&icons::PLUS, 15.0)
+                .color(t.muted_foreground)
+                .a11y_hidden(),
+        )
+}
+
 /// What waits on the owner, one line per teammate, newest first.
 fn requests(s: &Ui, look: &Look) -> Option<El> {
     let t = &look.theme;
@@ -259,7 +431,6 @@ fn requests(s: &Ui, look: &Look) -> Option<El> {
 
 fn bot_row(s: &Ui, bot: &BotProfile, look: &Look) -> El {
     let t = &look.theme;
-    let tone = look.tones.of(&bot.id);
     let selected = s.model.bot_id.as_deref() == Some(bot.id.as_str());
     let status = presence(s, &bot.id);
     let id = bot.id.clone();
@@ -273,22 +444,7 @@ fn bot_row(s: &Ui, bot: &BotProfile, look: &Look) -> El {
         .gap(12.0)
         .center_y()
         .radius(9.0)
-        .child(
-            row()
-                .size(30.0, 30.0)
-                .center()
-                .child(bot_avatar(&bot.id, tone, 30.0))
-                // A presence dot on the corner, ringed in the row's colour.
-                .child(
-                    el().key(format!("rd-bot-{}-presence", bot.id))
-                        .size(10.0, 10.0)
-                        .radius(5.0)
-                        .fill(status.dot(t))
-                        .border(2.0, if selected { t.hover } else { t.sidebar })
-                        .absolute(21.0, 21.0)
-                        .a11y_hidden(),
-                ),
-        )
+        .child(avatar_with_presence(bot, status, selected, look))
         .child(
             col()
                 .grow(1.0)
@@ -324,18 +480,7 @@ fn add_row(t: &Theme) -> El {
         .center_y()
         .radius(9.0)
         .hover(t.hover.alpha(0.55))
-        .child(
-            row()
-                .size(30.0, 30.0)
-                .center()
-                .radius(15.0)
-                .fill(t.muted)
-                .child(
-                    icon(&icons::PLUS, 15.0)
-                        .color(t.muted_foreground)
-                        .a11y_hidden(),
-                ),
-        )
+        .child(add_icon(t))
         .child(one_line(
             "Add a teammate",
             font(13.0, 400.0),
