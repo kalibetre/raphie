@@ -29,26 +29,30 @@ function text(message: UserMessage) {
         .join("");
 }
 
-test("summary thresholds scale with the window, and a large one works in at most 64k", () => {
+test("summary thresholds scale with the window, and a large one works in 60% of it, up to 256k", () => {
   // Where a summary starts in the background.
   const start = (window: number) => {
     const policy = compactionPolicy(window);
     return window - policy.reserveTokens - policy.backgroundTokens;
   };
-  // A bot's one chat never ends, so a large window is not filled: every
-  // message would pay for it.
+  // A bot's one chat never ends, so a large window is not filled to the end,
+  // but it is used: a fixed working size summarizes every few turns.
   expect(compactionPolicy(1_000_000)).toEqual({
     reserveTokens: 16_384,
-    keepRecentTokens: 20_000,
-    backgroundTokens: 919_616,
+    keepRecentTokens: 100_000,
+    backgroundTokens: 727_616,
   });
-  for (const window of [1_000_000, 200_000, 128_000])
-    expect(start(window)).toBe(64_000);
+  // A very large window stops at 256k, so each message stays affordable.
+  expect(start(1_000_000)).toBe(256_000);
   expect(compactionPolicy(200_000)).toEqual({
     reserveTokens: 16_384,
     keepRecentTokens: 20_000,
-    backgroundTokens: 119_616,
+    backgroundTokens: 63_616,
   });
+  expect(start(200_000)).toBe(120_000);
+  expect(start(128_000)).toBe(76_800);
+  // A medium window still works in at least 64k.
+  expect(start(100_000)).toBe(64_000);
   // A small window keeps its share, and room between keeping and summarizing.
   const small = compactionPolicy(32_000);
   expect(small).toEqual({

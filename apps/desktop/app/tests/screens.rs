@@ -469,12 +469,17 @@ fn a_bot_without_a_model_asks_for_one_instead_of_a_chat() {
 }
 
 #[test]
-fn the_roster_opens_and_closes() {
+fn the_roster_folds_to_a_rail_of_avatars_and_opens_again() {
     let mut rt = render(scenes::new_conversation, false);
     click(&mut rt, "rd-toggle-roster");
     assert!(rt.find("rd-roster").is_none());
+    // Folded, each teammate stays as an avatar that still opens its chat.
+    assert!(rt.find("rd-rail").is_some());
+    assert!(rt.find("rd-add-teammate").is_some());
+    assert!(rt.find("rd-settings").is_some());
     click(&mut rt, "rd-toggle-roster");
     assert!(rt.find("rd-roster").is_some());
+    assert!(rt.find("rd-rail").is_none());
 }
 
 #[test]

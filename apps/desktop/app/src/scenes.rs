@@ -115,6 +115,7 @@ pub const SCENES: &[Scene] = &[
     ("dev-build", dev_build),
     ("nightly-build", nightly_build),
     ("nightly-build-narrow", nightly_build_narrow),
+    ("roster-rail", roster_rail),
     ("settings-about-nightly", settings_about_nightly),
     ("settings-profile", settings_profile),
     ("settings-profile-edited", settings_profile_edited),
@@ -402,6 +403,13 @@ pub fn nightly_build(ui: &mut Ui) {
 pub fn nightly_build_narrow(ui: &mut Ui) {
     nightly_build(ui);
     ui.roster_width = crate::state::ROSTER_MIN;
+}
+
+/// The roster folded to a rail of avatars, with a teammate waiting on the
+/// owner.
+pub fn roster_rail(ui: &mut Ui) {
+    approval(ui);
+    ui.roster_open = false;
 }
 
 /// Settings → About in a nightly release.

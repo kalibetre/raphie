@@ -790,8 +790,10 @@ impl Ui {
 
     /// The width of the pane beside the roster: the window's in a narrow one.
     pub fn main_width(&self) -> f32 {
-        if self.narrow() || !self.roster_open {
+        if self.narrow() {
             self.workspace_width
+        } else if !self.roster_open {
+            self.workspace_width - crate::view::roster::RAIL
         } else {
             self.workspace_width - self.visible_roster_width()
         }
