@@ -1,8 +1,11 @@
+import { Link } from "@tanstack/react-router";
 // Disclosure of observed tool work inside one reply. Settled work is one quiet
-// line in the bot's words; opening it lists what the bot did, and the tools,
-// arguments and timings wait behind "Technical details". A pending approval
-// forces it open because it needs the owner.
+// line in the bot's words; opening it lists what the bot did, with a link to
+// the run's events under Settings → Activity for the tools, arguments and
+// results. A pending approval forces it open with each call's arguments,
+// because the owner decides on them.
 import {
+  ArrowRight,
   Check,
   ChevronRight,
   CircleAlert,
@@ -55,6 +58,7 @@ const icons = {
 
 export function ToolSteps({
   steps,
+  runId,
   working,
   activeLabel,
   elapsed,
@@ -62,6 +66,8 @@ export function ToolSteps({
   notes = true,
 }: {
   steps: ToolStep[];
+  /** The run the steps belong to, whose events Settings → Activity shows. */
+  runId?: string;
   working: boolean;
   activeLabel?: string;
   elapsed?: string;
@@ -81,13 +87,26 @@ export function ToolSteps({
     step.connection ? names.get(step.connection) : undefined;
   const needsYou = steps.some((s) => stepState(s, working) === "pending");
   const [open, setOpen] = useState(false);
-  const [technical, setTechnical] = useState(false);
-  // How the bot works shows only in the details, unless it went wrong.
+  // How the bot works shows only in Activity, unless it went wrong.
   const did = steps.filter(
     (s) => !isPlumbing(s) || stepState(s, working) !== "done",
   );
   const said = notes ? steps.filter((s) => s.note) : [];
-  if (!working && !needsYou && !did.length && !said.length) return null;
+  if (!working && !needsYou && !did.length)
+    // Nothing to summarize: what the bot said on the way is all there is.
+    return said.length ? (
+      <section className="steps steps-said-only" aria-label="Tool activity">
+        {said.map((step) => (
+          <p key={step.id} className="did-said">
+            {step.note}
+          </p>
+        ))}
+      </section>
+    ) : null;
+  // A step that went wrong is the one worth opening in Activity.
+  const wrong = steps.find((s) =>
+    ["uncertain", "rejected"].includes(stepState(s, working)),
+  );
   const first = steps[0]?.startedAt;
   const last = Math.max(...steps.map((s) => s.doneAt ?? s.startedAt));
   const label = needsYou
@@ -174,20 +193,21 @@ export function ToolSteps({
                 ])}
               </ul>
             )}
-            <button
-              className="steps-technical"
-              aria-expanded={technical}
-              onClick={() => setTechnical(!technical)}
-            >
-              {technical ? "Hide technical details" : "Technical details"}
-            </button>
-            {technical && (
-              <TechnicalSteps
-                steps={steps}
-                working={working}
-                decide={decide}
-                service={service}
-              />
+            {runId && (
+              <Link
+                className="steps-activity"
+                to="."
+                search={(prev) => ({
+                  ...prev,
+                  view: "settings",
+                  section: "activity",
+                  run: runId,
+                  step: wrong ? (wrong.approval?.id ?? wrong.id) : undefined,
+                })}
+              >
+                {wrong ? "See what happened in activity" : "View in activity"}
+                <ArrowRight size={12} aria-hidden="true" />
+              </Link>
             )}
           </div>
         ))}

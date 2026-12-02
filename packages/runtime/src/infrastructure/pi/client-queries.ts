@@ -117,6 +117,27 @@ function pageSize(limit = 50) {
   return limit;
 }
 
+/**
+ * One run's events: those it recorded, and the execution events of the
+ * approvals it asked for, which carry the approval id and no run.
+ */
+function ofRun<
+  E extends { runId: string | null; operationId: string | null; type: string },
+>(events: E[], run: string) {
+  const approvals = new Set(
+    events.flatMap((e) =>
+      e.runId === run && e.type === "approval.requested" && e.operationId
+        ? [e.operationId]
+        : [],
+    ),
+  );
+  return events.filter(
+    (e) =>
+      e.runId === run ||
+      (!e.runId && e.operationId !== null && approvals.has(e.operationId)),
+  );
+}
+
 export class PiClientQueries implements ClientQueries {
   private readonly app: QuerySource;
 
@@ -331,14 +352,21 @@ export class PiClientQueries implements ClientQueries {
       }));
   }
 
-  async activity(actor: ActorContext, before?: string, limit = 100) {
+  async activity(
+    actor: ActorContext,
+    before?: string,
+    limit = 100,
+    run?: string,
+  ) {
     const size = pageSize(limit);
     this.app.actors.require(actor);
     if (actor.source !== "web")
       throw new InputError("Inspection requires a client interface.", 403);
     const chats = await this.app.chats.state();
     const ids = new Map(chats.conversations.map((c) => [c.id, c.sessionId]));
-    const events = (await this.app.harness.snapshot(Activity, context))!.events;
+    const journal = (await this.app.harness.snapshot(Activity, context))!
+      .events;
+    const events = run ? ofRun(journal, run) : journal;
     const end = before
       ? events.findIndex((e) => String(e.id) === before)
       : events.length;

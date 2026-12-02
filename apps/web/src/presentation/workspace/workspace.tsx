@@ -76,6 +76,8 @@ export function Workspace({
   skill,
   message,
   item,
+  run,
+  step,
 }: {
   sessionId?: string;
   legacyConversationId?: number;
@@ -87,6 +89,10 @@ export function Workspace({
   message?: string;
   /** A work item to show when `section` is Work. */
   item?: string;
+  /** A run whose events show when `section` is Activity. */
+  run?: string;
+  /** The step of that run to open in Activity. */
+  step?: string;
 }) {
   const { workspace } = useBackend();
   const api = workspace.api;
@@ -482,7 +488,13 @@ export function Workspace({
                 enabled={enabled}
                 setEnabled={setEnabled}
                 traces={<Diagnostics bots={inbox.bots.data?.items ?? []} />}
-                activity={<BotActivity />}
+                activity={
+                  <BotActivity
+                    run={run}
+                    step={step}
+                    onShowAll={() => openSettings("activity")}
+                  />
+                }
                 onParent={(next) => selectSettings(workspace.botId, next)}
               />
             </SettingsMain>
