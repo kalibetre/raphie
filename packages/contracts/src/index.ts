@@ -286,7 +286,6 @@ export type {
   CardSteps,
   CardTimelineItem,
   CardTone,
-  SessionCard,
 } from "./sessions/cards.ts";
 
 export type {

@@ -1,19 +1,17 @@
-//! A card the bot showed under its reply, as the web's `ShownCard` draws
-//! it: rows, a day's events, a board's columns or one task opened up, with
-//! links out. Read-only.
+//! A timeline in a reply, drawn as the day it describes, as the web's
+//! `DayView` draws it: what is on now or next, the day at a glance, free
+//! time and overlaps, each calendar in its colour, with links out. Its other
+//! helpers draw the small parts UI blocks share. Read-only.
 //!
-//! In sync with `apps/web/src/shared/styles/cards.css`. Like the web's, the
-//! layout is a phone's at every width: a row is a title that wraps over one
-//! line of small parts, never fixed columns.
+//! In sync with `apps/web/src/domains/conversations/presentation/day-view.tsx`
+//! and `apps/web/src/shared/styles/cards.css`. Like the web's, the layout is
+//! a phone's at every width.
 
 use raphie_core::cards::{
     ScheduleDay, ScheduleNext, ScheduleStrip, TimelineRow, due_label, duration, initials, schedule,
 };
-use raphie_core::contracts::{
-    Card, CardBody, CardColumn, CardEvent, CardField, CardGroup, CardLink, CardProgress, CardRow,
-    CardSteps, CardTone, SessionCard,
-};
-use rune::{Color, Cursor, El, Span, Tx, col, el, icon, row, text};
+use raphie_core::contracts::{CardEvent, CardLink, CardProgress, CardTimelineItem, CardTone};
+use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 
 use super::Look;
 use crate::format;
@@ -22,15 +20,23 @@ use crate::state::Ui;
 use crate::theme::{Theme, font};
 use crate::widgets::{Kind, Size, button};
 
-pub fn card(s: &Ui, shown: &SessionCard, now: i64, look: &Look) -> El {
+/// A timeline the runtime laid out, as a UI block hands it over.
+pub struct DayView<'a> {
+    /// Names it among the reply's parts.
+    pub id: &'a str,
+    pub title: &'a str,
+    pub warning: Option<&'a str>,
+    /// The calendars its events came from.
+    pub sources: &'a [String],
+    pub items: &'a [CardTimelineItem],
+    /// When the reply was said: what the schedule is read as of.
+    pub at: i64,
+}
+
+pub fn day_view(s: &Ui, view: &DayView, now: i64, look: &Look) -> El {
     let t = &look.theme;
-    let card = &shown.card;
-    let id = &shown.id;
-    let today = format::local_day(now);
-    let days = match &card.body {
-        CardBody::Timeline { items } => schedule(items, now, format::local_day, format::hour_at),
-        _ => Vec::new(),
-    };
+    let id = view.id;
+    let days = schedule(view.items, now, format::local_day, format::hour_at);
     // A schedule of one day is headed by that day, read from its events.
     let single = match days.as_slice() {
         [day] => Some(day),
@@ -39,7 +45,7 @@ pub fn card(s: &Ui, shown: &SessionCard, now: i64, look: &Look) -> El {
     let mut body = col()
         .key(format!("rd-card-{id}"))
         .role("group")
-        .label(card.title.clone())
+        .label(view.title.to_owned())
         // As wide as the conversation: a row wraps, so width only helps.
         .w_full()
         .mt(8.0)
@@ -48,30 +54,15 @@ pub fn card(s: &Ui, shown: &SessionCard, now: i64, look: &Look) -> El {
         .fill(t.card)
         .border(1.0, t.border)
         .clip_rounded(12.0)
-        .child(head(shown, single, now, t));
-    if card.sources.len() > 1 {
+        .child(head(view, single, now, t));
+    if view.sources.len() > 1 {
         let mut line = legend("Sources");
-        for (position, name) in card.sources.iter().enumerate() {
+        for (position, name) in view.sources.iter().enumerate() {
             line = line.child(legend_item(t.source(position), name, None, t));
         }
         body = body.child(line);
     }
-    if !card.stats.is_empty() {
-        let mut stats = row().w_full().px(12.0).pb(10.0).gaps(6.0, 20.0).flex_wrap();
-        for stat in &card.stats {
-            stats = stats.child(
-                col()
-                    .child(
-                        text(stat.value.clone())
-                            .font(font(18.0, 600.0).lh(23.5))
-                            .color(t.foreground),
-                    )
-                    .child(small(stat.label.clone(), t)),
-            );
-        }
-        body = body.child(stats);
-    }
-    if let Some(warning) = &card.warning {
+    if let Some(warning) = view.warning {
         body = body.child(rule(t)).child(
             row()
                 .w_full()
@@ -79,7 +70,7 @@ pub fn card(s: &Ui, shown: &SessionCard, now: i64, look: &Look) -> El {
                 .py(6.0)
                 .fill(t.attention_soft)
                 .child(
-                    text(warning.clone())
+                    text(warning.to_owned())
                         .font(font(12.5, 400.0))
                         .color(t.attention)
                         .wrap()
@@ -88,49 +79,16 @@ pub fn card(s: &Ui, shown: &SessionCard, now: i64, look: &Look) -> El {
                 ),
         );
     }
-    body = match &card.body {
-        CardBody::List { groups } => list(body, id, card, groups, today, t),
-        CardBody::Timeline { .. } => {
-            let several = days.len() > 1;
-            days.iter().fold(body, |body, day| {
-                schedule_day(body, s, id, card, day, several, now, t)
-            })
-        }
-        CardBody::Board { columns } => board(body, id, card, columns, today, t),
-        CardBody::Item {
-            fields,
-            body: about,
-            steps,
-            ..
-        } => item(body, id, fields, about.as_deref(), steps.as_ref(), today, t),
-        // A kind of card this version cannot draw still shows its heading.
-        CardBody::Unknown => body,
-    };
-    if let Some(more) = &card.more {
-        let line = text(more.label.clone())
-            .font(font(12.5, 400.0))
-            .color(t.muted_foreground)
-            .wrap()
-            .shrink()
-            .min_w(0.0);
-        let mut foot = row().w_full().px(12.0).py(10.0).gap(4.0).center_y();
-        foot = match &more.url {
-            Some(url) => foot
-                .child(link(line, format!("rd-card-{id}-more"), &more.label, url))
-                .child(out_arrow(t)),
-            None => foot.child(line),
-        };
-        body = body.child(rule(t)).child(foot);
-    }
-    body
+    let several = days.len() > 1;
+    days.iter().fold(body, |body, day| {
+        schedule_day(body, s, id, view.sources, day, several, now, t)
+    })
 }
 
-/// The title, linked when the card has a page, over where and when it was
-/// read. A one-day schedule is headed by its day, with how full it is.
-fn head(shown: &SessionCard, single: Option<&ScheduleDay>, now: i64, t: &Theme) -> El {
-    let card = &shown.card;
-    let heading = single.map_or_else(|| card.title.clone(), day_name);
-    let title = text(heading.clone())
+/// The title, or the day of a one-day schedule, over when it was read.
+fn head(view: &DayView, single: Option<&ScheduleDay>, now: i64, t: &Theme) -> El {
+    let heading = single.map_or_else(|| view.title.to_owned(), day_name);
+    let title = text(heading)
         .font(if single.is_some() {
             font(17.0, 600.0)
         } else {
@@ -140,58 +98,20 @@ fn head(shown: &SessionCard, single: Option<&ScheduleDay>, now: i64, t: &Theme) 
         .wrap()
         .shrink()
         .min_w(0.0);
-    let mut name = row().w_full().gap(4.0).center_y().min_w(0.0);
-    // Linked work's title opens it in its own app, such as a T3 Code thread.
-    let opens = card
-        .open
-        .as_ref()
-        .and_then(|open| crate::work::linked_href(Some(&open.url)).map(|url| (open, url)));
-    name = match (&card.url, opens) {
-        (Some(url), _) => name
-            .child(link(
-                title,
-                format!("rd-card-{}-title", shown.id),
-                &heading,
-                url,
-            ))
-            .child(out_arrow(t)),
-        (None, Some((open, url))) => {
-            let url = url.to_owned();
-            name.child(
-                title
-                    .key(format!("rd-card-{}-title", shown.id))
-                    .role("link")
-                    .label(format!("{heading} ({})", open.label))
-                    .focusable(true)
-                    .cursor(Cursor::Pointer)
-                    .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_linked(&url, tx)),
-            )
-            .child(out_arrow(t))
-        }
-        (None, None) => name.child(title),
-    };
-    let read = if format::is_today(shown.created_at, now) {
-        format::clock(shown.created_at)
+    let read = if format::is_today(view.at, now) {
+        format::clock(view.at)
     } else {
-        format!(
-            "{}, {}",
-            format::month_day(shown.created_at),
-            format::clock(shown.created_at)
-        )
+        format!("{}, {}", format::month_day(view.at), format::clock(view.at))
     };
-    let mut about = String::new();
-    if let CardBody::Item { key: Some(key), .. } = &card.body {
-        about.push_str(&format!("{key} · "));
-    }
-    if let [only] = card.sources.as_slice() {
-        about.push_str(&format!("{only} · "));
-    }
-    about.push_str(&format!("as of {read}"));
+    let about = match view.sources {
+        [only] => format!("{only} · as of {read}"),
+        _ => format!("as of {read}"),
+    };
     let mut head = col().w_full().px(12.0).pt(10.0).pb(8.0);
     if let Some(day) = single {
         head = head.child(small(format::day_date(day.day), t));
     }
-    head = head.child(name).child(small(about, t));
+    head = head.child(title).child(small(about, t));
     match single {
         Some(day) => head.child(summary(day, t)),
         None => head,
@@ -224,139 +144,6 @@ fn legend_item(colour: Color, name: &str, count: Option<u32>, t: &Theme) -> El {
         );
     }
     item
-}
-
-fn list(mut body: El, id: &str, card: &Card, groups: &[CardGroup], today: i64, t: &Theme) -> El {
-    for (g, group) in groups.iter().enumerate() {
-        if let Some(label) = &group.label {
-            body = body.child(rule(t)).child(heading(label.clone(), None, t));
-        }
-        for (r, item) in group.rows.iter().enumerate() {
-            body = body.child(rule(t)).child(list_row(
-                &format!("rd-card-{id}-{g}-{r}"),
-                card,
-                item,
-                today,
-                t,
-            ));
-        }
-    }
-    body
-}
-
-fn board(mut body: El, id: &str, card: &Card, columns: &[CardColumn], today: i64, t: &Theme) -> El {
-    // Each column as wide as its share of the items.
-    let mut spread = row()
-        .w_full()
-        .h(6.0)
-        .gap(2.0)
-        .px(12.0)
-        .mt(2.0)
-        .mb(8.0)
-        .a11y_hidden();
-    let mut names = legend("Columns");
-    for column in columns {
-        if column.count > 0 {
-            spread = spread.child(
-                el().h(6.0)
-                    .min_w(6.0)
-                    .grow(column.count as f32)
-                    .radius(3.0)
-                    .fill(t.column(column.color)),
-            );
-        }
-        names = names.child(legend_item(
-            t.column(column.color),
-            &column.label,
-            Some(column.count),
-            t,
-        ));
-    }
-    body = body.child(spread).child(names);
-    for (c, column) in columns.iter().enumerate() {
-        if column.rows.is_empty() {
-            continue;
-        }
-        body = body
-            .child(rule(t))
-            .child(heading(column.label.clone(), Some(column.count), t));
-        for (r, item) in column.rows.iter().enumerate() {
-            body = body.child(rule(t)).child(list_row(
-                &format!("rd-card-{id}-{c}-{r}"),
-                card,
-                item,
-                today,
-                t,
-            ));
-        }
-        let rest = column.count.saturating_sub(column.rows.len() as u32);
-        if rest > 0 {
-            body = body.child(rule(t)).child(
-                row().w_full().px(12.0).py(10.0).child(
-                    text(format!("{rest} more in {}", column.label))
-                        .font(font(12.5, 400.0))
-                        .color(t.muted_foreground)
-                        .wrap()
-                        .shrink()
-                        .min_w(0.0),
-                ),
-            );
-        }
-    }
-    body
-}
-
-fn list_row(key: &str, card: &Card, item: &CardRow, today: i64, t: &Theme) -> El {
-    let mut line = line(key);
-    if card.sources.len() > 1 {
-        line = line.child(bars(&item.sources, &card.sources, false, t));
-    }
-    let mut meta = meta();
-    let mut any = false;
-    let mut add = |meta: El, part: El| {
-        any = true;
-        meta.child(part)
-    };
-    if let Some(id) = &item.key {
-        meta = add(meta, small(id.clone(), t));
-    }
-    if let Some(detail) = &item.detail {
-        meta = add(meta, small(detail.clone(), t).wrap().shrink().min_w(0.0));
-    }
-    for tag in &item.tags {
-        meta = add(meta, self::tag(tag, t));
-    }
-    if let Some(progress) = item.progress {
-        meta = add(meta, self::progress(progress, t));
-    }
-    if let Some(badge) = &item.badge {
-        meta = add(meta, self::badge(&badge.label, badge.tone, t));
-    }
-    if let Some(date) = &item.due {
-        meta = add(meta, due(date, today, t));
-    }
-    if let Some(trailing) = &item.trailing {
-        // Pushed to the end of the line.
-        meta = add(meta, el().grow(1.0).a11y_hidden());
-        meta = meta.child(small(trailing.clone(), t));
-    }
-    let mut main = col().grow(1.0).shrink().min_w(0.0).child(title(
-        key,
-        &item.title,
-        item.url.as_deref(),
-        t.foreground,
-    ));
-    if any {
-        main = main.child(meta);
-    }
-    line = line.child(main);
-    if !item.people.is_empty() {
-        line = line.child(people(&item.people, t));
-    }
-    match &item.link {
-        Some(second) => line.child(self::second(key, second, t)),
-        None => line,
-    }
 }
 
 /// "Today", "Tomorrow", "Yesterday" or the weekday of a day further off.
@@ -578,7 +365,7 @@ fn span(event: &CardEvent) -> String {
 const WHEN: f32 = 52.0;
 
 /// One timed event: start over end in a column, then the event itself.
-fn event_line(key: &str, card: &Card, event: &CardEvent, past: bool, t: &Theme) -> El {
+fn event_line(key: &str, sources: &[String], event: &CardEvent, past: bool, t: &Theme) -> El {
     let ink = if past {
         t.muted_foreground
     } else {
@@ -619,7 +406,7 @@ fn event_line(key: &str, card: &Card, event: &CardEvent, past: bool, t: &Theme) 
     let line = line(key)
         .child(when)
         // A schedule keeps the bar even when the card has one source.
-        .child(bars(&event.sources, &card.sources, past, t))
+        .child(bars(&event.sources, sources, past, t))
         .child(main);
     match &event.link {
         Some(second) => line.child(self::second(key, second, t)),
@@ -634,7 +421,7 @@ fn schedule_day(
     mut body: El,
     s: &Ui,
     id: &str,
-    card: &Card,
+    sources: &[String],
     day: &ScheduleDay,
     several: bool,
     now: i64,
@@ -766,7 +553,7 @@ fn schedule_day(
             for (n, event) in day.earlier.iter().enumerate() {
                 body = body.child(rule(t)).child(event_line(
                     &format!("{key}-earlier-{n}"),
-                    card,
+                    sources,
                     event,
                     true,
                     t,
@@ -821,168 +608,9 @@ fn schedule_day(
             ),
             TimelineRow::Event { event, past } => body
                 .child(rule(t))
-                .child(event_line(&key, card, event, *past, t)),
+                .child(event_line(&key, sources, event, *past, t)),
             TimelineRow::Day { .. } => body,
         };
-    }
-    body
-}
-
-/// One task opened up: its facts, the start of its description, its steps.
-fn item(
-    mut body: El,
-    id: &str,
-    fields: &[CardField],
-    about: Option<&str>,
-    steps: Option<&CardSteps>,
-    today: i64,
-    t: &Theme,
-) -> El {
-    if !fields.is_empty() {
-        // The labels share the width of the longest, as the web's grid does.
-        let label_width = fields
-            .iter()
-            .map(|field| field.label.chars().count())
-            .max()
-            .unwrap_or(0) as f32
-            * 7.2;
-        let mut grid = col().w_full().px(12.0).py(10.0).gap(6.0);
-        for (n, field) in fields.iter().enumerate() {
-            let mut value = row()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .gaps(4.0, 6.0)
-                .center_y()
-                .flex_wrap();
-            let plain = |words: String| {
-                text(words)
-                    .font(font(13.0, 400.0))
-                    .color(t.foreground)
-                    .wrap()
-                    .shrink()
-                    .min_w(0.0)
-            };
-            if let Some(badge) = &field.badge {
-                value = value.child(self::badge(&badge.label, badge.tone, t));
-            }
-            if !field.people.is_empty() {
-                value = value
-                    .child(people(&field.people, t))
-                    .child(plain(field.people.join(", ")));
-            }
-            if let Some(date) = &field.due {
-                value = value.child(plain(format::short_date(date)));
-                if due_label(date, today).soon {
-                    value = value.child(due(date, today, t));
-                }
-            }
-            for tag in &field.tags {
-                value = value.child(self::tag(tag, t));
-            }
-            if let Some(words) = &field.value {
-                value = match field
-                    .url
-                    .as_deref()
-                    .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
-                {
-                    // A value that leads somewhere, such as a pull request.
-                    Some(url) => {
-                        let underline = Span::new(0, words.len()).underline(t.border);
-                        value
-                            .child(link(
-                                plain(words.clone()).spans(vec![underline]),
-                                format!("rd-card-{id}-field-{n}"),
-                                words,
-                                url,
-                            ))
-                            .child(out_arrow(t))
-                    }
-                    None => value.child(plain(words.clone())),
-                };
-            }
-            grid = grid.child(
-                row()
-                    .w_full()
-                    .gap(14.0)
-                    .child(
-                        // At least the estimate, so values line up; wider
-                        // when a label's letters are, so it never runs into
-                        // its value.
-                        text(field.label.clone())
-                            .font(font(13.0, 400.0))
-                            .color(t.muted_foreground)
-                            .min_w(label_width.max(40.0)),
-                    )
-                    .child(value),
-            );
-        }
-        body = body.child(rule(t)).child(grid);
-    }
-    if let Some(about) = about {
-        body = body.child(rule(t)).child(
-            row().w_full().px(12.0).py(10.0).child(
-                text(about.to_owned())
-                    .font(font(13.5, 400.0))
-                    .color(t.foreground)
-                    .wrap()
-                    .shrink()
-                    .min_w(0.0),
-            ),
-        );
-    }
-    if let Some(steps) = steps {
-        let mut section = col().w_full().px(12.0).py(10.0).gap(4.0).child(small(
-            format!("Steps · {} of {}", steps.done, steps.total),
-            t,
-        ));
-        for step in &steps.items {
-            let mut check = row().size(14.0, 14.0).radius(4.0).center().a11y_hidden();
-            check = if step.done {
-                check
-                    .fill(t.accent)
-                    .child(icon(&icons::CHECK, 10.0).color(t.card))
-            } else {
-                check.border(1.5, t.border)
-            };
-            section = section.child(
-                row()
-                    .role("listitem")
-                    .label(format!(
-                        "{}: {}",
-                        if step.done { "Done" } else { "To do" },
-                        step.label
-                    ))
-                    .w_full()
-                    .gap(8.0)
-                    .center_y()
-                    .child(check)
-                    .child(
-                        text(step.label.clone())
-                            .font(font(13.5, 400.0))
-                            .color(if step.done {
-                                t.muted_foreground
-                            } else {
-                                t.foreground
-                            })
-                            // A done step is struck through, as on the web.
-                            .strikes(step.done.then_some((
-                                0,
-                                step.label.len(),
-                                Some(t.muted_foreground),
-                            )))
-                            .wrap()
-                            .shrink()
-                            .min_w(0.0)
-                            .a11y_hidden(),
-                    ),
-            );
-        }
-        let rest = steps.total.saturating_sub(steps.items.len() as u32);
-        if rest > 0 {
-            section = section.child(small(format!("{rest} more"), t));
-        }
-        body = body.child(rule(t)).child(section);
     }
     body
 }

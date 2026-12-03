@@ -266,23 +266,21 @@ test("a job's item changes only with its job, and waits for its own run", async 
   }
 }, 30_000);
 
-test("a card a job's run shows moves to the chat with its post", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "raphie-jobs-cards-"));
+test("a UI block a job's run writes moves to the chat with its post", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-jobs-blocks-"));
   const seen: string[] = [];
+  const block = JSON.stringify({
+    type: "section",
+    title: "Needs attention",
+    children: [{ type: "row", children: ["PR #133 updated"] }],
+  });
   const gateway = await Gateway.open({
     directory,
     ...chatModel({
-      toolFor: (text) =>
-        text.includes("Give me a brief")
-          ? {
-              name: "show_card",
-              args: {
-                kind: "list",
-                title: "Needs attention",
-                groups: [{ rows: [{ title: "PR #133 updated" }] }],
-              },
-            }
-          : undefined,
+      answer: (texts) =>
+        texts.at(-1)?.includes("Give me a brief")
+          ? `One thing needs you.\n\n\`\`\`ui\n${block}\n\`\`\``
+          : texts.join(" | "),
       userMessages: (messages) =>
         seen.push(
           messages
@@ -321,18 +319,30 @@ test("a card a job's run shows moves to the chat with its post", async () => {
     await until(async () => !!(await post()));
     const { conversations } = await gateway.chats.state();
     const chat = conversations.find((c) => c.chat)!;
-    // The owner sees the card under the post in the chat, and nowhere else.
-    const [card] = (await gateway.cards.state()).cards;
-    expect((await gateway.cards.state()).cards).toHaveLength(1);
-    expect(card).toMatchObject({
-      conversationId: chat.id,
-      turnId: (await post())!.id,
-      card: { title: "Needs attention" },
-    });
-    const views = await gateway.queries.session(actor, chat.sessionId);
-    expect(views.cards?.map((c) => c.turnId)).toEqual([(await post())!.id]);
+    // The owner sees the block in the post in the chat.
+    const postId = (await post())!.id;
+    const page = await gateway.queries.history(actor, chat.sessionId);
+    const shown = page.items.find((t) => t.id === postId)!;
+    expect(shown.replyParts).toEqual([
+      { kind: "markdown", text: "One thing needs you." },
+      {
+        kind: "ui",
+        nodes: [
+          {
+            type: "section",
+            title: "Needs attention",
+            children: [
+              {
+                type: "row",
+                children: [{ type: "text", text: "PR #133 updated" }],
+              },
+            ],
+          },
+        ],
+      },
+    ] as never);
 
-    // The chat's model reads the card's rows with the post.
+    // The chat's model reads the block's rows with the post.
     await gateway.chats.send({
       source: "web",
       actor: "owner",
@@ -342,7 +352,7 @@ test("a card a job's run shows moves to the chat with its post", async () => {
     await until(async () =>
       (await gateway.chats.state()).turns.every((t) => t.status !== "pending"),
     );
-    expect(seen.at(-1)).toContain(card!.text);
+    expect(seen.at(-1)).toContain("PR #133 updated");
   } finally {
     await gateway.close();
     await rm(directory, { recursive: true, force: true });

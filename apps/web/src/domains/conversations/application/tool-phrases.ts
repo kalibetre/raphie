@@ -53,8 +53,8 @@ const phrases: Record<string, [done: string, doing: string]> = {
 
 /**
  * Tools that are how the bot works, not what it did for the owner: finding
- * its own tools, and showing a card the reply already shows. Their details
- * stay with the technical ones.
+ * its own tools, and asking. `show_card` is gone, but replies from before UI
+ * blocks still list it. Their details stay with the technical ones.
  */
 const plumbing = new Set(["tool_search", "show_card", "ask_owner"]);
 

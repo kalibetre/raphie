@@ -133,13 +133,3 @@ export type Card = {
       steps?: CardSteps;
     }
 );
-
-/** A card a bot showed in a session, under the reply of the turn that made it. */
-export type SessionCard = {
-  id: string;
-  conversationId: string;
-  turnId: string;
-  /** When the bot read the data: the card's "as of" time. */
-  createdAt: number;
-  card: Card;
-};

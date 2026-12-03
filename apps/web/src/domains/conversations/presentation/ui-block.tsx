@@ -22,7 +22,7 @@ import { ScrollArea } from "../../../shared/ui/scroll-area";
 import { Separator } from "../../../shared/ui/separator";
 import { Skeleton } from "../../../shared/ui/skeleton";
 import { dueLabel, initials, localDate } from "../application/card-facts";
-import { ShownCard } from "./shown-card";
+import { DayView } from "./day-view";
 
 type PreProps = ComponentProps<"pre"> & ExtraProps;
 
@@ -601,21 +601,13 @@ export function UiBlock({
         <Children nodes={run} today={today} />
       </div>
     ) : (
-      <ShownCard
+      <DayView
         key={n}
-        shown={{
-          id: `timeline-${n}`,
-          conversationId: "",
-          turnId: "",
-          createdAt: at,
-          card: {
-            type: "timeline",
-            title: run.title ?? "Events",
-            ...(run.warning ? { warning: run.warning } : {}),
-            sources: run.schedule!.sources,
-            items: run.schedule!.items,
-          },
-        }}
+        title={run.title ?? "Events"}
+        {...(run.warning ? { warning: run.warning } : {})}
+        sources={run.schedule!.sources}
+        items={run.schedule!.items}
+        at={at}
       />
     ),
   );

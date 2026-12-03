@@ -4,10 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { BACKGROUND_CONTEXT as durable } from "@earendil-works/chord/context";
 import { UI_CATALOG } from "@raphie/contracts/ui-blocks";
 
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
+import { attachCard } from "../src/domains/cards/infrastructure/pi-cards.ts";
 import { splitFences } from "../src/domains/ui-blocks/domain/fences.ts";
+import { cardNodes } from "../src/domains/ui-blocks/domain/from-card.ts";
 import { uiBlockInstructions } from "../src/domains/ui-blocks/domain/instructions.ts";
 import {
   repairPrompt,
@@ -590,62 +593,82 @@ test("a timeline comes to clients laid out as a day: merged, sorted and with its
 });
 
 test("a card shown under a turn comes to clients as components after the reply", async () => {
-  await replying(
-    "What is open?",
-    async (app, turn) => {
-      const owner = app.actors.establish("web");
-      const shown = (
-        await app.queries.history(owner, turn.sessionId)
-      ).items.find((t) => t.id === turn.id)!;
-      const parts = shown.replyParts!;
-      expect(parts[0]).toEqual({ kind: "markdown", text: shown.answer! });
-      expect(parts.at(-1)).toMatchObject({
-        kind: "ui",
-        nodes: [
-          {
-            type: "section",
-            title: "Open",
-            source: "Jira",
-            children: [
-              {
-                type: "row",
-                children: [
-                  { type: "key", text: "AF-512" },
-                  {
-                    type: "link",
-                    text: "Retry webhooks",
-                    url: "https://example.atlassian.net/browse/AF-512",
-                  },
-                  { type: "badge", text: "High", tone: "bad" },
-                ],
-              },
-            ],
+  await replying("What is open?", async (app, turn) => {
+    // As Raphie shows linked work, and as cards were shown before UI blocks.
+    await app.root.commit(async (tx) => {
+      await attachCard(
+        tx,
+        turn.id,
+        {
+          type: "item",
+          title: "Reproduce the checkout timeout",
+          key: "5f1c2a90",
+          sources: ["T3 Code"],
+          fields: [
+            { label: "Status", badge: { label: "Completed", tone: "good" } },
+          ],
+          open: {
+            label: "Open in T3 Code",
+            url: "t3-thread://v2/env/5f1c2a90",
           },
-        ],
-      });
-    },
-    undefined,
-    {
-      tool: {
-        name: "show_card",
-        args: {
-          kind: "list",
-          title: "Open",
-          source: "Jira",
-          groups: [
+        },
+        "T3 Code: Reproduce the checkout timeout",
+      );
+    }, durable);
+    const owner = app.actors.establish("web");
+    const shown = (await app.queries.history(owner, turn.sessionId)).items.find(
+      (t) => t.id === turn.id,
+    )!;
+    const parts = shown.replyParts!;
+    expect(parts[0]).toEqual({ kind: "markdown", text: shown.answer! });
+    expect(parts.at(-1)).toEqual({
+      kind: "ui",
+      nodes: [
+        {
+          type: "section",
+          title: "5f1c2a90 · Reproduce the checkout timeout",
+          source: "T3 Code",
+          open: { text: "Open in T3 Code", url: "t3-thread://v2/env/5f1c2a90" },
+          children: [
             {
-              rows: [
-                {
-                  key: "AF-512",
-                  title: "Retry webhooks",
-                  url: "https://example.atlassian.net/browse/AF-512",
-                  badge: { label: "High", tone: "bad" },
-                },
-              ],
+              type: "field",
+              label: "Status",
+              children: [{ type: "badge", text: "Completed", tone: "good" }],
             },
           ],
         },
-      },
-    },
-  );
+      ],
+    });
+  });
 }, 20_000);
+
+test("an event read from two calendars converts to one per calendar and merges again", () => {
+  const nodes = cardNodes({
+    type: "timeline",
+    title: "Today",
+    sources: ["Work", "Personal"],
+    items: [
+      {
+        kind: "event",
+        title: "Farewell",
+        start: Date.UTC(2026, 11, 2, 14),
+        end: Date.UTC(2026, 11, 2, 15),
+        sources: [0, 1],
+      },
+    ],
+  });
+  const timeline = nodes[0] as { children: { source?: string }[] };
+  expect(timeline.children.map((e) => e.source)).toEqual(["Work", "Personal"]);
+  const [laid] = scheduled([
+    { kind: "ui", nodes: [{ ...nodes[0]!, schedule: undefined } as never] },
+  ]);
+  const schedule = (
+    laid as {
+      nodes: { schedule?: { sources: string[]; items: { kind: string }[] } }[];
+    }
+  ).nodes[0]!.schedule!;
+  expect(schedule.sources).toEqual(["Work", "Personal"]);
+  expect(schedule.items.filter((item) => item.kind === "event")).toHaveLength(
+    1,
+  );
+});

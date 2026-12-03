@@ -21,6 +21,11 @@ import {
   record,
 } from "../src/domains/activity/infrastructure/pi-activity-journal.ts";
 import {
+  buildCard,
+  type CardInput,
+  type RowInput,
+} from "../src/domains/cards/domain/card.ts";
+import {
   ChannelHomes,
   rememberDirectChat,
 } from "../src/domains/channels/infrastructure/pi-home.ts";
@@ -30,6 +35,7 @@ import { openLocalOtlp } from "../src/domains/diagnostics/infrastructure/local-o
 import { RuntimeMemory } from "../src/domains/memory/infrastructure/runtime-memory.ts";
 import { Jobs } from "../src/domains/schedules/infrastructure/bot-jobs.ts";
 import { BackendSettings } from "../src/domains/settings/infrastructure/runtime-settings.ts";
+import { cardNodes } from "../src/domains/ui-blocks/domain/from-card.ts";
 import { WorkItems } from "../src/domains/work/infrastructure/work-store.ts";
 import { createTelemetry } from "../src/infrastructure/observability/effect-telemetry.ts";
 import { switchableTelemetry } from "../src/infrastructure/observability/telemetry-switch.ts";
@@ -405,6 +411,50 @@ function fixtureUi(input: string): string | null {
       ],
     }),
   ].join("\n\n");
+}
+
+/**
+ * A fixture card's reply as a bot writes it now: its short reply, then the
+ * card's rows, events, columns or facts as a UI block.
+ */
+function cardReply(card: { arguments: JsonObject; reply: string }) {
+  const {
+    kind,
+    groups = [],
+    item,
+    ...shared
+  } = card.arguments as unknown as Omit<CardInput, "groups"> & {
+    kind: string;
+    groups?: {
+      label?: string;
+      rows: (RowInput & { start?: string; end?: string })[];
+    }[];
+  };
+  const input: CardInput =
+    kind === "item"
+      ? { ...shared, item: item ?? {} }
+      : kind === "board"
+        ? { ...shared, columns: groups as CardInput["columns"] }
+        : kind === "timeline"
+          ? {
+              ...shared,
+              events: groups.flatMap((group) =>
+                group.rows.map((each) => ({
+                  ...each,
+                  start: each.start ?? "",
+                })),
+              ),
+            }
+          : { ...shared, groups };
+  const built = buildCard(input);
+  if ("error" in built) throw new Error(built.error);
+  // What the runtime works out itself, a bot never writes.
+  const nodes = JSON.parse(
+    JSON.stringify(cardNodes(built.card), (key, value) =>
+      key === "schedule" || key === "omitted" ? undefined : value,
+    ),
+  );
+  return `${card.reply}\n\n\`\`\`ui\n${JSON.stringify(nodes, null, 2)}\n\`\`\``;
 }
 
 /** The card a message asks for, and the short reply that goes with it. */
@@ -793,7 +843,7 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
   // "my schedule", "my week", "AF board", "my review", "fizzy board" and
   // "card 107" show the kinds of card.
   const card = fixtureCard(input);
-  const ui = fixtureUi(input);
+  const ui = fixtureUi(input) ?? (card ? cardReply(card) : null);
   // "dentist", "clinic" and "inbox" show the three kinds of question. A
   // background run's report quotes its request, so it never asks again.
   const report = /Your background work on w-\d+/.test(input);
@@ -840,28 +890,25 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
       remember ||
       useNative ||
       !!ask ||
-      !!card ||
       !!self) &&
     !toolResult;
   const text = linkedReport
     ? linkedReport
     : ui && !toolResult
       ? ui
-      : toolResult?.role === "toolResult" && card
-        ? card.reply
-        : toolResult?.role === "toolResult" && launch
-          ? launchReply(
+      : toolResult?.role === "toolResult" && launch
+        ? launchReply(
+            toolResult.content
+              .flatMap((p) => (p.type === "text" ? [p.text] : []))
+              .join(""),
+          )
+        : toolResult?.role === "toolResult"
+          ? spokenResult(
               toolResult.content
                 .flatMap((p) => (p.type === "text" ? [p.text] : []))
                 .join(""),
             )
-          : toolResult?.role === "toolResult"
-            ? spokenResult(
-                toolResult.content
-                  .flatMap((p) => (p.type === "text" ? [p.text] : []))
-                  .join(""),
-              )
-            : `Let’s make some room for the day.\n\n1. **Choose one priority.** Start with the work that matters most.\n2. **Leave a little breathing room.** Keep a gap between meetings.\n3. **Close the loop.** Write down your next step before you finish.\n\nWhat would you like to focus on first?`;
+          : `Let’s make some room for the day.\n\n1. **Choose one priority.** Start with the work that matters most.\n2. **Leave a little breathing room.** Keep a gap between meetings.\n3. **Close the loop.** Write down your next step before you finish.\n\nWhat would you like to focus on first?`;
   // "narrate" makes a step say what it is about to do before its call.
   const narration =
     useTool && /narrate/i.test(input)
@@ -879,15 +926,13 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
               ? self.name
               : launch
                 ? "mcp_fixture_t3_thread_launch"
-                : card
-                  ? "show_card"
-                  : ask
-                    ? "ask_owner"
-                    : useNative
-                      ? "bash"
-                      : remember
-                        ? "memory_retain"
-                        : "mcp_fixture_execute",
+                : ask
+                  ? "ask_owner"
+                  : useNative
+                    ? "bash"
+                    : remember
+                      ? "memory_retain"
+                      : "mcp_fixture_execute",
             arguments: self
               ? self.arguments
               : launch
@@ -906,20 +951,18 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
                       startFromOrigin: true,
                     },
                   }
-                : card
-                  ? card.arguments
-                  : ask
-                    ? ask
-                    : useNative
-                      ? {
-                          command:
-                            "echo 'Created through Pi bash' > /workspace/from-chat.txt; cat /workspace/from-chat.txt",
-                        }
-                      : remember
-                        ? { content: "Owner prefers jasmine tea", kind: "fact" }
-                        : {
-                            code: 'return calendar.events.list({ date: "2026-10-21" });',
-                          },
+                : ask
+                  ? ask
+                  : useNative
+                    ? {
+                        command:
+                          "echo 'Created through Pi bash' > /workspace/from-chat.txt; cat /workspace/from-chat.txt",
+                      }
+                    : remember
+                      ? { content: "Owner prefers jasmine tea", kind: "fact" }
+                      : {
+                          code: 'return calendar.events.list({ date: "2026-10-21" });',
+                        },
           },
         ]
       : [{ type: "text", text: "" }],

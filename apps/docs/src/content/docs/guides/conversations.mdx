@@ -100,7 +100,7 @@ If the bot has no provider yet, the workspace prompts you to connect one; see [f
 
 ## Following progress
 
-Replies stream as text with Markdown, code and Mermaid diagrams rendered. Each reply is signed with the bot's avatar, name and time; pointing at the time shows the reply's tokens and cost when the provider supplies them. While a turn runs, a line says what the bot is doing, such as **Checking Linear…**, and above it the bot's words stream in as it writes. What it says on the way, such as **I'll check the other path**, stays there in a muted color while it works on, and the reply appears once the turn finishes. Once it finishes, its tool steps fold into one quiet line under the reply that says what the bot did, such as **Updated a scheduled job and noted something to remember**. A tool from an [MCP connection](/guides/tools/) is named after the service, using the name you gave the connection. Expand the line to see each thing the bot did, with what it said before each one, the service and tool it used and whether you approved it, then choose **Technical details** for each tool's arguments, result and timing. Steps that are only how the bot works, such as finding one of its tools or showing a card, appear only under **Technical details**. A turn that did nothing else shows no line at all. A step that waits on you, failed, or may have run stays visible.
+Replies stream as text with Markdown, code and Mermaid diagrams rendered. Each reply is signed with the bot's avatar, name and time; pointing at the time shows the reply's tokens and cost when the provider supplies them. While a turn runs, a line says what the bot is doing, such as **Checking Linear…**, and above it the bot's words stream in as it writes. What it says on the way, such as **I'll check the other path**, stays there in a muted color while it works on, and the reply appears once the turn finishes. Once it finishes, its tool steps fold into one quiet line under the reply that says what the bot did, such as **Updated a scheduled job and noted something to remember**. A tool from an [MCP connection](/guides/tools/) is named after the service, using the name you gave the connection. Expand the line to see each thing the bot did, with what it said before each one, the service and tool it used and whether you approved it, then choose **Technical details** for each tool's arguments, result and timing. Steps that are only how the bot works, such as finding one of its tools, appear only under **Technical details**. A turn that did nothing else shows no line at all. A step that waits on you, failed, or may have run stays visible.
 
 When a reply cannot finish, the bot says so under your message ("I couldn't finish this reply.") with the reason: for example, that the model returned an error, that no model is chosen, or that the bot used its limit of tool rounds. For a model error, **Details** shows the provider's own message, such as a rate limit; anything shaped like a key is masked. The desktop app shows the same. A channel such as Telegram gets the reason without the provider's message. The **Reply failed** event in Activity records both.
 
@@ -108,7 +108,7 @@ For a fuller record, open **Settings → [bot] → Activity**: the bot's latest 
 
 ## Replies
 
-By default, bots keep replies short. A reply opens with the answer, or the one question the bot needs answered, in a sentence or two. What follows is only what you need to act on it, as a short list or table rather than paragraphs, and most replies fit in under 80 words. A reply runs longer when you ask for detail or the work is long by nature, such as code or a draft you asked for.
+By default, bots keep replies short. A reply opens with the answer, or the one question the bot needs answered, in a sentence or two. What follows is only what you need to act on it, as a short list rather than paragraphs, and items the bot read with a tool go in a [UI block](#ui-blocks). Most replies fit in under 80 words. A reply runs longer when you ask for detail or the work is long by nature, such as code or a draft you asked for.
 
 To change this for one bot, set its [reply style](/guides/bots/#reply-style), or say how it should reply in its [personality](/guides/bots/#edit-identity-and-personality); a personality that asks for something else wins. What every bot knows about you, including your time zone, is set under [You](/guides/bots/#you).
 
@@ -121,48 +121,59 @@ Ask, for example, "send this to Slack", and the bot sends the message to your ow
 - It is refused while that platform is disconnected, or if your account is no longer allowed to use it; see **Settings → Channels**.
 - The message goes through the same outbox as replies, so it is sent once Slack, Telegram or Discord accepts it, and a send interrupted part-way is never repeated.
 
-## Cards
+## UI blocks
 
-When the answer is a set of items you will scan, such as a day's events, open tickets or pull requests waiting for your review, a bot shows them as a card under a short reply instead of writing a list.
+When the answer is a set of items you will scan, such as a day's events, open tickets or pull requests waiting for your review, a bot shows them as a UI block in its reply instead of writing a list. It writes what matters in a sentence or two, then the block. A reply can hold several blocks between its paragraphs.
 
-| Card     | Shows                                                                                                                                                                     |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| List     | Rows, optionally in groups such as a status.                                                                                                                              |
-| Timeline | A schedule: the events of one or more days in order, with free time of 30 minutes or more between them. See [Schedules](#schedules).                                      |
-| Board    | A project's columns, from Fizzy, Jira, Trello or any tool with boards: a bar and a count for each column, then each column's first 10 tasks, with how many more it holds. |
-| Item     | One task or ticket opened up: its facts under labels (status, who has it, due date, tags), the start of its description, and its checklist with the first five steps.     |
+A bot builds each block from a fixed set of components. These are the only ones there are: anything else it writes is not drawn.
 
-A row has a title, and can have a key (`AF-512`), a line of detail, a badge and a short value such as its age. A task can also show who has it as initials (up to four people), its tags, how far its checklist has got, and when it is due. A due date turns amber today and tomorrow, and red once it has passed.
+| Components                    | What they show                                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Section, stack, row, grid     | A titled group of items, parts one under another, one item on one line, and parts side by side, such as headline numbers. |
+| Heading, text, code, divider  | Words and code inside a block.                                                                                            |
+| Link, badge, tag, key, meta   | An item's title and small parts: a status, a label, an id such as `AF-512`, and quiet detail such as its age.             |
+| People, date, progress        | Who has it, as initials; a due date; how far a checklist has got.                                                         |
+| Stat, field, checklist, table | A headline number; one labelled fact about an item; a list of steps; items compared across the same columns.              |
+| Timeline                      | The events of one or more days, drawn as a schedule. See [Schedules](#schedules).                                         |
+| Board                         | A project's columns in the board's order, with a bar of how the items spread across them and a count for each.            |
 
-Any card can carry up to four headline numbers, and a line at the bottom for what it leaves out. A list or timeline holds at most 40 rows or events.
+A due date turns amber today and tomorrow, and red once it has passed. A section holds at most 40 rows, a board column 10; what is left out is counted, such as "and 3 more". Text too long for its place is cut with an ellipsis, never refused.
 
-A card is never refused for being too long. Text that wraps, such as a title, a line of detail or a warning, keeps up to 300 characters; text drawn beside other things, such as a badge, a tag or a headline number, keeps 16 to 24. Anything longer is cut with an ellipsis.
+Blocks are laid out for a phone at every width and take the full width of the conversation: a title wraps rather than being cut off, its small parts wrap onto the next line, and a row is tall enough to press. A table scrolls sideways rather than squeezing its columns.
 
-Cards are laid out for a phone at every width and take the full width of the conversation: a title wraps rather than being cut off, its small parts sit on one line beneath it, and a row is tall enough to press.
+- **Links:** a title opens the ticket, pull request or event in your browser, and a section's title opens the board or query it came from. Only `http` and `https` links are kept. The one exception is what Raphie shows for [work in another agent app](#work-in-another-agent-app): its title may open the app itself, such as a `t3-thread://` link.
+- **Several accounts:** a bot names each item's source when a block mixes them, such as two calendars.
+- **A missing source:** when the bot could not read one of them, an amber line on the section or timeline says which, so a block never looks complete when it is not.
+- **Read-only:** a checklist shows what is ticked but cannot be ticked. To act on an item, open it, or ask the bot.
 
-- **Links:** a title opens the ticket, pull request or event in your browser, the card's own title opens the board or query it came from, and a row can carry one more link, such as **Join** for a meeting. Only `http` and `https` links are kept. The one exception is the card Raphie shows for [work in another agent app](#work-in-another-agent-app): its title may open the app itself, such as a `t3-thread://` link.
-- **Several accounts:** when a card mixes sources, such as two calendars, each row has its source's colour and the card names them at the top. An event that sits on two calendars shows once, in both colours, and events that share time are badged **Overlaps**.
-- **Your days:** events are placed on your days using the time zone under [You](/guides/bots/#you), even when a calendar answers in another zone. Without one, each event stays on the date its calendar gave. An event with no end time is not counted as busy or free.
-- **Column colours:** a board's columns take the colour the tool gives them, matched to the nearest of eight named colours and drawn in Raphie's own shade for light and dark. A column with no colour is given one.
-- **A missing source:** when the bot could not read one of them, an amber line on the card says which, so a card never looks complete when it is not.
-- **As of:** a card is what the bot read at that moment, stamped with the time. It does not update; ask again for a fresh one.
+While a reply is written, each block shows as a placeholder until the reply is complete, never as half-written text.
+
+### When a bot writes a block wrong
+
+You never see a broken block:
+
+1. Small mistakes, such as a stray comma, are mended before the block is drawn.
+2. A block that still can't be read, or that uses a component that doesn't exist, goes back to the bot once, in the same turn, to correct before you see the reply. The reply takes a few seconds longer.
+3. If the correction fails too, the block is replaced by "Part of this reply couldn't be shown". A component that doesn't exist is drawn as its plain text.
+
+Each time, the **A UI block was not drawn as written** event in Activity records what was wrong and whether it was corrected.
 
 ### Schedules
 
-A timeline card is drawn as a schedule. Everything below is worked out by the web workspace and the desktop app from the events' times, so it is the same for a card shown before and stays right as the day goes on.
+A timeline is drawn as a schedule. Raphie sorts its events, shows an event read from two calendars once in both colours, badges events that share time **Overlaps**, and finds the free time between them. The rest is worked out by the web workspace and the desktop app from the events' times, so it stays right as the day goes on.
 
-- **Heading:** a card of one day is headed by that day, such as **Today** under "Monday 23 November", taken from its events rather than the card's title. A card of several days keeps its title and gives each day a heading with its date and number of events.
+- **Your days:** events are placed on your days using the time zone under [You](/guides/bots/#you), even when a calendar answers in another zone. Without one, each event stays on the date its calendar gave. An event with no end time is not counted as busy or free.
+- **Heading:** a timeline of one day is headed by that day, such as **Today** under "Monday 23 November", taken from its events. One of several days keeps its title and gives each day a heading with its date and number of events.
 - **How full it is:** under a one-day heading, the number of events, the time they take with overlaps counted once, and when the day frees up after its last event.
 - **The day at a glance:** today has a bar of its busy time with a mark for now, from 8 AM to 6 PM or wider to fit its events. Events that share time are drawn one above the other.
 - **All-day events** sit together above the agenda.
 - **What is next:** today shows what is on now, or else the next event, with how long until it starts or ends and its **Join** link. It also stays in the agenda below.
-- **The agenda:** each event has its start and end in a column, then its title, detail and badge. Today's events that are over fold into one line, such as "2 earlier · Standup, 1:1 with Hana"; press it to show them. A **Now** line marks the present.
+- **The agenda:** each event has its start and end in a column, then its title and badge. Free time of 30 minutes or more has its own line. Today's events that are over fold into one line, such as "2 earlier · Standup, 1:1 with Hana"; press it to show them. A **Now** line marks the present.
+- **As of:** a timeline is what the bot read when it replied, stamped with that time. It does not update; ask again for a fresh one.
 
-Cards are read-only: a checklist shows what is ticked but cannot be ticked. To act on a row, open it, or ask the bot.
+A bot working on a task another bot [handed off](/guides/handoffs/) can write blocks too; the bot that sent the task reads them as written.
 
-A bot working on a task another bot [handed off](/guides/handoffs/) writes the list in its reply instead, because only the reply goes back to the bot that sent the task.
-
-Telegram, Discord and Slack cannot draw a card, so there it is added to the reply as a plain list with its links. The web workspace and the desktop app show the same session's card.
+Telegram, Discord and Slack cannot draw a block, so there it arrives as plain text: a section's title, then a line for each item with its links, and a timeline's events by day in your time zone.
 
 :::note
 The bot copies links from what its tools returned. Raphie checks that a link is a web address, not that it leads where the row says, so glance at the address before you sign in anywhere.
@@ -218,11 +229,11 @@ When a bot starts work in another agent app through its [MCP connection](/guides
 
 The launch still asks for approval like any other [MCP tool](/guides/tools/) call, unless the chat has **Full access**. Its approval says what it will start in words, such as “Start a T3 Code thread “Reproduce the checkout timeout” (Opus, medium effort; a new worktree from origin/main)”, above the exact tool and arguments. In the chat's activity, a launch reads “Started work in” and the connection's name.
 
-In the chat, linked work comes with a card, in the web workspace and the desktop app: under the reply that started it, under the bot's report when it stops, and under the bot's answer when you ask how it's going. The card shows the work's title and short id, its state (**Needs you** when the app waits on you), what it runs on (such as “Opus · medium effort · claude work”), its branch, its pull requests as links, and the start of the app's latest message. Its title opens the thread in the app. Like every card it is a snapshot from when it was shown. In Telegram, Slack and Discord the same details follow the reply as text.
+In the chat, Raphie adds a [UI block](#ui-blocks) for linked work, in the web workspace and the desktop app: after the reply that started it, after the bot's report when it stops, and after the bot's answer when you ask how it's going. It shows the work's title and short id, its state (**Needs you** when the app waits on you), what it runs on (such as “Opus · medium effort · claude work”), its branch, its pull requests as links, and the start of the app's latest message. Its title opens the thread in the app. It is a snapshot from when it was shown. In Telegram, Slack and Discord the same details follow the reply as text.
 
 On the Work page, in the web workspace and the desktop app, a linked item carries the app's name before its title. Opened, it shows the work's title, its state (**Needs you** when the app waits on you), its branch, its pull requests and **Open in T3 Code**, which opens the thread in the app. Search also matches the app, the work's title and its branch.
 
-- **Asking about it:** ask “Any update on the checkout bug?” or quote the bot's message and ask “Any update from this session?”. The bot shows the item's card with what Raphie last read, and reads the app for more only when you ask for more.
+- **Asking about it:** ask “Any update on the checkout bug?” or quote the bot's message and ask “Any update from this session?”. Raphie shows the item's block with what it last read, and reads the app for more only when you ask for more.
 
 #### How the bot follows it
 

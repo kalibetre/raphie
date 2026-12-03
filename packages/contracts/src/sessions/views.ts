@@ -9,7 +9,6 @@ import type {
   WorkspaceSnapshot,
 } from "../index.ts";
 import type { SessionAsk } from "./asks.ts";
-import type { SessionCard } from "./cards.ts";
 import type { ReplyPart } from "./ui-blocks.ts";
 
 export type SessionSummary = Omit<Session, "id" | "discordThreadId"> & {
@@ -98,8 +97,6 @@ export type SessionObservation = {
   toolApprovals: SessionApproval[];
   /** Questions the bot asked; optional for older runtimes. */
   asks?: SessionAsk[];
-  /** Cards the bot showed; optional for older runtimes. */
-  cards?: SessionCard[];
   live: LiveConversation | null;
   activity: SessionActivity[];
   nextBefore: string | null;
@@ -120,7 +117,6 @@ export type ClientWorkspace = RuntimeInfo & {
   turns: SessionTurn[];
   toolApprovals: SessionApproval[];
   asks: SessionAsk[];
-  cards: SessionCard[];
   live: Record<string, LiveConversation>;
   activity: SessionActivity[];
   /** What the bot's background work waits on the owner for, in its chat. */

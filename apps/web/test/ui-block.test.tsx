@@ -165,3 +165,23 @@ test("a section Raphie made for linked work opens its app from the title", () =>
     'target="_blank" rel="noopener noreferrer">5f1c2a90',
   );
 });
+
+test("a section's app link opens nothing at an address the browser shouldn't follow", () => {
+  const html = renderToStaticMarkup(
+    <UiBlock
+      at={0}
+      nodes={
+        [
+          {
+            type: "section",
+            title: "Odd",
+            open: { text: "Open in T3 Code", url: "javascript://alert(1)" },
+            children: [{ type: "text", text: "x" }],
+          },
+        ] as UiNode[]
+      }
+    />,
+  );
+  expect(html).not.toContain("javascript:");
+  expect(html).not.toContain("Open in T3 Code");
+});

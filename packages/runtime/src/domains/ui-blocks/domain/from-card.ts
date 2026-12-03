@@ -72,12 +72,15 @@ function field(from: CardField): UiNode {
   return { type: "field", label: from.label, children };
 }
 
-function event(from: CardEvent, sources: string[]): UiNode {
-  const source = (from.sources ?? [])
-    .map((position) => sources[position])
-    .filter(Boolean)
-    .join(" + ");
-  return {
+/**
+ * An event as a bot writes it: once for each calendar it was read from, so
+ * laying the timeline out merges them again, in both colours.
+ */
+function events(from: CardEvent, sources: string[]): UiNode[] {
+  const named = (from.sources ?? []).flatMap((position) =>
+    sources[position] ? [sources[position]] : [],
+  );
+  return (named.length ? named : [undefined]).map((source) => ({
     type: "event",
     title: from.title,
     start: from.allDay ? iso(from.start).slice(0, 10) : iso(from.start),
@@ -87,7 +90,7 @@ function event(from: CardEvent, sources: string[]): UiNode {
     ...(from.link
       ? { link: { text: from.link.label, url: from.link.url } }
       : {}),
-  };
+  }));
 }
 
 /**
@@ -149,7 +152,7 @@ export function cardNodes(card: Card): UiNode[] {
           title: card.title,
           ...(card.warning ? { warning: card.warning } : {}),
           children: card.items.flatMap((item) =>
-            item.kind === "event" ? [event(item, card.sources)] : [],
+            item.kind === "event" ? events(item, card.sources) : [],
           ),
           schedule: { sources: card.sources, items: card.items },
         },

@@ -131,7 +131,6 @@ export function useLiveState(sessionId?: string, legacyId?: number) {
       toolApprovals: observation?.toolApprovals ?? [],
       asks: observation?.asks ?? [],
       background: observation?.background ?? [],
-      cards: observation?.cards ?? [],
       live:
         selectedId && observation?.live
           ? { [selectedId]: observation.live }

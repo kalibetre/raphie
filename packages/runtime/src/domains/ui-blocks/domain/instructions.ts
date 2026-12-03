@@ -79,7 +79,7 @@ export function uiBlockInstructions() {
       .filter(([, spec]) => spec.place === "inline")
       .map(([type]) => type)
       .join(", ")}; a plain string in children stands for a text component.`,
-    'Times are ISO 8601 with a UTC offset ("2026-12-02T09:30:00+03:00"), or a date for an all-day event. Dates are YYYY-MM-DD.',
+    'Times are ISO 8601 with a UTC offset ("YYYY-MM-DDTHH:MM:SS+03:00"), or a date for an all-day event. Dates are YYYY-MM-DD.',
     "Copy every url exactly from a tool result and leave it out when you have none; never write one from memory.",
     "Show only items you read with a tool in this turn. Read every account or service that holds part of the answer and show them in one block, naming each source; when one could not be read, say so in the section's warning.",
     `For example:\n${EXAMPLE}`,

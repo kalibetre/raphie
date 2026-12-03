@@ -6,9 +6,7 @@
 //! and `apps/web/src/shared/styles/ui-blocks.css`. It shares the card's parts
 //! in `cards.rs`, as the web's block shares the card's look.
 
-use raphie_core::contracts::{
-    Card, CardBody, CardColor, CardLink, CardProgress, CardTone, SessionCard, UiLink, UiNode,
-};
+use raphie_core::contracts::{CardColor, CardLink, CardProgress, CardTone, UiLink, UiNode};
 use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::Markdown;
 
@@ -79,24 +77,20 @@ pub fn block(s: &Ui, key: &str, nodes: &[UiNode], at: i64, now: i64, look: &Look
                 ..
             } => {
                 flush(&mut run, &mut out);
-                let shown = SessionCard {
-                    id: format!("{key}-{}", out.len()),
-                    turn_id: String::new(),
-                    created_at: at,
-                    card: Card {
-                        title: words.clone().unwrap_or_else(|| "Events".to_owned()),
-                        url: None,
-                        sources: schedule.sources.clone(),
-                        warning: warning.clone(),
-                        stats: Vec::new(),
-                        more: None,
-                        open: None,
-                        body: CardBody::Timeline {
-                            items: schedule.items.clone(),
-                        },
+                let id = format!("{key}-{}", out.len());
+                out.push(cards::day_view(
+                    s,
+                    &cards::DayView {
+                        id: &id,
+                        title: words.as_deref().unwrap_or("Events"),
+                        warning: warning.as_deref(),
+                        sources: &schedule.sources,
+                        items: &schedule.items,
+                        at,
                     },
-                };
-                out.push(cards::card(s, &shown, now, look));
+                    now,
+                    look,
+                ));
             }
             other => run.push(other.clone()),
         }

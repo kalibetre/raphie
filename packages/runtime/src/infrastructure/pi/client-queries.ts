@@ -5,7 +5,6 @@ import type {
   SessionActivity,
   SessionApproval,
   SessionAsk,
-  SessionCard,
   SessionObservation,
   SessionSummary,
   SessionTurn,
@@ -354,20 +353,6 @@ export class PiClientQueries implements ClientQueries {
       .map((a) => askView(a, id, chats.turns));
   }
 
-  async cards(actor: ActorContext, id: string): Promise<SessionCard[]> {
-    const { session } = await this.selected(actor, id);
-    return (await this.app.cards.state()).cards
-      .filter((c) => c.conversationId === session.id)
-      .slice(-100)
-      .map((c) => ({
-        id: c.id,
-        conversationId: id,
-        turnId: c.turnId,
-        createdAt: c.createdAt,
-        card: c.card,
-      }));
-  }
-
   async activity(actor: ActorContext, before?: string, limit = 100) {
     const size = pageSize(limit);
     this.app.actors.require(actor);
@@ -454,7 +439,6 @@ export class PiClientQueries implements ClientQueries {
     const toolApprovals = await this.approvals(actor, id);
     const asks = await this.asks(actor, id);
     const asking = asks.some((a) => a.status === "pending");
-    const cards = await this.cards(actor, id);
     const journal = (await this.app.harness.snapshot(Activity, context))!
       .events;
     const activity = journal
@@ -551,7 +535,6 @@ export class PiClientQueries implements ClientQueries {
       nextBefore: history.next,
       toolApprovals,
       asks,
-      cards,
       live,
       activity,
       ...(session.chat ? { background: await this.background(chats) } : {}),

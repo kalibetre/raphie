@@ -1,6 +1,6 @@
 # Bots compose UI in their reply, from a closed catalog of components
 
-Status: proposed
+Status: accepted
 
 Bots rarely use cards. The `show_card` tool asks for a separate call after the bot has read the data, with every item re-encoded into one of four fixed shapes, and the reply rules tell the bot to write lists and tables. A markdown list costs nothing, so the bot writes one. The four shapes also limit what a bot can show: a review summary with a table and a few stats, or a pull request next to its checks, fits none of them.
 
@@ -103,13 +103,12 @@ Images are not a component: a bot sends a file or image with `send_file`, which 
 
 ## Consequences
 
-- `@raphie/contracts` gains the catalog schema and the UI node types. `Card` and its four shapes are removed once the timeline and board have moved.
-- The runtime parses `ui` blocks when a reply is stored, keeps each tree with its message and builds the text form for channels. `pi-cards.ts`, the `Cards` store and each card's stored `text` are retired; linked work builds its tree in code.
-- The web workspace draws the tree with shadcn components. The desktop app draws it in Rune. Both ship in the same change.
-- Raphie's instructions for every bot replace their **Cards** section with the generated catalog and its rules. The default and structured reply styles stop asking for lists and tables of items read from a tool.
-- Cards already shown keep drawing: stored cards are converted into UI blocks once, on start.
-- In `CONTEXT.md`, **Card** is replaced by **UI block** (what a bot composes in its reply from Raphie's components, drawn by the client) and **Component** (one entry of the catalog). _Avoid_: card, widget, view.
-
+- `@raphie/contracts` gains the catalog and the UI node types, and a turn's `replyParts`. `SessionCard` and the observation's `cards` are removed; the timeline item types (`CardEvent`, `CardTimelineItem`) stay, since a timeline's `schedule` carries them.
+- The runtime reads `ui` blocks when it serves a reply, not when it stores one: a turn keeps its answer as written, so older replies and catalog changes need no migration. When it serves a timeline, it lays the events out in the owner's time zone with the logic cards had, as the timeline's `schedule`. Channels get the text form when the reply is delivered.
+- `show_card` is removed. The `Cards` store stays for what Raphie shows itself, such as linked work, and for cards bots showed before; both are converted into components when served and added to the turn's parts after the reply. A section Raphie makes can carry an `open` link to the app its work lives in, which a bot's blocks never accept.
+- The web workspace draws the tree with shadcn components; the desktop app draws it in Rune. A timeline with a schedule is drawn by the day view cards had. Both ship in the same change.
+- Raphie's instructions for every bot replace their **Cards** section with the generated catalog and its rules. Every reply style sends items read with a tool to a UI block rather than a markdown list or table.
+- In `CONTEXT.md`, **Card** is replaced by **UI block** and **Component**.
 - Whether bots use UI blocks when they should is measured, not assumed: a small set of owner prompts (today's calendar, open pull requests, one ticket, a question with no items) run against a real model on request, never in `validate`, since each run costs tokens.
 
 ## Open questions
