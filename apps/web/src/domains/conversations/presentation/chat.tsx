@@ -470,7 +470,7 @@ export function Chat({
           // A reply written with UI blocks: its markdown and its blocks, in order.
           turn.replyParts.map((part, n) =>
             part.kind === "ui" ? (
-              <UiBlock key={n} nodes={part.nodes} />
+              <UiBlock key={n} nodes={part.nodes} at={at ?? turn.createdAt} />
             ) : (
               <div key={n} className="markdown">
                 <ReactMarkdown

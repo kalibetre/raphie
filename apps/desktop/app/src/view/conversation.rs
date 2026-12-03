@@ -543,12 +543,17 @@ fn reply(
             .enumerate()
             .fold(reply, |reply, (n, part)| match part {
                 ReplyPart::Markdown { text } => reply.child(handoffs::markdown(s, text, look)),
-                ReplyPart::Ui { nodes } => reply.child(ui_blocks::block(
+                ReplyPart::Ui { nodes } => ui_blocks::block(
+                    s,
                     &format!("rd-ui-{}-{n}", turn.id),
                     nodes,
+                    // What a schedule is read as of: when the reply was said.
+                    said.as_ref().map_or(turn.created_at, |(at, _)| *at),
                     now,
                     look,
-                )),
+                )
+                .into_iter()
+                .fold(reply, El::child),
                 ReplyPart::Unknown => reply,
             }),
         None => reply.child(handoffs::markdown(s, source, look)),

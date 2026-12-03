@@ -2815,6 +2815,7 @@ pub fn ui_blocks(ui: &mut Ui) {
             .unwrap_or_default();
         clock.map_or(date.clone(), |clock| format!("{date}T{clock}:00Z"))
     };
+    let at = |minutes: i64| now + minutes * 60_000;
     let mut reply = turn(
         "t1",
         -30_000,
@@ -2865,7 +2866,23 @@ pub fn ui_blocks(ui: &mut Ui) {
                 { "type": "badge", "text": "2 failed", "tone": "bad" },
                 { "type": "meta", "text": "4m 12s" } ] }
         ] }] },
-        { "kind": "ui", "nodes": [{ "type": "timeline", "title": "Your next two days", "children": [
+        { "kind": "ui", "nodes": [{ "type": "timeline", "title": "Your next two days",
+            // As the runtime lays it out: sorted, overlaps badged, free time between.
+            "schedule": {
+                "sources": ["Work", "Personal"],
+                "items": [
+                    { "kind": "event", "title": "Standup", "start": at(-70), "end": at(-55),
+                      "sources": [0],
+                      "link": { "label": "Join", "url": "https://meet.example.com/abc" } },
+                    { "kind": "gap", "start": at(-55), "end": at(40) },
+                    { "kind": "event", "title": "Dentist", "start": at(40), "end": at(100),
+                      "sources": [1], "url": "https://calendar.example.com/e/1",
+                      "badge": { "label": "Overlaps", "tone": "attention" } },
+                    { "kind": "event", "title": "Sprint review", "start": at(70), "end": at(130),
+                      "sources": [0], "badge": { "label": "Overlaps", "tone": "attention" } }
+                ]
+            },
+            "children": [
             { "type": "event", "title": "Standup", "start": day(0, Some("06:30")),
               "end": day(0, Some("06:45")), "source": "Work",
               "link": { "text": "Join", "url": "https://meet.example.com/abc" } },

@@ -2811,6 +2811,15 @@ pub enum ReplyPart {
     Unknown,
 }
 
+/// `UiSchedule`: a timeline's events as the runtime lays them out, sorted
+/// and merged, with free time between them and the calendars they came from.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct UiSchedule {
+    #[serde(default)]
+    pub sources: Vec<String>,
+    pub items: Vec<CardTimelineItem>,
+}
+
 /// `UiLink`: a link out of a UI block. Always http or https.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct UiLink {
@@ -2951,6 +2960,10 @@ pub enum UiNode {
         children: Vec<UiNode>,
         #[serde(default)]
         omitted: Option<u32>,
+        /// The events laid out as a day by the runtime; absent when they
+        /// could not be read.
+        #[serde(default)]
+        schedule: Option<UiSchedule>,
     },
     Event {
         title: String,

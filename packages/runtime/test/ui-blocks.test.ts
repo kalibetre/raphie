@@ -14,6 +14,7 @@ import {
   spliceRepair,
 } from "../src/domains/ui-blocks/domain/repair.ts";
 import { NOT_SHOWN, readReply } from "../src/domains/ui-blocks/domain/reply.ts";
+import { scheduled } from "../src/domains/ui-blocks/domain/schedule.ts";
 import { blockText, replyText } from "../src/domains/ui-blocks/domain/text.ts";
 import {
   MAX_BLOCK_NODES,
@@ -527,3 +528,63 @@ test("a channel chat reads a reply's UI blocks as text", async () => {
     { discordThreadId: "discord:guild:channel:thread" },
   );
 }, 20_000);
+
+test("a timeline comes to clients laid out as a day: merged, sorted and with its overlaps", () => {
+  const read = readReply(
+    fence({
+      type: "timeline",
+      title: "Today",
+      children: [
+        {
+          type: "event",
+          title: "Dentist",
+          start: "2026-12-02T14:30:00+03:00",
+          end: "2026-12-02T15:15:00+03:00",
+          source: "Personal",
+        },
+        {
+          type: "event",
+          title: "Planning",
+          start: "2026-12-02T14:00:00+03:00",
+          end: "2026-12-02T15:00:00+03:00",
+          source: "Work",
+        },
+        {
+          type: "event",
+          title: "planning",
+          start: "2026-12-02T14:00:00+03:00",
+          end: "2026-12-02T15:00:00+03:00",
+          source: "Personal",
+        },
+      ],
+    }),
+  );
+  const [part] = scheduled(read.parts, "Africa/Addis_Ababa");
+  const timeline = (
+    part as {
+      nodes: {
+        schedule?: {
+          sources: string[];
+          items: {
+            kind: string;
+            title?: string;
+            sources?: number[];
+            badge?: unknown;
+          }[];
+        };
+      }[];
+    }
+  ).nodes[0]!;
+  expect(timeline.schedule?.sources).toEqual(["Work", "Personal"]);
+  const events = timeline.schedule!.items.filter(
+    (item) => item.kind === "event",
+  );
+  // The same event read from two calendars is one, in both colours.
+  expect(events.map((e) => [e.title, e.sources])).toEqual([
+    ["Planning", [0, 1]],
+    ["Dentist", [1]],
+  ]);
+  expect(events.every((e) => e.badge)).toBe(true);
+  // An unknown time zone still lays it out, in UTC.
+  expect(scheduled(read.parts, "Mars/Olympus")).toHaveLength(1);
+});

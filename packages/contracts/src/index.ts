@@ -301,6 +301,7 @@ export type {
   UiPlace,
   UiPropKind,
   UiPropSpec,
+  UiSchedule,
   UiTone,
   UiType,
 } from "./sessions/ui-blocks.ts";

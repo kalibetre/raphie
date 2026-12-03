@@ -23,6 +23,7 @@ import { ScrollArea } from "../../../shared/ui/scroll-area";
 import { Separator } from "../../../shared/ui/separator";
 import { Skeleton } from "../../../shared/ui/skeleton";
 import { dueLabel, initials, localDate } from "../application/card-facts";
+import { ShownCard } from "./shown-card";
 
 const TONES: Record<UiTone, string> = {
   neutral: "bg-muted text-muted-foreground",
@@ -370,6 +371,41 @@ function Board({ node, today }: { node: UiNodeOf<"board">; today: string }) {
           </h3>
         </header>
       )}
+      {columns.length > 1 && (
+        <>
+          {/* The board at a glance: each column as wide as its share. */}
+          <div className="ui-block-spread" aria-hidden="true">
+            {columns.map((column, n) => {
+              const count =
+                column.count ?? column.children.length + (column.omitted ?? 0);
+              return count > 0 ? (
+                <span
+                  key={n}
+                  className="ui-block-spread-part"
+                  data-color={column.color ?? "gray"}
+                  style={{ flexGrow: count }}
+                />
+              ) : null;
+            })}
+          </div>
+          <ul className="ui-block-legend" aria-label="Columns">
+            {columns.map((column, n) => (
+              <li key={n} className="ui-block-legend-item">
+                <span
+                  className="ui-block-dot"
+                  data-color={column.color ?? "gray"}
+                  aria-hidden="true"
+                />
+                {column.title}
+                <strong className="ui-block-legend-count">
+                  {column.count ??
+                    column.children.length + (column.omitted ?? 0)}
+                </strong>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {columns.map((column, n) => {
         const count =
           column.count ?? column.children.length + (column.omitted ?? 0);
@@ -500,17 +536,50 @@ function Children({ nodes, today }: { nodes: UiNode[]; today: string }) {
  * runtime checked against Raphie's catalog. Read-only, with links out, and
  * laid out for a phone at every width.
  */
-export function UiBlock({ nodes }: { nodes: UiNode[] }) {
+export function UiBlock({
+  nodes,
+  at,
+}: {
+  nodes: UiNode[];
+  /** When the reply was said: what a schedule is read as of. */
+  at: number;
+}) {
   const [today, setToday] = useState(() => localDate(Date.now()));
   useEffect(() => {
     // A due date turns over at midnight.
     const timer = setInterval(() => setToday(localDate(Date.now())), 60_000);
     return () => clearInterval(timer);
   }, []);
-  return (
-    <div className="ui-block">
-      <Children nodes={nodes} today={today} />
-    </div>
+  // A timeline the runtime laid out is drawn as a day, in its own frame, as
+  // the card it replaces was; the components around it share one frame.
+  const runs: (UiNode[] | UiNodeOf<"timeline">)[] = [];
+  for (const node of nodes) {
+    if (node.type === "timeline" && node.schedule) runs.push(node);
+    else if (Array.isArray(runs.at(-1))) (runs.at(-1) as UiNode[]).push(node);
+    else runs.push([node]);
+  }
+  return runs.map((run, n) =>
+    Array.isArray(run) ? (
+      <div key={n} className="ui-block">
+        <Children nodes={run} today={today} />
+      </div>
+    ) : (
+      <ShownCard
+        key={n}
+        shown={{
+          id: `timeline-${n}`,
+          conversationId: "",
+          turnId: "",
+          createdAt: at,
+          card: {
+            type: "timeline",
+            title: run.title ?? "Events",
+            sources: run.schedule!.sources,
+            items: run.schedule!.items,
+          },
+        }}
+      />
+    ),
   );
 }
 

@@ -1,3 +1,5 @@
+import type { CardTimelineItem } from "./cards.ts";
+
 /**
  * The catalog of components a bot composes UI blocks from, and the tree the
  * runtime stores for each block once it is checked. The catalog is the one
@@ -361,7 +363,20 @@ type Props<P> = {
   ]?: P[K] extends { kind: infer Kind } ? ValueOf<Kind> : never;
 };
 
+/**
+ * A timeline's events laid out as the runtime reads them: sorted, one event
+ * read from two calendars merged, overlaps badged and free time between
+ * them, with the calendars they came from. Clients draw it as a day.
+ */
+export type UiSchedule = { sources: string[]; items: CardTimelineItem[] };
+
 type NodeOf<T extends UiType> = { type: T } & Props<Catalog[T]["props"]> &
+  (T extends "timeline"
+    ? {
+        /** Worked out by the runtime from the events; absent when they could not be read. */
+        schedule?: UiSchedule;
+      }
+    : unknown) &
   (Catalog[T]["children"] extends "none"
     ? unknown
     : {

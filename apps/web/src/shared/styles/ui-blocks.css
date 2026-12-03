@@ -83,28 +83,67 @@
     height: 8px;
     border-radius: 50%;
   }
-  .ui-block-dot[data-color="gray"] {
+  /* A board at a glance: each column as wide as its share of the items. */
+  .ui-block-spread {
+    display: flex;
+    gap: 2px;
+    height: 6px;
+    margin: 2px 12px 8px;
+  }
+  .ui-block-spread-part {
+    flex: 1 0 6px;
+    border-radius: 3px;
+  }
+  .ui-block-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    margin: 0;
+    padding: 0 12px 10px;
+    list-style: none;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .ui-block-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .ui-block-legend-count {
+    color: var(--foreground);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .ui-block-dot[data-color="gray"],
+  .ui-block-spread-part[data-color="gray"] {
     background: var(--column-gray);
   }
-  .ui-block-dot[data-color="blue"] {
+  .ui-block-dot[data-color="blue"],
+  .ui-block-spread-part[data-color="blue"] {
     background: var(--column-blue);
   }
-  .ui-block-dot[data-color="green"] {
+  .ui-block-dot[data-color="green"],
+  .ui-block-spread-part[data-color="green"] {
     background: var(--column-green);
   }
-  .ui-block-dot[data-color="yellow"] {
+  .ui-block-dot[data-color="yellow"],
+  .ui-block-spread-part[data-color="yellow"] {
     background: var(--column-yellow);
   }
-  .ui-block-dot[data-color="orange"] {
+  .ui-block-dot[data-color="orange"],
+  .ui-block-spread-part[data-color="orange"] {
     background: var(--column-orange);
   }
-  .ui-block-dot[data-color="red"] {
+  .ui-block-dot[data-color="red"],
+  .ui-block-spread-part[data-color="red"] {
     background: var(--column-red);
   }
-  .ui-block-dot[data-color="pink"] {
+  .ui-block-dot[data-color="pink"],
+  .ui-block-spread-part[data-color="pink"] {
     background: var(--column-pink);
   }
-  .ui-block-dot[data-color="purple"] {
+  .ui-block-dot[data-color="purple"],
+  .ui-block-spread-part[data-color="purple"] {
     background: var(--column-purple);
   }
 

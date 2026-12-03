@@ -6,15 +6,19 @@
 //! and `apps/web/src/shared/styles/ui-blocks.css`. It shares the card's parts
 //! in `cards.rs`, as the web's block shares the card's look.
 
-use raphie_core::contracts::{CardColor, CardLink, CardProgress, CardTone, UiNode};
+use raphie_core::contracts::{
+    Card, CardBody, CardColor, CardLink, CardProgress, CardTone, SessionCard, UiNode,
+};
 use rune::{El, col, el, row, text};
 use rune_kit::Markdown;
 
 use super::Look;
+use super::cards;
 use super::cards::{
     badge, due, heading, line, link, out_arrow, people, progress, rule, second, small, tag, title,
 };
 use crate::format;
+use crate::state::Ui;
 use crate::theme::{Theme, font};
 
 /// What every component of one block is drawn with.
@@ -31,27 +35,73 @@ impl Draw<'_> {
 }
 
 /// A block the bot composed, framed as a card is. `key` names it among the
-/// reply's parts.
-pub fn block(key: &str, nodes: &[UiNode], now: i64, look: &Look) -> El {
+/// reply's parts; `at` is when the reply was said, what a schedule is read
+/// as of. A timeline the runtime laid out is drawn as a day in its own frame,
+/// as the card it replaces was; the components around it share one frame.
+pub fn block(s: &Ui, key: &str, nodes: &[UiNode], at: i64, now: i64, look: &Look) -> Vec<El> {
     let t = &look.theme;
     let draw = Draw {
         look,
         today: format::local_day(now),
     };
-    let mut frame = col()
-        .key(key.to_owned())
-        .role("group")
-        .w_full()
-        .mt(8.0)
-        .mb(4.0)
-        .radius(12.0)
-        .fill(t.card)
-        .border(1.0, t.border)
-        .clip_rounded(12.0);
-    for part in blocks(&draw, key, nodes, false) {
-        frame = frame.child(part);
+    let frame = |n: usize| {
+        col()
+            .key(format!("{key}-{n}"))
+            .role("group")
+            .w_full()
+            .mt(8.0)
+            .mb(4.0)
+            .radius(12.0)
+            .fill(t.card)
+            .border(1.0, t.border)
+            .clip_rounded(12.0)
+    };
+    let mut out = Vec::new();
+    let mut run: Vec<UiNode> = Vec::new();
+    let flush = |run: &mut Vec<UiNode>, out: &mut Vec<El>| {
+        if run.is_empty() {
+            return;
+        }
+        let n = out.len();
+        let mut body = frame(n);
+        for part in blocks(&draw, &format!("{key}-{n}"), run, false) {
+            body = body.child(part);
+        }
+        out.push(body);
+        run.clear();
+    };
+    for node in nodes {
+        match node {
+            UiNode::Timeline {
+                title: words,
+                schedule: Some(schedule),
+                ..
+            } => {
+                flush(&mut run, &mut out);
+                let shown = SessionCard {
+                    id: format!("{key}-{}", out.len()),
+                    turn_id: String::new(),
+                    created_at: at,
+                    card: Card {
+                        title: words.clone().unwrap_or_else(|| "Events".to_owned()),
+                        url: None,
+                        sources: schedule.sources.clone(),
+                        warning: None,
+                        stats: Vec::new(),
+                        more: None,
+                        open: None,
+                        body: CardBody::Timeline {
+                            items: schedule.items.clone(),
+                        },
+                    },
+                };
+                out.push(cards::card(s, &shown, now, look));
+            }
+            other => run.push(other.clone()),
+        }
     }
-    frame
+    flush(&mut run, &mut out);
+    out
 }
 
 /// Where a block is still being written: drawn once the reply is complete.
@@ -485,6 +535,7 @@ fn block_node(draw: &Draw, key: &str, node: &UiNode) -> Option<El> {
             title: words,
             children,
             omitted: left,
+            ..
         } => timeline(draw, key, words.as_deref(), children, *left),
         UiNode::Board {
             title: words,
@@ -500,6 +551,71 @@ fn block_node(draw: &Draw, key: &str, node: &UiNode) -> Option<El> {
             let headed = head.is_some();
             if let Some(head) = head {
                 body = body.child(head);
+            }
+            let counts: Vec<(CardColor, &str, u32)> = children
+                .iter()
+                .filter_map(|node| match node {
+                    UiNode::Column {
+                        title: name,
+                        color,
+                        count,
+                        children: rows,
+                        omitted: hidden,
+                    } => Some((
+                        *color,
+                        name.as_str(),
+                        count.unwrap_or(rows.len() as u32 + hidden.unwrap_or(0)),
+                    )),
+                    _ => None,
+                })
+                .collect();
+            if counts.len() > 1 {
+                // The board at a glance: each column as wide as its share.
+                let mut spread = row()
+                    .w_full()
+                    .h(6.0)
+                    .gap(2.0)
+                    .px(12.0)
+                    .mt(2.0)
+                    .mb(8.0)
+                    .a11y_hidden();
+                let mut names = row()
+                    .role("list")
+                    .label("Columns")
+                    .w_full()
+                    .px(12.0)
+                    .pb(10.0)
+                    .gaps(2.0, 12.0)
+                    .flex_wrap();
+                for (color, name, count) in &counts {
+                    if *count > 0 {
+                        spread = spread.child(
+                            el().h(6.0)
+                                .min_w(6.0)
+                                .grow(*count as f32)
+                                .radius(3.0)
+                                .fill(t.column(*color)),
+                        );
+                    }
+                    names = names.child(
+                        row()
+                            .gap(5.0)
+                            .center_y()
+                            .child(
+                                el().size(8.0, 8.0)
+                                    .radius(4.0)
+                                    .fill(t.column(*color))
+                                    .a11y_hidden(),
+                            )
+                            .child(small((*name).to_owned(), t))
+                            .child(
+                                text(count.to_string())
+                                    .font(font(12.0, 600.0))
+                                    .color(t.foreground),
+                            ),
+                    );
+                }
+                body = body.child(spread).child(names);
             }
             for (c, node) in children.iter().enumerate() {
                 let UiNode::Column {

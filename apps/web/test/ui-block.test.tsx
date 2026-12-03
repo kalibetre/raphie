@@ -49,7 +49,7 @@ const nodes = [
 ] as UiNode[];
 
 test("a block draws its components, with links out in a new tab", () => {
-  const html = renderToStaticMarkup(<UiBlock nodes={nodes} />);
+  const html = renderToStaticMarkup(<UiBlock nodes={nodes} at={0} />);
   expect(html).toContain('aria-label="Waiting on you"');
   expect(html).toContain(
     '<a class="ui-block-link" href="https://github.com/acme/api/pull/88" target="_blank" rel="noopener noreferrer">Fix token refresh</a>',
@@ -68,6 +68,7 @@ test("a component that only stands inside its parent is not drawn alone", () => 
       nodes={
         [{ type: "event", title: "Stray", start: "2026-12-02" }] as UiNode[]
       }
+      at={0}
     />,
   );
   expect(html).not.toContain("Stray");
@@ -89,4 +90,51 @@ test("while a reply is written, a ui block is a placeholder and other code is co
   );
   expect(code).not.toContain("Preparing a block");
   expect(code).toContain("{}");
+});
+
+test("a timeline the runtime laid out is drawn as a day, in its own frame", () => {
+  const html = renderToStaticMarkup(
+    <UiBlock
+      at={Date.UTC(2026, 11, 2, 6)}
+      nodes={
+        [
+          { type: "badge", text: "before" },
+          {
+            type: "timeline",
+            title: "Next week",
+            children: [],
+            schedule: {
+              sources: ["Work"],
+              items: [
+                { kind: "day", date: "2030-01-07" },
+                {
+                  kind: "event",
+                  title: "Planning",
+                  start: Date.UTC(2030, 0, 7, 9),
+                  end: Date.UTC(2030, 0, 7, 10),
+                  sources: [0],
+                },
+                { kind: "day", date: "2030-01-08" },
+                {
+                  kind: "event",
+                  title: "Review",
+                  start: Date.UTC(2030, 0, 8, 9),
+                  end: Date.UTC(2030, 0, 8, 10),
+                  sources: [0],
+                },
+              ],
+            },
+          },
+          { type: "badge", text: "after" },
+        ] as UiNode[]
+      }
+    />,
+  );
+  // Two frames of components around the day view.
+  expect(html.match(/class="ui-block"/g)).toHaveLength(2);
+  expect(html).toContain('class="shown-card"');
+  expect(html).toContain("Planning");
+  expect(html).toContain("Review");
+  expect(html.indexOf("before")).toBeLessThan(html.indexOf("Planning"));
+  expect(html.indexOf("Review")).toBeLessThan(html.indexOf("after"));
 });

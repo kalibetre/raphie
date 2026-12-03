@@ -25,6 +25,7 @@ import { ChannelBindings } from "../../domains/channels/infrastructure/pi-bindin
 import type { ChatService } from "../../domains/conversations/infrastructure/pi-conversation-service.ts";
 import type { Observations } from "../../domains/conversations/infrastructure/pi-observations.ts";
 import { replyParts } from "../../domains/ui-blocks/domain/reply.ts";
+import { scheduled } from "../../domains/ui-blocks/domain/schedule.ts";
 import { isOpen } from "../../domains/work/domain/work-item.ts";
 import { WorkItems } from "../../domains/work/infrastructure/work-store.ts";
 import { InputError } from "../../shared/application/input-error.ts";
@@ -277,7 +278,11 @@ export class PiClientQueries implements ClientQueries {
     if (end < 0) throw new InputError("History page anchor not found.", 404);
     const start = Math.max(0, end - size);
     const items: SessionTurn[] = turns.slice(start, end).map((t) => {
-      const parts = replyParts(t.answer);
+      const read = replyParts(t.answer);
+      // A timeline is laid out in the owner's time zone when it was asked.
+      const parts =
+        read &&
+        scheduled(read, t.timeZone ?? this.app.chats.owner?.().timeZone);
       return {
         id: t.id,
         conversationId: id,
