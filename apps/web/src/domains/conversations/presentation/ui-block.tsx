@@ -11,8 +11,7 @@ import {
 } from "react";
 import type { Components, ExtraProps } from "react-markdown";
 
-type PreProps = ComponentProps<"pre"> & ExtraProps;
-
+import { appHref, onTheWeb } from "../../../shared/browser/app-link";
 import {
   fencedCode,
   HighlightedCode,
@@ -24,6 +23,8 @@ import { Separator } from "../../../shared/ui/separator";
 import { Skeleton } from "../../../shared/ui/skeleton";
 import { dueLabel, initials, localDate } from "../application/card-facts";
 import { ShownCard } from "./shown-card";
+
+type PreProps = ComponentProps<"pre"> & ExtraProps;
 
 const TONES: Record<UiTone, string> = {
   neutral: "bg-muted text-muted-foreground",
@@ -172,6 +173,44 @@ function Row({ node, today }: { node: UiNodeOf<"row">; today: string }) {
   );
 }
 
+/**
+ * A section's title, linked to its page, or to the app what it shows lives
+ * in: linked work opens in its own app, handed to the system, and a web app
+ * in a tab. Only Raphie sets such an app link.
+ */
+function Titled({
+  title,
+  url,
+  open,
+}: {
+  title: string;
+  url?: string;
+  open?: { text: string; url: string };
+}) {
+  if (url)
+    return (
+      <Out className="ui-block-out" href={url}>
+        {title}
+        <Arrow />
+      </Out>
+    );
+  const opens = appHref(open?.url);
+  if (!opens) return title;
+  return (
+    <a
+      className="ui-block-out"
+      href={opens}
+      title={open?.text}
+      {...(onTheWeb(opens)
+        ? { target: "_blank", rel: "noopener noreferrer" }
+        : {})}
+    >
+      {title}
+      <Arrow />
+    </a>
+  );
+}
+
 function Section({
   node,
   today,
@@ -185,14 +224,7 @@ function Section({
         <header className="ui-block-head">
           {node.title && (
             <h3 className="ui-block-heading">
-              {node.url ? (
-                <Out className="ui-block-out" href={node.url}>
-                  {node.title}
-                  <Arrow />
-                </Out>
-              ) : (
-                node.title
-              )}
+              <Titled title={node.title} url={node.url} open={node.open} />
             </h3>
           )}
           {node.source && <p className="ui-block-about">{node.source}</p>}
@@ -294,6 +326,11 @@ function Timeline({
         <header className="ui-block-head">
           <h3 className="ui-block-heading">{node.title}</h3>
         </header>
+      )}
+      {node.warning && (
+        <p className="ui-block-warning" role="note">
+          {node.warning}
+        </p>
       )}
       {[...days].map(([day, list]) => (
         <div key={day}>
@@ -574,6 +611,7 @@ export function UiBlock({
           card: {
             type: "timeline",
             title: run.title ?? "Events",
+            ...(run.warning ? { warning: run.warning } : {}),
             sources: run.schedule!.sources,
             items: run.schedule!.items,
           },

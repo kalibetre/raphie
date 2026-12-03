@@ -2846,6 +2846,11 @@ pub enum UiNode {
     Section {
         #[serde(default)]
         title: Option<String>,
+        /// Opens what the section shows in the app it lives in, such as a T3
+        /// Code thread; its address may use that app's own scheme. Only
+        /// Raphie sets it, for work it follows.
+        #[serde(default)]
+        open: Option<UiLink>,
         #[serde(default)]
         url: Option<String>,
         #[serde(default)]
@@ -2960,6 +2965,9 @@ pub enum UiNode {
         children: Vec<UiNode>,
         #[serde(default)]
         omitted: Option<u32>,
+        /// A calendar that could not be read.
+        #[serde(default)]
+        warning: Option<String>,
         /// The events laid out as a day by the runtime; absent when they
         /// could not be read.
         #[serde(default)]

@@ -294,7 +294,13 @@ export const UI_CATALOG = {
     about:
       "Events of one or more days, in any order: it sorts them, merges one read from two calendars and marks overlaps and free time.",
     place: "block",
-    props: { title: { kind: "title" } },
+    props: {
+      title: { kind: "title" },
+      warning: {
+        kind: "title",
+        about: "A calendar that could not be read.",
+      },
+    },
     children: ["event"],
     most: 40,
   },
@@ -375,6 +381,17 @@ type NodeOf<T extends UiType> = { type: T } & Props<Catalog[T]["props"]> &
     ? {
         /** Worked out by the runtime from the events; absent when they could not be read. */
         schedule?: UiSchedule;
+      }
+    : unknown) &
+  (T extends "section"
+    ? {
+        /**
+         * Opens what the section shows in the app it lives in, such as a T3
+         * Code thread, from its title; its address may use that app's own
+         * scheme. Only Raphie sets it, for work it follows: a bot's own
+         * blocks never carry one.
+         */
+        open?: UiLink;
       }
     : unknown) &
   (Catalog[T]["children"] extends "none"

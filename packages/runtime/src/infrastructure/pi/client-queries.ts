@@ -1,6 +1,7 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type {
   BackgroundRequest,
+  ReplyPart,
   SessionActivity,
   SessionApproval,
   SessionAsk,
@@ -20,10 +21,12 @@ import type { McpTools } from "../../domains/approvals/infrastructure/mcp-approv
 import type { ToolApprovalService } from "../../domains/approvals/infrastructure/pi-tool-approvals.ts";
 import type { Ask } from "../../domains/asks/domain/ask.ts";
 import type { AskService } from "../../domains/asks/infrastructure/pi-asks.ts";
+import type { StoredCard } from "../../domains/cards/domain/card.ts";
 import type { CardService } from "../../domains/cards/infrastructure/pi-cards.ts";
 import { ChannelBindings } from "../../domains/channels/infrastructure/pi-bindings.ts";
 import type { ChatService } from "../../domains/conversations/infrastructure/pi-conversation-service.ts";
 import type { Observations } from "../../domains/conversations/infrastructure/pi-observations.ts";
+import { cardNodes } from "../../domains/ui-blocks/domain/from-card.ts";
 import { replyParts } from "../../domains/ui-blocks/domain/reply.ts";
 import { scheduled } from "../../domains/ui-blocks/domain/schedule.ts";
 import { isOpen } from "../../domains/work/domain/work-item.ts";
@@ -45,6 +48,24 @@ type QuerySource = DurableContext & {
     identity?: { id: string; directory: string; kind?: "fixture" };
   };
 };
+
+/**
+ * A turn's reply parts with the blocks shown under it added after what the
+ * bot wrote: Raphie's own, such as linked work's, and cards shown before
+ * bots wrote UI blocks. Undefined when there is neither a block nor a card.
+ */
+function withShownBlocks(
+  answer: string | null,
+  written: ReplyPart[] | undefined,
+  shown: readonly StoredCard[],
+): ReplyPart[] | undefined {
+  if (!shown.length) return written;
+  return [
+    ...(written ??
+      (answer ? [{ kind: "markdown" as const, text: answer }] : [])),
+    { kind: "ui", nodes: shown.flatMap((each) => cardNodes(each.card)) },
+  ];
+}
 
 /** A question still waits while it is unexpired and its turn is running. */
 function waitingFor(ask: Ask, turn?: { status: string }) {
@@ -277,12 +298,18 @@ export class PiClientQueries implements ClientQueries {
     const end = before ? turns.findIndex((t) => t.id === before) : turns.length;
     if (end < 0) throw new InputError("History page anchor not found.", 404);
     const start = Math.max(0, end - size);
+    const shown = (await this.app.cards.state()).cards;
     const items: SessionTurn[] = turns.slice(start, end).map((t) => {
       const read = replyParts(t.answer);
       // A timeline is laid out in the owner's time zone when it was asked.
-      const parts =
+      const written =
         read &&
         scheduled(read, t.timeZone ?? this.app.chats.owner?.().timeZone);
+      const parts = withShownBlocks(
+        t.answer,
+        written,
+        shown.filter((c) => c.turnId === t.id),
+      );
       return {
         id: t.id,
         conversationId: id,

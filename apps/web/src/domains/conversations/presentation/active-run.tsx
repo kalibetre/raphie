@@ -1,4 +1,4 @@
-import type { SessionAsk, SessionCard } from "@raphie/contracts";
+import type { SessionAsk } from "@raphie/contracts";
 import { type ComponentProps, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 
@@ -13,7 +13,6 @@ import {
 } from "../application/run-projection";
 import { toolDoing } from "../application/tool-phrases";
 import { AskMarker } from "./ask-marker";
-import { ShownCard } from "./shown-card";
 import { pendingUi } from "./ui-block";
 
 type Markdown = Pick<
@@ -26,7 +25,6 @@ export function ActiveRun({
   state,
   steps,
   asks = [],
-  cards = [],
   title,
   markdown,
 }: {
@@ -35,8 +33,6 @@ export function ActiveRun({
   steps: ToolStep[];
   /** Questions this turn asked the owner. */
   asks?: SessionAsk[];
-  /** Cards this turn has shown so far. */
-  cards?: SessionCard[];
   /** Who asks its questions: the bot's name. */
   title: string;
   /** How the bot's words are drawn, as in its replies. */
@@ -118,9 +114,6 @@ export function ActiveRun({
           elapsed={formatDuration(now - turn.createdAt)}
         />
       )}
-      {cards.map((shown) => (
-        <ShownCard key={shown.id} shown={shown} />
-      ))}
       {asks.map((ask) => (
         <AskMarker key={ask.id} ask={ask} title={title} />
       ))}

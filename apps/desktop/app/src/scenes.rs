@@ -3114,19 +3114,204 @@ pub fn ask_answered(ui: &mut Ui) {
 
 /// A reply with a card under it.
 fn showing(ui: &mut Ui, asked: &str, said: &str, card: Value) {
-    let mut seen = observation(
+    let mut reply = turn("t1", -30_000, asked, Some(said), "done");
+    // As the runtime serves it: the card, as components, after the reply.
+    reply["replyParts"] = json!([
+        { "kind": "markdown", "text": said },
+        { "kind": "ui", "nodes": card_nodes(&card) }
+    ]);
+    let seen = observation(
         asked,
-        vec![turn("t1", -30_000, asked, Some(said), "done")],
+        vec![reply],
         None,
         "idle",
         vec![],
         finished_activity(),
     );
-    seen.cards = vec![from_json(json!({
-        "id": "card-1", "conversationId": "s-3", "turnId": "t1",
-        "createdAt": now_ms() - 20_000, "card": card
-    }))];
     open(ui, "s-3", seen);
+}
+
+/// A card as the components that replace it, as the runtime's `cardNodes`
+/// in `packages/runtime/src/domains/ui-blocks/domain/from-card.ts` makes them.
+fn card_nodes(card: &Value) -> Value {
+    let sources: Vec<String> = card["sources"]
+        .as_array()
+        .map(|all| {
+            all.iter()
+                .filter_map(|s| s.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let named = |of: &Value| {
+        of.as_array()
+            .map(|positions| {
+                positions
+                    .iter()
+                    .filter_map(|p| p.as_u64().and_then(|p| sources.get(p as usize)).cloned())
+                    .collect::<Vec<_>>()
+                    .join(" + ")
+            })
+            .unwrap_or_default()
+    };
+    let badge = |b: &Value| json!({ "type": "badge", "text": b["label"], "tone": b["tone"] });
+    let row = |r: &Value| {
+        let mut parts = Vec::new();
+        if r["key"].is_string() {
+            parts.push(json!({ "type": "key", "text": r["key"] }));
+        }
+        parts.push(if r["url"].is_string() {
+            json!({ "type": "link", "text": r["title"], "url": r["url"] })
+        } else {
+            json!({ "type": "text", "text": r["title"] })
+        });
+        if r["detail"].is_string() {
+            parts.push(json!({ "type": "meta", "text": r["detail"] }));
+        }
+        for tag in r["tags"].as_array().into_iter().flatten() {
+            parts.push(json!({ "type": "tag", "text": tag }));
+        }
+        if r["progress"].is_object() {
+            parts.push(json!({ "type": "progress", "done": r["progress"]["done"], "total": r["progress"]["total"] }));
+        }
+        if r["badge"].is_object() {
+            parts.push(badge(&r["badge"]));
+        }
+        if r["due"].is_string() {
+            parts.push(json!({ "type": "date", "value": r["due"], "due": true }));
+        }
+        if r["people"].as_array().is_some_and(|p| !p.is_empty()) {
+            parts.push(json!({ "type": "people", "names": r["people"] }));
+        }
+        if r["link"].is_object() {
+            parts.push(
+                json!({ "type": "link", "text": r["link"]["label"], "url": r["link"]["url"] }),
+            );
+        }
+        if r["trailing"].is_string() {
+            parts.push(json!({ "type": "meta", "text": r["trailing"] }));
+        }
+        let mut node = json!({ "type": "row", "children": parts });
+        let source = named(&r["sources"]);
+        if !source.is_empty() {
+            node["source"] = json!(source);
+        }
+        node
+    };
+    let mut section = json!({ "type": "section", "title": card["title"] });
+    for key in ["url", "warning"] {
+        if card[key].is_string() {
+            section[key] = card[key].clone();
+        }
+    }
+    if sources.len() == 1 {
+        section["source"] = json!(sources[0]);
+    }
+    if card["more"].is_object() {
+        section["more"] = json!({ "text": card["more"]["label"], "url": card["more"]["url"] });
+    }
+    let mut children: Vec<Value> = Vec::new();
+    if let Some(stats) = card["stats"].as_array().filter(|s| !s.is_empty()) {
+        children.push(json!({
+            "type": "grid", "columns": stats.len().clamp(2, 4),
+            "children": stats.iter().map(|s| json!({ "type": "stat", "label": s["label"], "value": s["value"] })).collect::<Vec<_>>()
+        }));
+    }
+    match card["type"].as_str() {
+        Some("list") => {
+            for group in card["groups"].as_array().into_iter().flatten() {
+                if group["label"].is_string() {
+                    children.push(json!({ "type": "heading", "text": group["label"] }));
+                }
+                children.extend(group["rows"].as_array().into_iter().flatten().map(row));
+            }
+            section["children"] = json!(children);
+            json!([section])
+        }
+        Some("timeline") => {
+            let mut node = json!({
+                "type": "timeline", "title": card["title"], "children": [],
+                "schedule": { "sources": card["sources"], "items": card["items"] }
+            });
+            if card["warning"].is_string() {
+                node["warning"] = card["warning"].clone();
+            }
+            json!([node])
+        }
+        Some("board") => {
+            let columns: Vec<Value> = card["columns"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| json!({
+                    "type": "column", "title": c["label"], "color": c["color"], "count": c["count"],
+                    "children": c["rows"].as_array().into_iter().flatten().map(row).collect::<Vec<_>>()
+                }))
+                .collect();
+            let mut board = json!({ "type": "board", "title": card["title"], "children": columns });
+            if card["url"].is_string() {
+                board["url"] = card["url"].clone();
+            }
+            json!([board])
+        }
+        _ => {
+            for f in card["fields"].as_array().into_iter().flatten() {
+                let mut parts = Vec::new();
+                if f["badge"].is_object() {
+                    parts.push(badge(&f["badge"]));
+                }
+                if let Some(people) = f["people"].as_array().filter(|p| !p.is_empty()) {
+                    parts.push(json!({ "type": "people", "names": people }));
+                    let names: Vec<&str> = people.iter().filter_map(Value::as_str).collect();
+                    parts.push(json!({ "type": "text", "text": names.join(", ") }));
+                }
+                if f["due"].is_string() {
+                    parts.push(json!({ "type": "date", "value": f["due"], "due": true }));
+                }
+                for tag in f["tags"].as_array().into_iter().flatten() {
+                    parts.push(json!({ "type": "tag", "text": tag }));
+                }
+                if f["value"].is_string() {
+                    parts.push(if f["url"].is_string() {
+                        json!({ "type": "link", "text": f["value"], "url": f["url"] })
+                    } else {
+                        json!({ "type": "text", "text": f["value"] })
+                    });
+                }
+                children.push(json!({ "type": "field", "label": f["label"], "children": parts }));
+            }
+            if card["body"].is_string() {
+                children.push(json!({ "type": "text", "text": card["body"] }));
+            }
+            if card["steps"].is_object() {
+                let items = card["steps"]["items"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let total = card["steps"]["total"].as_u64().unwrap_or(0);
+                let mut list = json!({
+                    "type": "checklist",
+                    "children": items.iter().map(|s| json!({ "type": "step", "text": s["label"], "done": s["done"].as_bool().unwrap_or(false) })).collect::<Vec<_>>()
+                });
+                if total > items.len() as u64 {
+                    list["omitted"] = json!(total - items.len() as u64);
+                }
+                children.push(list);
+            }
+            if card["key"].is_string() {
+                section["title"] = json!(format!(
+                    "{} · {}",
+                    card["key"].as_str().unwrap_or_default(),
+                    card["title"].as_str().unwrap_or_default()
+                ));
+            }
+            if card["open"].is_object() {
+                section["open"] =
+                    json!({ "text": card["open"]["label"], "url": card["open"]["url"] });
+            }
+            section["children"] = json!(children);
+            json!([section])
+        }
+    }
 }
 
 /// A day read from two calendars, around the present: one event is over,

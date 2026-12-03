@@ -5713,7 +5713,7 @@ fn a_card_shows_under_its_reply_and_its_links_open_the_browser() {
         assert!(text.contains("Seven open, one blocked on the vendor."));
         for part in [
             "AF board · open",
-            "Jira · as of",
+            "Jira",
             "In progress",
             "AF-512",
             "Retry failed webhook deliveries",
@@ -5725,9 +5725,11 @@ fn a_card_shows_under_its_reply_and_its_links_open_the_browser() {
         }
         // Under the reply only, not under the owner's message as well.
         assert_eq!(text.matches("AF board · open").count(), 1, "{text}");
-        click(&mut rt, "rd-card-card-1-title");
-        click(&mut rt, "rd-card-card-1-0-0-title");
-        click(&mut rt, "rd-card-card-1-more");
+        // The card comes as components after the reply: its section, then
+        // its stats, the group's heading and the first row.
+        click(&mut rt, "rd-ui-t1-1-0-0-title");
+        click(&mut rt, "rd-ui-t1-1-0-0-2-1-title");
+        click(&mut rt, "rd-ui-t1-1-0-0-more");
         assert_eq!(
             rt.state.opened,
             [
@@ -5746,7 +5748,6 @@ fn a_board_card_counts_its_columns_and_an_item_card_opens_one_task() {
         let text = screen_text(&rt);
         for part in [
             "ALX - FIT",
-            "Fizzy · as of",
             "Priority",
             "In Review",
             "Done",
@@ -5762,21 +5763,22 @@ fn a_board_card_counts_its_columns_and_an_item_card_opens_one_task() {
         ] {
             assert!(text.contains(part), "{part} is missing from: {text}");
         }
-        // A column with nothing in it is counted, not listed.
-        assert_eq!(text.matches("Done").count(), 1, "{text}");
-        click(&mut rt, "rd-card-card-1-0-0-title");
+        // A column with nothing in it is counted in the legend and keeps
+        // its band, empty, in the board's order.
+        assert_eq!(text.matches("Done").count(), 2, "{text}");
+        click(&mut rt, "rd-ui-t1-1-0-0-0-0-1-title");
         assert_eq!(rt.state.opened, ["https://app.fizzy.example/cards/107"]);
 
         let text = screen_text(&render(scenes::card_item, dark));
         for part in [
-            "#107 · Fizzy · as of",
+            "#107 · ",
+            "Fizzy",
             "Column",
             "Assigned",
             "Kalkidan Betre",
             "Due tomorrow",
             "Board",
             "Fold the notes from the AI 200 update",
-            "Steps · 2 of 6",
             "Update the glossary",
             "1 more",
             "4 comments · last from Mara, Nov 12",
@@ -5788,11 +5790,16 @@ fn a_board_card_counts_its_columns_and_an_item_card_opens_one_task() {
 
 #[test]
 fn a_card_fits_a_narrow_window() {
-    for scene in [scenes::card_narrow, scenes::card_board_narrow] {
+    // A timeline is drawn as a day in its own frame; a board in the frame
+    // of the reply's components.
+    for (scene, frame) in [
+        (scenes::card_narrow as fn(&mut Ui), "rd-card-rd-ui-t1-1-0"),
+        (scenes::card_board_narrow, "rd-ui-t1-1-0"),
+    ] {
         let rt = render_sized(scene, false, (360.0, 900.0));
         // `rect` is [x, y, width, height]. The card clips what overflows
         // it, so its rows' own parts are checked too.
-        let card = element(&rt, "rd-card-card-1").rect;
+        let card = element(&rt, frame).rect;
         assert!(
             card[0] >= 0.0 && card[0] + card[2] <= 360.0,
             "the card stays inside the window: {card:?}"
@@ -5803,7 +5810,7 @@ fn a_card_fits_a_narrow_window() {
             .filter(|e| {
                 e.key
                     .as_deref()
-                    .is_some_and(|key| key.starts_with("rd-card-card-1-"))
+                    .is_some_and(|key| key.starts_with(&format!("{frame}-")))
             })
             .collect::<Vec<_>>();
         assert!(inside.len() > 3, "the card's rows are keyed");
@@ -5838,7 +5845,7 @@ fn a_timeline_card_reads_as_todays_schedule_and_names_each_source() {
     }
     // The event that is over is folded until its line is pressed.
     let day = format!(
-        "rd-card-card-1-{}",
+        "rd-card-rd-ui-t1-1-0-{}",
         raphie_desktop::format::local_day(raphie_desktop::format::now_ms())
     );
     assert!(rt.find(&format!("{day}-earlier-0")).is_none());

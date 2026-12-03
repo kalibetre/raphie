@@ -71,7 +71,10 @@ function timeline(node: UiNodeOf<"timeline">, options: TextOptions) {
   const events = node.children
     .filter((each): each is UiNodeOf<"event"> => each.type === "event")
     .toSorted((a, b) => Date.parse(a.start) - Date.parse(b.start));
-  const out = node.title ? [node.title] : [];
+  const out = [
+    ...(node.title ? [node.title] : []),
+    ...(node.warning ? [`⚠ ${node.warning}`] : []),
+  ];
   let day = "";
   for (const event of events) {
     const start = when(event.start, options.timeZone);

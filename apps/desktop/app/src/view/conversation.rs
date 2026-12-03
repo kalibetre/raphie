@@ -7,7 +7,7 @@
 
 use raphie_core::contracts::{
     AskStatus, BackgroundRequest, ControlAction, QueueMode, QuoteAuthor, ReplyPart,
-    SessionActivity, SessionAsk, SessionCard, SessionObservation, SessionTurn, TurnStatus,
+    SessionActivity, SessionAsk, SessionObservation, SessionTurn, TurnStatus,
 };
 use raphie_core::model::Conversation;
 use raphie_core::projections::{
@@ -21,7 +21,6 @@ use rune_kit::{Loader, Markdown};
 use super::Look;
 use super::asks;
 use super::attachments::{Action, file_card, reply_files};
-use super::cards;
 use super::compaction;
 use super::handoffs;
 use super::self_updates;
@@ -158,12 +157,7 @@ fn items(s: &Ui, conversation: &Conversation, look: &Look) -> Vec<El> {
             .iter()
             .filter(|ask| ask.turn_id == turn.id)
             .collect();
-        let cards: Vec<&SessionCard> = observation
-            .cards
-            .iter()
-            .filter(|card| card.turn_id == turn.id)
-            .collect();
-        items.extend(owner_turn(s, turn, steps, &asks, &cards, now, look));
+        items.extend(owner_turn(s, turn, steps, &asks, now, look));
         if let Some(reply) = reply(s, turn, steps, observation, now, look) {
             // A reply goes by when it was said, not when the owner asked:
             // one written after an answer belongs below that answer's receipt.
@@ -260,7 +254,6 @@ fn owner_turn(
     turn: &SessionTurn,
     steps: &[ToolStep],
     asks: &[&SessionAsk],
-    cards: &[&SessionCard],
     now: i64,
     look: &Look,
 ) -> Option<El> {
@@ -307,14 +300,23 @@ fn owner_turn(
         }
     }
     // A turn that ended without a reply still shows the files it sent and
-    // the cards it made.
+    // the blocks shown under it.
     if !working && !in_reply && !turn.reply_files.is_empty() {
         let can_save = s.model.saving_attachment.is_none();
         block.push(reply_files(s, &turn.id, &turn.reply_files, can_save, t));
     }
     if !working && !in_reply {
-        for shown in cards {
-            block.push(cards::card(s, shown, now, look));
+        for (n, part) in turn.reply_parts.iter().flatten().enumerate() {
+            if let ReplyPart::Ui { nodes } = part {
+                block.extend(ui_blocks::block(
+                    s,
+                    &format!("rd-ui-{}-{n}", turn.id),
+                    nodes,
+                    turn.created_at,
+                    now,
+                    look,
+                ));
+            }
         }
     }
     if turn.cancelled == Some(true) {
@@ -561,15 +563,6 @@ fn reply(
     if done && !turn.reply_files.is_empty() {
         let can_save = s.model.saving_attachment.is_none();
         reply = reply.child(reply_files(s, &turn.id, &turn.reply_files, can_save, t));
-    }
-    if done {
-        for shown in observation
-            .cards
-            .iter()
-            .filter(|card| card.turn_id == turn.id)
-        {
-            reply = reply.child(cards::card(s, shown, now, look));
-        }
     }
     if done && let Some(sources) = handoffs::sources(turn, look) {
         reply = reply.child(sources);
@@ -887,14 +880,7 @@ fn active_run(
     {
         block = block.child(steps);
     }
-    // Cards the turn has shown so far, then what it is waiting to hear.
-    for shown in observation
-        .cards
-        .iter()
-        .filter(|card| card.turn_id == turn.id)
-    {
-        block = block.child(cards::card(s, shown, now, look));
-    }
+    // What it is waiting to hear.
     for ask in asks {
         block = block.child(asks::in_transcript(ask, bot_name(s), &look.theme));
     }

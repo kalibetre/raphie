@@ -50,7 +50,6 @@ import { messageId, QuoteBar, showMessage } from "./quote";
 import { ReplyActions } from "./reply-actions";
 import { ReplyFiles } from "./reply-files";
 import { SelfUpdateNotes } from "./self-update-notes";
-import { ShownCard } from "./shown-card";
 import { UiBlock } from "./ui-block";
 import { WorkTab } from "./work-tab";
 
@@ -215,7 +214,6 @@ export function Chat({
   }, [turns, state.activity, state.toolApprovals, conversationId]);
 
   const asks = state.asks.filter((a) => a.conversationId === conversationId);
-  const cards = state.cards.filter((c) => c.conversationId === conversationId);
   const runs = failedRuns(turns);
   // A turn with a reply shows its tool work under the reply, signed by the
   // bot; one without (stopped, failed or still working) shows it in place.
@@ -278,7 +276,6 @@ export function Chat({
             state={state}
             steps={steps.get(turn.id) ?? []}
             asks={asks.filter((a) => a.turnId === turn.id)}
-            cards={cards.filter((c) => c.turnId === turn.id)}
             title={author.name}
             markdown={{
               components: mentions.components,
@@ -499,10 +496,6 @@ export function Chat({
             onError={fileError}
           />
         ) : null}
-        {turn?.status === "done" &&
-          cards
-            .filter((c) => c.turnId === turnId)
-            .map((shown) => <ShownCard key={shown.id} shown={shown} />)}
         {turn?.status === "done" && (
           <HandoffSources read={turn.readSessions ?? []} />
         )}
@@ -556,11 +549,14 @@ export function Chat({
             onError={fileError}
           />
         ) : null}
+        {/* Blocks shown under a turn that has no reply to hold them. */}
         {!working &&
           !inReply &&
-          cards
-            .filter((c) => c.turnId === turn.id)
-            .map((shown) => <ShownCard key={shown.id} shown={shown} />)}
+          turn.replyParts?.map((part, n) =>
+            part.kind === "ui" ? (
+              <UiBlock key={n} nodes={part.nodes} at={turn.createdAt} />
+            ) : null,
+          )}
         {turn.cancelled && (
           <p className="message-meta">Stopped · message not completed</p>
         )}

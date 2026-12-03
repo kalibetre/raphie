@@ -138,3 +138,30 @@ test("a timeline the runtime laid out is drawn as a day, in its own frame", () =
   expect(html.indexOf("before")).toBeLessThan(html.indexOf("Planning"));
   expect(html.indexOf("Review")).toBeLessThan(html.indexOf("after"));
 });
+
+test("a section Raphie made for linked work opens its app from the title", () => {
+  const html = renderToStaticMarkup(
+    <UiBlock
+      at={0}
+      nodes={
+        [
+          {
+            type: "section",
+            title: "5f1c2a90 · Reproduce the checkout timeout",
+            open: {
+              text: "Open in T3 Code",
+              url: "t3-thread://v2/fixture/5f1c2a90",
+            },
+            children: [{ type: "text", text: "Reproduced it." }],
+          },
+        ] as UiNode[]
+      }
+    />,
+  );
+  expect(html).toContain('href="t3-thread://v2/fixture/5f1c2a90"');
+  expect(html).toContain('title="Open in T3 Code"');
+  // An app's link is handed to the system, not opened in a tab.
+  expect(html).not.toContain(
+    'target="_blank" rel="noopener noreferrer">5f1c2a90',
+  );
+});

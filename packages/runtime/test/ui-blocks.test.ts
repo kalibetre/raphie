@@ -588,3 +588,64 @@ test("a timeline comes to clients laid out as a day: merged, sorted and with its
   // An unknown time zone still lays it out, in UTC.
   expect(scheduled(read.parts, "Mars/Olympus")).toHaveLength(1);
 });
+
+test("a card shown under a turn comes to clients as components after the reply", async () => {
+  await replying(
+    "What is open?",
+    async (app, turn) => {
+      const owner = app.actors.establish("web");
+      const shown = (
+        await app.queries.history(owner, turn.sessionId)
+      ).items.find((t) => t.id === turn.id)!;
+      const parts = shown.replyParts!;
+      expect(parts[0]).toEqual({ kind: "markdown", text: shown.answer! });
+      expect(parts.at(-1)).toMatchObject({
+        kind: "ui",
+        nodes: [
+          {
+            type: "section",
+            title: "Open",
+            source: "Jira",
+            children: [
+              {
+                type: "row",
+                children: [
+                  { type: "key", text: "AF-512" },
+                  {
+                    type: "link",
+                    text: "Retry webhooks",
+                    url: "https://example.atlassian.net/browse/AF-512",
+                  },
+                  { type: "badge", text: "High", tone: "bad" },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    },
+    undefined,
+    {
+      tool: {
+        name: "show_card",
+        args: {
+          kind: "list",
+          title: "Open",
+          source: "Jira",
+          groups: [
+            {
+              rows: [
+                {
+                  key: "AF-512",
+                  title: "Retry webhooks",
+                  url: "https://example.atlassian.net/browse/AF-512",
+                  badge: { label: "High", tone: "bad" },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  );
+}, 20_000);

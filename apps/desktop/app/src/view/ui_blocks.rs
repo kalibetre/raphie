@@ -7,9 +7,9 @@
 //! in `cards.rs`, as the web's block shares the card's look.
 
 use raphie_core::contracts::{
-    Card, CardBody, CardColor, CardLink, CardProgress, CardTone, SessionCard, UiNode,
+    Card, CardBody, CardColor, CardLink, CardProgress, CardTone, SessionCard, UiLink, UiNode,
 };
-use rune::{El, col, el, row, text};
+use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::Markdown;
 
 use super::Look;
@@ -74,6 +74,7 @@ pub fn block(s: &Ui, key: &str, nodes: &[UiNode], at: i64, now: i64, look: &Look
         match node {
             UiNode::Timeline {
                 title: words,
+                warning,
                 schedule: Some(schedule),
                 ..
             } => {
@@ -86,7 +87,7 @@ pub fn block(s: &Ui, key: &str, nodes: &[UiNode], at: i64, now: i64, look: &Look
                         title: words.clone().unwrap_or_else(|| "Events".to_owned()),
                         url: None,
                         sources: schedule.sources.clone(),
-                        warning: None,
+                        warning: warning.clone(),
                         stats: Vec::new(),
                         more: None,
                         open: None,
@@ -189,8 +190,10 @@ fn ink(tone: Option<CardTone>, t: &Theme) -> rune::Color {
     }
 }
 
-/// A title, linked with its arrow when it has a page.
-fn titled(key: &str, words: &str, url: Option<&str>, t: &Theme) -> El {
+/// A title, linked with its arrow when it has a page, or opening the app
+/// what it shows lives in: linked work opens in its own app. Only Raphie
+/// sets such an app link.
+fn titled(key: &str, words: &str, url: Option<&str>, open: Option<&UiLink>, t: &Theme) -> El {
     let name = text(words.to_owned())
         .font(font(14.0, 600.0))
         .color(t.foreground)
@@ -198,11 +201,25 @@ fn titled(key: &str, words: &str, url: Option<&str>, t: &Theme) -> El {
         .shrink()
         .min_w(0.0);
     let line = row().w_full().gap(4.0).center_y().min_w(0.0);
-    match url {
-        Some(url) => line
+    let opens =
+        open.and_then(|open| crate::work::linked_href(Some(&open.url)).map(|url| (open, url)));
+    match (url, opens) {
+        (Some(url), _) => line
             .child(link(name, format!("{key}-title"), words, url))
             .child(out_arrow(t)),
-        None => line.child(name),
+        (None, Some((open, url))) => {
+            let url = url.to_owned();
+            line.child(
+                name.key(format!("{key}-title"))
+                    .role("link")
+                    .label(format!("{words} ({})", open.text))
+                    .focusable(true)
+                    .cursor(Cursor::Pointer)
+                    .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_linked(&url, tx)),
+            )
+            .child(out_arrow(t))
+        }
+        (None, None) => line.child(name),
     }
 }
 
@@ -211,6 +228,7 @@ fn head(
     key: &str,
     words: Option<&str>,
     url: Option<&str>,
+    open: Option<&UiLink>,
     about: Option<&str>,
     t: &Theme,
 ) -> Option<El> {
@@ -219,7 +237,7 @@ fn head(
     }
     let mut head = col().w_full().px(12.0).pt(10.0).pb(8.0);
     if let Some(words) = words {
-        head = head.child(titled(key, words, url, t));
+        head = head.child(titled(key, words, url, open, t));
     }
     if let Some(about) = about {
         head = head.child(small(about.to_owned(), t));
@@ -301,6 +319,7 @@ fn block_node(draw: &Draw, key: &str, node: &UiNode) -> Option<El> {
     Some(match node {
         UiNode::Section {
             title: words,
+            open,
             url,
             source,
             warning,
@@ -312,7 +331,14 @@ fn block_node(draw: &Draw, key: &str, node: &UiNode) -> Option<El> {
             if let Some(words) = words {
                 body = body.label(words.clone());
             }
-            let head = head(key, words.as_deref(), url.as_deref(), source.as_deref(), t);
+            let head = head(
+                key,
+                words.as_deref(),
+                url.as_deref(),
+                open.as_ref(),
+                source.as_deref(),
+                t,
+            );
             let headed = head.is_some();
             if let Some(head) = head {
                 body = body.child(head);
@@ -533,10 +559,18 @@ fn block_node(draw: &Draw, key: &str, node: &UiNode) -> Option<El> {
         }
         UiNode::Timeline {
             title: words,
+            warning,
             children,
             omitted: left,
             ..
-        } => timeline(draw, key, words.as_deref(), children, *left),
+        } => timeline(
+            draw,
+            key,
+            words.as_deref(),
+            warning.as_deref(),
+            children,
+            *left,
+        ),
         UiNode::Board {
             title: words,
             url,
@@ -547,7 +581,7 @@ fn block_node(draw: &Draw, key: &str, node: &UiNode) -> Option<El> {
             if let Some(words) = words {
                 body = body.label(words.clone());
             }
-            let head = head(key, words.as_deref(), url.as_deref(), None, t);
+            let head = head(key, words.as_deref(), url.as_deref(), None, None, t);
             let headed = head.is_some();
             if let Some(head) = head {
                 body = body.child(head);
@@ -713,6 +747,7 @@ fn timeline(
     draw: &Draw,
     key: &str,
     words: Option<&str>,
+    warning: Option<&str>,
     children: &[UiNode],
     left: Option<u32>,
 ) -> El {
@@ -736,8 +771,25 @@ fn timeline(
         .role("group")
         .label(words.unwrap_or("Events").to_owned());
     let headed = words.is_some();
-    if let Some(head) = head(key, words, None, None, t) {
+    if let Some(head) = head(key, words, None, None, None, t) {
         body = body.child(head);
+    }
+    if let Some(warning) = warning {
+        body = body.child(rule(t)).child(
+            row()
+                .w_full()
+                .px(12.0)
+                .py(6.0)
+                .fill(t.attention_soft)
+                .child(
+                    text(warning.to_owned())
+                        .font(font(12.5, 400.0))
+                        .color(t.attention)
+                        .wrap()
+                        .shrink()
+                        .min_w(0.0),
+                ),
+        );
     }
     let mut day = None;
     for (n, node) in events.iter().enumerate() {
