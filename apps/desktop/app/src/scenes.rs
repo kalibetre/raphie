@@ -102,6 +102,8 @@ pub const SCENES: &[Scene] = &[
     ("card-board-narrow", card_board_narrow),
     ("card-item", card_item),
     ("card-linked", card_linked),
+    ("ui-blocks", ui_blocks),
+    ("ui-blocks-writing", ui_blocks_writing),
     ("command-approval", command_approval),
     ("settings-account", settings_account),
     ("settings-account-unreachable", settings_account_unreachable),
@@ -2825,6 +2827,169 @@ pub fn streaming(ui: &mut Ui) {
     );
 }
 
+/// A reply composed with UI blocks, as the fixture's "ui blocks" message
+/// shows it on the web: every component of the catalog.
+pub fn ui_blocks(ui: &mut Ui) {
+    let now = now_ms();
+    let day = |offset: i64, clock: Option<&str>| {
+        let date = chrono::DateTime::from_timestamp_millis(now + offset * 86_400_000)
+            .map(|at| at.format("%Y-%m-%d").to_string())
+            .unwrap_or_default();
+        clock.map_or(date.clone(), |clock| format!("{date}T{clock}:00Z"))
+    };
+    let at = |minutes: i64| now + minutes * 60_000;
+    let mut reply = turn(
+        "t1",
+        -30_000,
+        "Show me ui blocks",
+        Some("Two pull requests need you."),
+        "done",
+    );
+    reply["replyParts"] = json!([
+        { "kind": "markdown", "text": "Two pull requests need you, and **AF-512's CI is red**." },
+        { "kind": "ui", "nodes": [{
+            "type": "section", "title": "Waiting on your review",
+            "url": "https://github.com/pulls/review-requested", "source": "GitHub",
+            "warning": "Bitbucket could not be read: its token has expired.",
+            "more": { "text": "and 4 more on GitHub", "url": "https://github.com/pulls" },
+            "children": [
+                { "type": "row", "children": [
+                    { "type": "key", "text": "#88" },
+                    { "type": "link", "text": "Fix token refresh after reconnect",
+                      "url": "https://github.com/acme/api/pull/88" },
+                    { "type": "badge", "text": "CI failing", "tone": "bad" },
+                    { "type": "people", "names": ["Mara Tesfaye"] },
+                    { "type": "meta", "text": "3d" }
+                ] },
+                { "type": "row", "children": [
+                    { "type": "key", "text": "#91" },
+                    { "type": "link", "text": "Cache board queries",
+                      "url": "https://github.com/acme/api/pull/91" },
+                    { "type": "badge", "text": "Passing", "tone": "good" },
+                    { "type": "tag", "text": "perf" },
+                    { "type": "progress", "done": 2, "total": 3 },
+                    { "type": "meta", "text": "5h" }
+                ] }
+            ]
+        }] },
+        { "kind": "markdown", "text": "This week so far:" },
+        { "kind": "ui", "nodes": [{ "type": "grid", "columns": 3, "children": [
+            { "type": "stat", "label": "Merged", "value": "12", "tone": "good" },
+            { "type": "stat", "label": "Open", "value": "7" },
+            { "type": "stat", "label": "Failing", "value": "1", "tone": "bad" }
+        ] }] },
+        { "kind": "ui", "nodes": [{ "type": "table", "columns": ["Check", "Result", "Took"], "children": [
+            { "type": "table-row", "children": [
+                { "type": "text", "text": "lint" },
+                { "type": "badge", "text": "passing", "tone": "good" },
+                { "type": "meta", "text": "38s" } ] },
+            { "type": "table-row", "children": [
+                { "type": "text", "text": "unit tests" },
+                { "type": "badge", "text": "2 failed", "tone": "bad" },
+                { "type": "meta", "text": "4m 12s" } ] }
+        ] }] },
+        { "kind": "ui", "nodes": [{ "type": "timeline", "title": "Your next two days",
+            // As the runtime lays it out: sorted, overlaps badged, free time between.
+            "schedule": {
+                "sources": ["Work", "Personal"],
+                "items": [
+                    { "kind": "event", "title": "Standup", "start": at(-70), "end": at(-55),
+                      "sources": [0],
+                      "link": { "label": "Join", "url": "https://meet.example.com/abc" } },
+                    { "kind": "gap", "start": at(-55), "end": at(40) },
+                    { "kind": "event", "title": "Dentist", "start": at(40), "end": at(100),
+                      "sources": [1], "url": "https://calendar.example.com/e/1",
+                      "badge": { "label": "Overlaps", "tone": "attention" } },
+                    { "kind": "event", "title": "Sprint review", "start": at(70), "end": at(130),
+                      "sources": [0], "badge": { "label": "Overlaps", "tone": "attention" } }
+                ]
+            },
+            "children": [
+            { "type": "event", "title": "Standup", "start": day(0, Some("06:30")),
+              "end": day(0, Some("06:45")), "source": "Work",
+              "link": { "text": "Join", "url": "https://meet.example.com/abc" } },
+            { "type": "event", "title": "Dentist", "start": day(0, Some("11:00")),
+              "end": day(0, Some("12:00")), "source": "Personal",
+              "url": "https://calendar.example.com/e/1" },
+            { "type": "event", "title": "Holiday", "start": day(1, None) },
+            { "type": "event", "title": "Sprint review", "start": day(1, Some("12:00")),
+              "end": day(1, Some("13:00")), "source": "Work" }
+        ] }] },
+        { "kind": "ui", "nodes": [{ "type": "board", "title": "AF board",
+            "url": "https://example.atlassian.net/boards/7", "children": [
+            { "type": "column", "title": "In progress", "color": "blue", "children": [
+                { "type": "row", "children": [
+                    { "type": "key", "text": "AF-512" },
+                    { "type": "link", "text": "Retry failed webhook deliveries",
+                      "url": "https://example.atlassian.net/browse/AF-512" },
+                    { "type": "date", "value": day(-2, None), "due": true },
+                    { "type": "people", "names": ["Kalkidan Betre", "Mara Tesfaye"] }
+                ] } ] },
+            { "type": "column", "title": "Review", "color": "purple", "count": 4, "children": [
+                { "type": "row", "children": [
+                    { "type": "key", "text": "AF-498" },
+                    { "type": "link", "text": "Export audit log as CSV",
+                      "url": "https://example.atlassian.net/browse/AF-498" },
+                    { "type": "tag", "text": "backend" }
+                ] } ] },
+            { "type": "column", "title": "Done", "color": "green", "children": [] }
+        ] }] },
+        { "kind": "ui", "nodes": [{ "type": "section",
+            "title": "AF-512 · Retry failed webhook deliveries",
+            "url": "https://example.atlassian.net/browse/AF-512", "children": [
+            { "type": "field", "label": "Status", "children": [
+                { "type": "badge", "text": "In progress", "tone": "attention" } ] },
+            { "type": "field", "label": "Assignee", "children": [
+                { "type": "people", "names": ["Kalkidan Betre"] },
+                { "type": "text", "text": "Kalkidan Betre" } ] },
+            { "type": "field", "label": "Due", "children": [
+                { "type": "date", "value": day(1, None), "due": true } ] },
+            { "type": "text", "text": "Deliveries that fail with a 5xx are dropped. Retry them with backoff, up to five times, and record each attempt." },
+            { "type": "checklist", "children": [
+                { "type": "step", "text": "Store failed deliveries", "done": true },
+                { "type": "step", "text": "Retry with exponential backoff", "done": true },
+                { "type": "step", "text": "Show attempts in the admin page" } ] },
+            { "type": "code", "language": "sh", "text": "bun test packages/webhooks --filter retry" }
+        ] }] }
+    ]);
+    let seen = observation(
+        "Show me ui blocks",
+        vec![reply],
+        None,
+        "idle",
+        vec![],
+        finished_activity(),
+    );
+    open(ui, "s-3", seen);
+}
+
+/// A reply still being written: its UI block is a placeholder until the
+/// reply is complete.
+pub fn ui_blocks_writing(ui: &mut Ui) {
+    open(
+        ui,
+        "s-1",
+        observation(
+            "Show me ui blocks",
+            vec![turn("t2", -1_000, "Show me ui blocks", None, "pending")],
+            Some(
+                "Two pull requests need you.\n\n```ui\n{\"type\": \"section\", \"title\": \"Waiting",
+            ),
+            "writing",
+            vec![],
+            vec![activity(
+                1,
+                -900,
+                "t2",
+                None,
+                "model.started",
+                "model started",
+                json!({}),
+            )],
+        ),
+    );
+}
+
 /// A tool is running, and a second message waits in the queue.
 pub fn working(ui: &mut Ui) {
     let mut queued = turn("t3", -4_000, "Also check Friday.", None, "pending");
@@ -2971,19 +3136,204 @@ pub fn ask_answered(ui: &mut Ui) {
 
 /// A reply with a card under it.
 fn showing(ui: &mut Ui, asked: &str, said: &str, card: Value) {
-    let mut seen = observation(
+    let mut reply = turn("t1", -30_000, asked, Some(said), "done");
+    // As the runtime serves it: the card, as components, after the reply.
+    reply["replyParts"] = json!([
+        { "kind": "markdown", "text": said },
+        { "kind": "ui", "nodes": card_nodes(&card) }
+    ]);
+    let seen = observation(
         asked,
-        vec![turn("t1", -30_000, asked, Some(said), "done")],
+        vec![reply],
         None,
         "idle",
         vec![],
         finished_activity(),
     );
-    seen.cards = vec![from_json(json!({
-        "id": "card-1", "conversationId": "s-3", "turnId": "t1",
-        "createdAt": now_ms() - 20_000, "card": card
-    }))];
     open(ui, "s-3", seen);
+}
+
+/// A card as the components that replace it, as the runtime's `cardNodes`
+/// in `packages/runtime/src/domains/ui-blocks/domain/from-card.ts` makes them.
+fn card_nodes(card: &Value) -> Value {
+    let sources: Vec<String> = card["sources"]
+        .as_array()
+        .map(|all| {
+            all.iter()
+                .filter_map(|s| s.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let named = |of: &Value| {
+        of.as_array()
+            .map(|positions| {
+                positions
+                    .iter()
+                    .filter_map(|p| p.as_u64().and_then(|p| sources.get(p as usize)).cloned())
+                    .collect::<Vec<_>>()
+                    .join(" + ")
+            })
+            .unwrap_or_default()
+    };
+    let badge = |b: &Value| json!({ "type": "badge", "text": b["label"], "tone": b["tone"] });
+    let row = |r: &Value| {
+        let mut parts = Vec::new();
+        if r["key"].is_string() {
+            parts.push(json!({ "type": "key", "text": r["key"] }));
+        }
+        parts.push(if r["url"].is_string() {
+            json!({ "type": "link", "text": r["title"], "url": r["url"] })
+        } else {
+            json!({ "type": "text", "text": r["title"] })
+        });
+        if r["detail"].is_string() {
+            parts.push(json!({ "type": "meta", "text": r["detail"] }));
+        }
+        for tag in r["tags"].as_array().into_iter().flatten() {
+            parts.push(json!({ "type": "tag", "text": tag }));
+        }
+        if r["progress"].is_object() {
+            parts.push(json!({ "type": "progress", "done": r["progress"]["done"], "total": r["progress"]["total"] }));
+        }
+        if r["badge"].is_object() {
+            parts.push(badge(&r["badge"]));
+        }
+        if r["due"].is_string() {
+            parts.push(json!({ "type": "date", "value": r["due"], "due": true }));
+        }
+        if r["people"].as_array().is_some_and(|p| !p.is_empty()) {
+            parts.push(json!({ "type": "people", "names": r["people"] }));
+        }
+        if r["link"].is_object() {
+            parts.push(
+                json!({ "type": "link", "text": r["link"]["label"], "url": r["link"]["url"] }),
+            );
+        }
+        if r["trailing"].is_string() {
+            parts.push(json!({ "type": "meta", "text": r["trailing"] }));
+        }
+        let mut node = json!({ "type": "row", "children": parts });
+        let source = named(&r["sources"]);
+        if !source.is_empty() {
+            node["source"] = json!(source);
+        }
+        node
+    };
+    let mut section = json!({ "type": "section", "title": card["title"] });
+    for key in ["url", "warning"] {
+        if card[key].is_string() {
+            section[key] = card[key].clone();
+        }
+    }
+    if sources.len() == 1 {
+        section["source"] = json!(sources[0]);
+    }
+    if card["more"].is_object() {
+        section["more"] = json!({ "text": card["more"]["label"], "url": card["more"]["url"] });
+    }
+    let mut children: Vec<Value> = Vec::new();
+    if let Some(stats) = card["stats"].as_array().filter(|s| !s.is_empty()) {
+        children.push(json!({
+            "type": "grid", "columns": stats.len().clamp(2, 4),
+            "children": stats.iter().map(|s| json!({ "type": "stat", "label": s["label"], "value": s["value"] })).collect::<Vec<_>>()
+        }));
+    }
+    match card["type"].as_str() {
+        Some("list") => {
+            for group in card["groups"].as_array().into_iter().flatten() {
+                if group["label"].is_string() {
+                    children.push(json!({ "type": "heading", "text": group["label"] }));
+                }
+                children.extend(group["rows"].as_array().into_iter().flatten().map(row));
+            }
+            section["children"] = json!(children);
+            json!([section])
+        }
+        Some("timeline") => {
+            let mut node = json!({
+                "type": "timeline", "title": card["title"], "children": [],
+                "schedule": { "sources": card["sources"], "items": card["items"] }
+            });
+            if card["warning"].is_string() {
+                node["warning"] = card["warning"].clone();
+            }
+            json!([node])
+        }
+        Some("board") => {
+            let columns: Vec<Value> = card["columns"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| json!({
+                    "type": "column", "title": c["label"], "color": c["color"], "count": c["count"],
+                    "children": c["rows"].as_array().into_iter().flatten().map(row).collect::<Vec<_>>()
+                }))
+                .collect();
+            let mut board = json!({ "type": "board", "title": card["title"], "children": columns });
+            if card["url"].is_string() {
+                board["url"] = card["url"].clone();
+            }
+            json!([board])
+        }
+        _ => {
+            for f in card["fields"].as_array().into_iter().flatten() {
+                let mut parts = Vec::new();
+                if f["badge"].is_object() {
+                    parts.push(badge(&f["badge"]));
+                }
+                if let Some(people) = f["people"].as_array().filter(|p| !p.is_empty()) {
+                    parts.push(json!({ "type": "people", "names": people }));
+                    let names: Vec<&str> = people.iter().filter_map(Value::as_str).collect();
+                    parts.push(json!({ "type": "text", "text": names.join(", ") }));
+                }
+                if f["due"].is_string() {
+                    parts.push(json!({ "type": "date", "value": f["due"], "due": true }));
+                }
+                for tag in f["tags"].as_array().into_iter().flatten() {
+                    parts.push(json!({ "type": "tag", "text": tag }));
+                }
+                if f["value"].is_string() {
+                    parts.push(if f["url"].is_string() {
+                        json!({ "type": "link", "text": f["value"], "url": f["url"] })
+                    } else {
+                        json!({ "type": "text", "text": f["value"] })
+                    });
+                }
+                children.push(json!({ "type": "field", "label": f["label"], "children": parts }));
+            }
+            if card["body"].is_string() {
+                children.push(json!({ "type": "text", "text": card["body"] }));
+            }
+            if card["steps"].is_object() {
+                let items = card["steps"]["items"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let total = card["steps"]["total"].as_u64().unwrap_or(0);
+                let mut list = json!({
+                    "type": "checklist",
+                    "children": items.iter().map(|s| json!({ "type": "step", "text": s["label"], "done": s["done"].as_bool().unwrap_or(false) })).collect::<Vec<_>>()
+                });
+                if total > items.len() as u64 {
+                    list["omitted"] = json!(total - items.len() as u64);
+                }
+                children.push(list);
+            }
+            if card["key"].is_string() {
+                section["title"] = json!(format!(
+                    "{} · {}",
+                    card["key"].as_str().unwrap_or_default(),
+                    card["title"].as_str().unwrap_or_default()
+                ));
+            }
+            if card["open"].is_object() {
+                section["open"] =
+                    json!({ "text": card["open"]["label"], "url": card["open"]["url"] });
+            }
+            section["children"] = json!(children);
+            json!([section])
+        }
+    }
 }
 
 /// A day read from two calendars, around the present: one event is over,

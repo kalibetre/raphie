@@ -1,3 +1,5 @@
+import { uiBlockInstructions } from "../../ui-blocks/domain/instructions.ts";
+
 /** Room for a page or two of notes; the same bound as a personality. */
 export const MAX_INSTRUCTIONS_LENGTH = 16_000;
 
@@ -6,12 +8,7 @@ export const MAX_INSTRUCTIONS_LENGTH = 16_000;
  * changes only with a release, as tools are added: neither the owner nor a
  * bot edits it.
  */
-export const EVERY_BOT_INSTRUCTIONS = `## Cards
-When your answer is a set of items the owner will scan, such as a day's events, open tickets, pull requests waiting for review or the tasks on a board, or is one task opened up, call show_card with them instead of writing a list or table, then reply in one or two sentences with what matters most.
-- Items that sit in columns or statuses, such as a project board or tickets by status, are a board, not a list.
-- If show_card refuses a card, correct it and call it again with the same items; do not fall back to a list in your reply.
-- Read every account or service that holds part of the answer and show them in one card, each item naming its source. When one could not be read, say so in the card's warning.
-- Use a card only for items you read with a tool in this turn.
+export const EVERY_BOT_INSTRUCTIONS = `${uiBlockInstructions()}
 
 ## Questions
 When you need the owner to decide something before you can go on, call ask_owner with the question and its answers instead of writing the question in your reply; the owner picks with one press. Ask only what you cannot reasonably decide yourself, and one question at a time. Before anything that deletes, sends or spends, ask with the action itself as the first answer and danger set.

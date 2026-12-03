@@ -46,10 +46,7 @@ import {
 } from "../domains/asks/infrastructure/pi-asks.ts";
 import { Files } from "../domains/attachments/infrastructure/local-attachment-store.ts";
 import { createSendFileTools } from "../domains/attachments/infrastructure/send-file-tools.ts";
-import {
-  CardService,
-  createCardTools,
-} from "../domains/cards/infrastructure/pi-cards.ts";
+import { CardService } from "../domains/cards/infrastructure/pi-cards.ts";
 import { isPrivateDestination } from "../domains/channels/domain/binding.ts";
 import { ChannelBindings } from "../domains/channels/infrastructure/pi-bindings.ts";
 import { PiChannelHome } from "../domains/channels/infrastructure/pi-home.ts";
@@ -307,9 +304,6 @@ export class Gateway {
     registry.install(app.work.reminderExtension());
     registry.install(app.workRuns.extension());
     registry.install(createAskTools(app.asks));
-    registry.install(
-      createCardTools(app.cards, () => app.chats.owner?.().timeZone ?? ""),
-    );
     if (options.mcp) {
       registry.install(createMcpTools(app, options.mcp));
       app.mcpConnections = [options.mcp];

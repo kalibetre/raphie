@@ -15,6 +15,7 @@
 //! - [`mentions`]: "@Name" for another bot, typed and shown.
 //! - [`self_updates`]: what a bot changed about itself or the owner in a reply.
 //! - [`cards`]: a timeline card as it reads now: what is over, and where the present falls.
+//! - [`ui_blocks`]: a bot's words while it writes them, with its UI blocks held back.
 //! - [`engine`]: the background runtime that does the I/O and reports events.
 //! - [`settings`]: non-secret preferences.
 //! - [`flavor`]: the dev build and the release build, kept apart.
@@ -57,5 +58,6 @@ pub mod skills;
 pub mod slash;
 pub mod sse;
 pub mod tool_phrases;
+pub mod ui_blocks;
 pub mod updates;
 pub mod workspace;

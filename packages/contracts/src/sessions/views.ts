@@ -9,7 +9,7 @@ import type {
   WorkspaceSnapshot,
 } from "../index.ts";
 import type { SessionAsk } from "./asks.ts";
-import type { SessionCard } from "./cards.ts";
+import type { ReplyPart } from "./ui-blocks.ts";
 
 export type SessionSummary = Omit<Session, "id" | "discordThreadId"> & {
   id: string;
@@ -48,6 +48,12 @@ export type SessionTurn = Omit<
   conversationId: string;
   origin?: ChannelOrigin;
   scheduledDelivery?: "home" | "web-only" | "home-unavailable";
+  /**
+   * The reply in order, when it was written with a UI block: its markdown
+   * and each block's components. A block that could not be read is code in
+   * the markdown. Absent when the reply is only markdown.
+   */
+  replyParts?: ReplyPart[];
 };
 
 export type SessionApproval = Omit<ToolApprovalView, "conversationId"> & {
@@ -91,8 +97,6 @@ export type SessionObservation = {
   toolApprovals: SessionApproval[];
   /** Questions the bot asked; optional for older runtimes. */
   asks?: SessionAsk[];
-  /** Cards the bot showed; optional for older runtimes. */
-  cards?: SessionCard[];
   live: LiveConversation | null;
   activity: SessionActivity[];
   nextBefore: string | null;
@@ -113,7 +117,6 @@ export type ClientWorkspace = RuntimeInfo & {
   turns: SessionTurn[];
   toolApprovals: SessionApproval[];
   asks: SessionAsk[];
-  cards: SessionCard[];
   live: Record<string, LiveConversation>;
   activity: SessionActivity[];
   /** What the bot's background work waits on the owner for, in its chat. */

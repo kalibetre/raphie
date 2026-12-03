@@ -1,0 +1,449 @@
+@layer components {
+  /* A UI block the bot composed in its reply, from Raphie's catalog of
+     components. It looks like the cards it replaces: a framed surface, rows
+     that wrap over a line of small parts, and nothing in fixed columns. */
+  .ui-block {
+    container-type: inline-size;
+    margin: 8px 0 4px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--card);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .ui-block-pending {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+  }
+  .ui-block-section + .ui-block-section,
+  .ui-block-section .ui-block-section {
+    border-top: 1px solid var(--border);
+  }
+  .ui-block-head {
+    padding: 10px 12px 8px;
+  }
+  .ui-block-heading {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .ui-block-about {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .ui-block-out {
+    color: inherit;
+    text-decoration: none;
+  }
+  .ui-block-out:hover,
+  .ui-block-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .ui-block-arrow {
+    display: inline;
+    margin-left: 3px;
+    color: var(--muted-foreground);
+    vertical-align: -1px;
+  }
+  .ui-block-warning {
+    margin: 0;
+    padding: 6px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--attention-soft);
+    color: var(--attention);
+    font-size: 12.5px;
+  }
+  .ui-block-group {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0;
+    padding: 6px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .ui-block-column-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ui-block-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+  /* A board at a glance: each column as wide as its share of the items. */
+  .ui-block-spread {
+    display: flex;
+    gap: 2px;
+    height: 6px;
+    margin: 2px 12px 8px;
+  }
+  .ui-block-spread-part {
+    flex: 1 0 6px;
+    border-radius: 3px;
+  }
+  .ui-block-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    margin: 0;
+    padding: 0 12px 10px;
+    list-style: none;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .ui-block-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .ui-block-legend-count {
+    color: var(--foreground);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .ui-block-dot[data-color="gray"],
+  .ui-block-spread-part[data-color="gray"] {
+    background: var(--column-gray);
+  }
+  .ui-block-dot[data-color="blue"],
+  .ui-block-spread-part[data-color="blue"] {
+    background: var(--column-blue);
+  }
+  .ui-block-dot[data-color="green"],
+  .ui-block-spread-part[data-color="green"] {
+    background: var(--column-green);
+  }
+  .ui-block-dot[data-color="yellow"],
+  .ui-block-spread-part[data-color="yellow"] {
+    background: var(--column-yellow);
+  }
+  .ui-block-dot[data-color="orange"],
+  .ui-block-spread-part[data-color="orange"] {
+    background: var(--column-orange);
+  }
+  .ui-block-dot[data-color="red"],
+  .ui-block-spread-part[data-color="red"] {
+    background: var(--column-red);
+  }
+  .ui-block-dot[data-color="pink"],
+  .ui-block-spread-part[data-color="pink"] {
+    background: var(--column-pink);
+  }
+  .ui-block-dot[data-color="purple"],
+  .ui-block-spread-part[data-color="purple"] {
+    background: var(--column-purple);
+  }
+
+  /* One item on one line: what leads it, then small parts that wrap. */
+  .ui-block-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--border);
+    overflow-wrap: anywhere;
+  }
+  .ui-block-row:first-child {
+    border-top: 0;
+  }
+  .ui-block-link {
+    color: var(--foreground);
+    text-decoration: none;
+  }
+  .ui-block-meta {
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .ui-block-key {
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .ui-block-tag {
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .ui-block-text[data-tone="good"],
+  .ui-block-stat-value[data-tone="good"] {
+    color: var(--accent);
+  }
+  .ui-block-text[data-tone="attention"],
+  .ui-block-stat-value[data-tone="attention"] {
+    color: var(--attention);
+  }
+  .ui-block-text[data-tone="bad"],
+  .ui-block-stat-value[data-tone="bad"] {
+    color: var(--error);
+  }
+  .ui-block-text[data-tone="neutral"] {
+    color: var(--muted-foreground);
+  }
+  .ui-block-people {
+    display: flex;
+    flex: none;
+  }
+  .ui-block-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--card);
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .ui-block-avatar + .ui-block-avatar {
+    margin-left: -4px;
+  }
+  .ui-block-progress {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ui-block-progress-track {
+    width: 34px;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--muted);
+  }
+  .ui-block-progress-fill {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+
+  /* Blocks that are not rows take the same side padding. */
+  .ui-block-line,
+  .ui-block-subheading,
+  .ui-block-field,
+  .ui-block-steps,
+  .ui-block-code,
+  .ui-block-grid,
+  .ui-block-omitted,
+  .ui-block-more {
+    margin: 0;
+    padding: 8px 12px;
+  }
+  .ui-block-subheading {
+    padding-top: 12px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .ui-block-divider {
+    margin: 4px 0;
+  }
+  .ui-block-stack {
+    display: flex;
+    flex-direction: column;
+  }
+  .ui-block-stack[data-gap="normal"] {
+    gap: 4px;
+  }
+  .ui-block-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--ui-block-columns, 2), minmax(0, 1fr));
+    gap: 8px 16px;
+  }
+  .ui-block-grid[data-columns="3"] {
+    --ui-block-columns: 3;
+  }
+  .ui-block-grid[data-columns="4"] {
+    --ui-block-columns: 4;
+  }
+  .ui-block-grid .ui-block-row,
+  .ui-block-grid .ui-block-line,
+  .ui-block-grid .ui-block-field {
+    padding: 0;
+    border-top: 0;
+    min-height: 0;
+  }
+  @container (max-width: 420px) {
+    .ui-block-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ui-block-grid:has(.ui-block-stat) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .ui-block-stat {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 2px 0;
+  }
+  .ui-block-grid .ui-block-stat,
+  .ui-block-stack .ui-block-stat {
+    padding: 0;
+  }
+  .ui-block-stat-value {
+    font-size: 18px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+  .ui-block-stat-label {
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .ui-block-section .ui-block-stat {
+    padding: 8px 12px;
+  }
+  .ui-block-section .ui-block-grid .ui-block-stat {
+    padding: 0;
+  }
+  .ui-block-field {
+    display: grid;
+    grid-template-columns: minmax(5rem, auto) minmax(0, 1fr);
+    gap: 4px 14px;
+    font-size: 13px;
+  }
+  .ui-block-field + .ui-block-field {
+    padding-top: 0;
+  }
+  .ui-block-field-label {
+    color: var(--muted-foreground);
+  }
+  .ui-block-field-value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ui-block-steps {
+    list-style: none;
+  }
+  .ui-block-step {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 2px 0;
+  }
+  .ui-block-check {
+    display: flex;
+    flex: none;
+    align-items: center;
+    align-self: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid var(--border);
+    border-radius: 4px;
+    color: var(--card);
+  }
+  .ui-block-step[data-done] .ui-block-check {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .ui-block-step[data-done] .ui-block-step-label {
+    color: var(--muted-foreground);
+    text-decoration: line-through;
+  }
+  .ui-block-omitted,
+  .ui-block-more {
+    display: block;
+    border-top: 1px solid var(--border);
+    color: var(--muted-foreground);
+    font-size: 12.5px;
+  }
+  .ui-block-steps .ui-block-omitted {
+    padding: 2px 0 0;
+    border-top: 0;
+  }
+
+  /* A table scrolls sideways rather than squeezing its columns. */
+  .ui-block-table {
+    border-top: 1px solid var(--border);
+  }
+  .ui-block-table:first-child {
+    border-top: 0;
+  }
+  .ui-block-table-grid {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .ui-block-th {
+    padding: 6px 12px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .ui-block-td {
+    padding: 8px 12px;
+    border-top: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  /* A timeline: each event's time in a column, then the event. */
+  .ui-block-events {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ui-block-event {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .ui-block-when {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: 4.5rem;
+    white-space: nowrap;
+    color: var(--muted-foreground);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ui-block-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ui-block-second {
+    flex: none;
+  }
+  .ui-block-when-end {
+    font-size: 11.5px;
+    opacity: 0.8;
+  }
+}

@@ -1,10 +1,10 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type {
   BackgroundRequest,
+  ReplyPart,
   SessionActivity,
   SessionApproval,
   SessionAsk,
-  SessionCard,
   SessionObservation,
   SessionSummary,
   SessionTurn,
@@ -20,10 +20,14 @@ import type { McpTools } from "../../domains/approvals/infrastructure/mcp-approv
 import type { ToolApprovalService } from "../../domains/approvals/infrastructure/pi-tool-approvals.ts";
 import type { Ask } from "../../domains/asks/domain/ask.ts";
 import type { AskService } from "../../domains/asks/infrastructure/pi-asks.ts";
+import type { StoredCard } from "../../domains/cards/domain/card.ts";
 import type { CardService } from "../../domains/cards/infrastructure/pi-cards.ts";
 import { ChannelBindings } from "../../domains/channels/infrastructure/pi-bindings.ts";
 import type { ChatService } from "../../domains/conversations/infrastructure/pi-conversation-service.ts";
 import type { Observations } from "../../domains/conversations/infrastructure/pi-observations.ts";
+import { cardNodes } from "../../domains/ui-blocks/domain/from-card.ts";
+import { replyParts } from "../../domains/ui-blocks/domain/reply.ts";
+import { scheduled } from "../../domains/ui-blocks/domain/schedule.ts";
 import { isOpen } from "../../domains/work/domain/work-item.ts";
 import { WorkItems } from "../../domains/work/infrastructure/work-store.ts";
 import { InputError } from "../../shared/application/input-error.ts";
@@ -43,6 +47,24 @@ type QuerySource = DurableContext & {
     identity?: { id: string; directory: string; kind?: "fixture" };
   };
 };
+
+/**
+ * A turn's reply parts with the blocks shown under it added after what the
+ * bot wrote: Raphie's own, such as linked work's, and cards shown before
+ * bots wrote UI blocks. Undefined when there is neither a block nor a card.
+ */
+function withShownBlocks(
+  answer: string | null,
+  written: ReplyPart[] | undefined,
+  shown: readonly StoredCard[],
+): ReplyPart[] | undefined {
+  if (!shown.length) return written;
+  return [
+    ...(written ??
+      (answer ? [{ kind: "markdown" as const, text: answer }] : [])),
+    { kind: "ui", nodes: shown.flatMap((each) => cardNodes(each.card)) },
+  ];
+}
 
 /** A question still waits while it is unexpired and its turn is running. */
 function waitingFor(ask: Ask, turn?: { status: string }) {
@@ -296,29 +318,43 @@ export class PiClientQueries implements ClientQueries {
     const end = before ? turns.findIndex((t) => t.id === before) : turns.length;
     if (end < 0) throw new InputError("History page anchor not found.", 404);
     const start = Math.max(0, end - size);
-    const items: SessionTurn[] = turns.slice(start, end).map((t) => ({
-      id: t.id,
-      conversationId: id,
-      source: t.source,
-      ...(t.origin ? { origin: t.origin } : {}),
-      text: t.text,
-      ...(t.attachments?.length ? { attachments: t.attachments } : {}),
-      ...(t.replyFiles?.length ? { replyFiles: t.replyFiles } : {}),
-      createdAt: t.createdAt,
-      status: t.status,
-      answer: t.answer,
-      queueMode: t.queueMode,
-      cancelled: t.cancelled,
-      ...(t.failure ? { failure: t.failure } : {}),
-      ...(t.scheduled
-        ? { scheduled: t.scheduled, scheduledDelivery: t.scheduledDelivery }
-        : {}),
-      ...(t.handoff ? { handoff: t.handoff } : {}),
-      ...(t.work ? { work: t.work } : {}),
-      ...(t.readSessions?.length ? { readSessions: t.readSessions } : {}),
-      ...(t.compaction ? { compaction: t.compaction } : {}),
-      ...(t.quote ? { quote: t.quote } : {}),
-    }));
+    const shown = (await this.app.cards.state()).cards;
+    const items: SessionTurn[] = turns.slice(start, end).map((t) => {
+      const read = replyParts(t.answer);
+      // A timeline is laid out in the owner's time zone when it was asked.
+      const written =
+        read &&
+        scheduled(read, t.timeZone ?? this.app.chats.owner?.().timeZone);
+      const parts = withShownBlocks(
+        t.answer,
+        written,
+        shown.filter((c) => c.turnId === t.id),
+      );
+      return {
+        id: t.id,
+        conversationId: id,
+        source: t.source,
+        ...(t.origin ? { origin: t.origin } : {}),
+        text: t.text,
+        ...(t.attachments?.length ? { attachments: t.attachments } : {}),
+        ...(t.replyFiles?.length ? { replyFiles: t.replyFiles } : {}),
+        createdAt: t.createdAt,
+        status: t.status,
+        answer: t.answer,
+        queueMode: t.queueMode,
+        cancelled: t.cancelled,
+        ...(t.failure ? { failure: t.failure } : {}),
+        ...(t.scheduled
+          ? { scheduled: t.scheduled, scheduledDelivery: t.scheduledDelivery }
+          : {}),
+        ...(t.handoff ? { handoff: t.handoff } : {}),
+        ...(t.work ? { work: t.work } : {}),
+        ...(t.readSessions?.length ? { readSessions: t.readSessions } : {}),
+        ...(t.compaction ? { compaction: t.compaction } : {}),
+        ...(t.quote ? { quote: t.quote } : {}),
+        ...(parts ? { replyParts: parts } : {}),
+      };
+    });
     return { items, next: start > 0 ? items[0]!.id : null };
   }
 
@@ -336,20 +372,6 @@ export class PiClientQueries implements ClientQueries {
       .filter((a) => a.conversationId === session.id)
       .slice(-100)
       .map((a) => askView(a, id, chats.turns));
-  }
-
-  async cards(actor: ActorContext, id: string): Promise<SessionCard[]> {
-    const { session } = await this.selected(actor, id);
-    return (await this.app.cards.state()).cards
-      .filter((c) => c.conversationId === session.id)
-      .slice(-100)
-      .map((c) => ({
-        id: c.id,
-        conversationId: id,
-        turnId: c.turnId,
-        createdAt: c.createdAt,
-        card: c.card,
-      }));
   }
 
   async activity(
@@ -445,7 +467,6 @@ export class PiClientQueries implements ClientQueries {
     const toolApprovals = await this.approvals(actor, id);
     const asks = await this.asks(actor, id);
     const asking = asks.some((a) => a.status === "pending");
-    const cards = await this.cards(actor, id);
     const journal = (await this.app.harness.snapshot(Activity, context))!
       .events;
     const activity = journal
@@ -542,7 +563,6 @@ export class PiClientQueries implements ClientQueries {
       nextBefore: history.next,
       toolApprovals,
       asks,
-      cards,
       live,
       activity,
       ...(session.chat ? { background: await this.background(chats) } : {}),

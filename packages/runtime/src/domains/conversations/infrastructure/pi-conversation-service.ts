@@ -3,6 +3,8 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import type { Models } from "@earendil-works/pi-ai/models";
 import type {
   ConversationId,
+  EntryId,
+  EntryRecord,
   ModelRef,
   TaskId,
   Tx,
@@ -62,6 +64,13 @@ import {
   finishJobRun,
   JobRuns,
 } from "../../schedules/infrastructure/job-runs.ts";
+import {
+  repairPrompt,
+  repairRequest,
+  spliceRepair,
+} from "../../ui-blocks/domain/repair.ts";
+import { readReply, replyParts } from "../../ui-blocks/domain/reply.ts";
+import { replyText } from "../../ui-blocks/domain/text.ts";
 import { openWorkContext } from "../../work/domain/work-item.ts";
 import {
   receiveHandoff,
@@ -100,6 +109,21 @@ type WorkPost = {
   scheduled?: { name: string };
   fromTurnId?: string;
 };
+
+/** What the bot said in an answer entry: its text, or null when it said nothing. */
+function answerText(entry: EntryRecord | undefined) {
+  return (
+    entry?.model
+      ?.flatMap((message) =>
+        message.role === "assistant"
+          ? message.content.flatMap((part) =>
+              part.type === "text" ? [part.text] : [],
+            )
+          : [],
+      )
+      .join("\n") || null
+  );
+}
 
 export const Chats = defineDoc<ChatState>({
   kind: "raphie.chats",
@@ -148,25 +172,46 @@ export const chatWorkflow = defineTask<
         turn.submissionId = String(submission.id);
       }, ctx);
       const settled = await submission.wait(ctx);
+      // What an answer entry says, read as the commit below reads it: the
+      // task's own conversation does not see the chat's entries.
+      const said = async (id: EntryId) => {
+        let text: string | null = null;
+        await runtime.commit(async (tx) => {
+          text = answerText(await tx.entry(id));
+        }, ctx);
+        return text as string | null;
+      };
+      const written =
+        settled.type === "input" && settled.status === "done"
+          ? await said(settled.answer)
+          : null;
+      // A UI block that could not be drawn as written: the bot gets one
+      // round, in this turn, to correct it before the owner sees the reply.
+      const first = written ? readReply(written) : undefined;
+      let answer = written;
+      if (written && first?.broken.length) {
+        const fix = await conversation.submit(
+          {
+            type: "input",
+            content: repairPrompt(first.broken),
+            requestId: repairRequest(task.input.turnId),
+            whenBusy: "followUp",
+          },
+          ctx,
+        );
+        const fixed = await fix.wait(ctx);
+        const correction =
+          fixed.type === "input" && fixed.status === "done"
+            ? await said(fixed.answer)
+            : null;
+        if (correction)
+          answer = spliceRepair(written, first.broken, correction);
+      }
       await runtime.commit(async (tx) => {
         const answerEntryId =
           settled.type === "input" && settled.status === "done"
             ? String(settled.answer)
             : undefined;
-        const entry =
-          settled.type === "input" && settled.status === "done"
-            ? await tx.entry(settled.answer)
-            : undefined;
-        const answer =
-          entry?.model
-            ?.flatMap((message) =>
-              message.role === "assistant"
-                ? message.content.flatMap((part) =>
-                    part.type === "text" ? [part.text] : [],
-                  )
-                : [],
-            )
-            .join("\n") || null;
         const state = await tx.doc(Chats);
         const turn = state.turns.find((t) => t.id === task.input.turnId)!;
         // Withdrawn before it reached the model (a queued message stopped):
@@ -233,14 +278,39 @@ export const chatWorkflow = defineTask<
             ...(turn.failure ? { details: turn.failure } : {}),
           },
         );
+        // What the bot wrote that could not be drawn as written, to measure
+        // how often a bot strays from the catalog, and what was left after
+        // its correction.
+        if (first?.problems.length)
+          record(
+            await tx.doc(Activity),
+            "ui.invalid",
+            "A UI block was not drawn as written",
+            {
+              conversationId: turn.conversationId,
+              runId: turn.id,
+              details: {
+                problems: first.problems,
+                ...(first.broken.length
+                  ? {
+                      corrected: answer !== written,
+                      remaining: answer ? readReply(answer).problems : [],
+                    }
+                  : {}),
+              },
+            },
+          );
         const destination = turn.replyTo?.conversation;
         if (destination) {
           // A chat cannot draw a card, so it reads each one as text.
           const cards = (await tx.doc(Cards)).cards.filter(
             (c) => c.turnId === turn.id,
           );
+          // A chat cannot draw a UI block either, so it reads the reply's text form.
+          const parts = replyParts(answer);
           const text = [
-            answer ??
+            (parts && replyText(parts, { timeZone: turn.timeZone })) ??
+              answer ??
               `I could not complete that reply. ${turn.failure?.message ?? "Send a new message to retry."}`,
             ...cards.map((c) => c.text),
           ].join("\n\n");
@@ -885,6 +955,9 @@ export class ChatService implements ConversationCommands {
           status: "pending",
           answer: null,
           replyTo: destination,
+          ...(knownTimeZone(owner.timeZone)
+            ? { timeZone: owner.timeZone }
+            : {}),
           ...(input.source !== "web" && input.discordUserId
             ? { discordUserId: input.discordUserId }
             : {}),

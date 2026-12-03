@@ -66,8 +66,8 @@ fn own(step: &ToolStep) -> Option<(&'static str, &'static str)> {
 }
 
 /// Tools that are how the bot works, not what it did for the owner: finding
-/// its own tools, and showing a card the reply already shows. Their details
-/// stay with the technical ones.
+/// its own tools, and asking. `show_card` is gone, but replies from before UI
+/// blocks still list it. Their details stay with the technical ones.
 pub fn is_plumbing(step: &ToolStep) -> bool {
     built_in(step)
         && matches!(

@@ -1,18 +1,12 @@
 import type {
-  Card,
   CardBadge,
   CardEvent,
-  CardField,
   CardLink,
-  CardProgress,
-  CardRow,
-  CardSteps,
-  SessionCard,
+  CardTimelineItem,
 } from "@raphie/contracts";
-import { ArrowUpRight, Check, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { appHref, onTheWeb } from "../../../shared/browser/app-link";
 import { Badge } from "../../../shared/ui/badge";
 import { Button } from "../../../shared/ui/button";
 import {
@@ -20,7 +14,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "../../../shared/ui/collapsible";
-import { dueLabel, initials, localDate } from "../application/card-facts";
 import {
   duration,
   schedule,
@@ -105,10 +98,6 @@ function Out({
   );
 }
 
-const Arrow = () => (
-  <ArrowUpRight className="shown-card-arrow" size={12} aria-hidden="true" />
-);
-
 /** One coloured bar per source, when the card mixes several. */
 function Sources({
   of,
@@ -163,281 +152,6 @@ function Second({ link }: { link: CardLink }) {
     >
       {link.label}
     </Button>
-  );
-}
-
-/** Who has it: their initials, with the names for a pointer and a reader. */
-function People({ names }: { names: string[] }) {
-  return (
-    <span
-      className="shown-card-people"
-      role="img"
-      aria-label={`Assigned to ${names.join(", ")}`}
-      title={names.join(", ")}
-    >
-      {names.map((name) => (
-        <span key={name} className="shown-card-avatar" aria-hidden="true">
-          {initials(name)}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-const Tags = ({ tags }: { tags: string[] }) =>
-  tags.map((tag) => (
-    <span key={tag} className="shown-card-tag">
-      {tag}
-    </span>
-  ));
-
-function Progress({ progress }: { progress: CardProgress }) {
-  return (
-    <span
-      className="shown-card-progress"
-      role="img"
-      aria-label={`${progress.done} of ${progress.total} steps done`}
-    >
-      <span className="shown-card-progress-track" aria-hidden="true">
-        <span
-          className="shown-card-progress-fill"
-          style={{ width: `${(progress.done / progress.total) * 100}%` }}
-        />
-      </span>
-      <span aria-hidden="true">
-        {progress.done}/{progress.total}
-      </span>
-    </span>
-  );
-}
-
-/** A due date: a badge when it is close or past, plain words otherwise. */
-function Due({ date, today }: { date: string; today: string }) {
-  const due = dueLabel(date, today);
-  return due.soon ? (
-    <Tone badge={{ label: due.label, tone: due.tone }} />
-  ) : (
-    <span>{due.label}</span>
-  );
-}
-
-function Row({
-  row,
-  sources,
-  today,
-}: {
-  row: CardRow;
-  sources: string[];
-  today: string;
-}) {
-  const meta =
-    row.key ||
-    row.detail ||
-    row.tags ||
-    row.progress ||
-    row.badge ||
-    row.due ||
-    row.trailing;
-  return (
-    <li className="shown-card-row">
-      <Sources of={row.sources} names={sources} />
-      <span className="shown-card-main">
-        <Title title={row.title} url={row.url} />
-        {meta && (
-          <span className="shown-card-meta">
-            {row.key && <span className="shown-card-key">{row.key}</span>}
-            {row.detail && <span>{row.detail}</span>}
-            {row.tags && <Tags tags={row.tags} />}
-            {row.progress && <Progress progress={row.progress} />}
-            {row.badge && <Tone badge={row.badge} />}
-            {row.due && <Due date={row.due} today={today} />}
-            {row.trailing && (
-              <span className="shown-card-trailing">{row.trailing}</span>
-            )}
-          </span>
-        )}
-      </span>
-      {row.people && <People names={row.people} />}
-      {row.link && <Second link={row.link} />}
-    </li>
-  );
-}
-
-function List({
-  card,
-  today,
-}: {
-  card: Extract<Card, { type: "list" }>;
-  today: string;
-}) {
-  return (
-    <>
-      {card.groups.map((group, index) => (
-        <section key={index} aria-label={group.label}>
-          {group.label && (
-            <h4 className="shown-card-group">
-              <span>{group.label}</span>
-            </h4>
-          )}
-          <ul className="shown-card-rows">
-            {group.rows.map((row, n) => (
-              <Row key={n} row={row} sources={card.sources} today={today} />
-            ))}
-          </ul>
-        </section>
-      ))}
-    </>
-  );
-}
-
-function Board({
-  card,
-  today,
-}: {
-  card: Extract<Card, { type: "board" }>;
-  today: string;
-}) {
-  return (
-    <>
-      <div className="shown-card-spread" aria-hidden="true">
-        {card.columns
-          .filter((column) => column.count > 0)
-          .map((column, n) => (
-            <span
-              key={n}
-              className="shown-card-spread-part"
-              data-color={column.color}
-              style={{ flexGrow: column.count }}
-            />
-          ))}
-      </div>
-      <ul className="shown-card-legend" aria-label="Columns">
-        {card.columns.map((column, n) => (
-          <li key={n} className="shown-card-legend-item">
-            <span
-              className="shown-card-dot"
-              data-color={column.color}
-              aria-hidden="true"
-            />
-            {column.label}
-            <strong className="shown-card-legend-count">{column.count}</strong>
-          </li>
-        ))}
-      </ul>
-      {card.columns
-        .filter((column) => column.rows.length > 0)
-        .map((column, index) => (
-          <section key={index} aria-label={column.label}>
-            <h4 className="shown-card-group">
-              <span>{column.label}</span>
-              <span>{column.count}</span>
-            </h4>
-            <ul className="shown-card-rows">
-              {column.rows.map((row, n) => (
-                <Row key={n} row={row} sources={card.sources} today={today} />
-              ))}
-              {column.count > column.rows.length && (
-                <li className="shown-card-rest">
-                  {column.count - column.rows.length} more in {column.label}
-                </li>
-              )}
-            </ul>
-          </section>
-        ))}
-    </>
-  );
-}
-
-function Field({ field, today }: { field: CardField; today: string }) {
-  return (
-    <>
-      <dt className="shown-card-field-label">{field.label}</dt>
-      <dd className="shown-card-field-value">
-        {field.badge && <Tone badge={field.badge} />}
-        {field.people && (
-          <>
-            <People names={field.people} />
-            <span>{field.people.join(", ")}</span>
-          </>
-        )}
-        {field.due && (
-          <>
-            <span>
-              {dated(field.due, {
-                weekday: "short",
-                day: "numeric",
-                month: "short",
-              })}
-            </span>
-            {dueLabel(field.due, today).soon && (
-              <Due date={field.due} today={today} />
-            )}
-          </>
-        )}
-        {field.tags && <Tags tags={field.tags} />}
-        {field.value &&
-          (field.url && onTheWeb(field.url) ? (
-            <Out className="shown-card-field-link" href={field.url}>
-              {field.value}
-              <Arrow />
-            </Out>
-          ) : (
-            <span>{field.value}</span>
-          ))}
-      </dd>
-    </>
-  );
-}
-
-function Steps({ steps }: { steps: CardSteps }) {
-  return (
-    <div className="shown-card-section">
-      <p className="shown-card-section-label">
-        Steps · {steps.done} of {steps.total}
-      </p>
-      <ul className="shown-card-steps">
-        {steps.items.map((step, n) => (
-          <li
-            key={n}
-            className="shown-card-step"
-            data-done={step.done || undefined}
-          >
-            <span className="shown-card-check" aria-hidden="true">
-              {step.done && <Check size={10} strokeWidth={3} />}
-            </span>
-            <span className="sr-only">{step.done ? "Done: " : "To do: "}</span>
-            <span className="shown-card-step-label">{step.label}</span>
-          </li>
-        ))}
-      </ul>
-      {steps.total > steps.items.length && (
-        <p className="shown-card-section-label">
-          {steps.total - steps.items.length} more
-        </p>
-      )}
-    </div>
-  );
-}
-
-function Item({
-  card,
-  today,
-}: {
-  card: Extract<Card, { type: "item" }>;
-  today: string;
-}) {
-  return (
-    <>
-      {card.fields.length > 0 && (
-        <dl className="shown-card-fields">
-          {card.fields.map((field, n) => (
-            <Field key={n} field={field} today={today} />
-          ))}
-        </dl>
-      )}
-      {card.body && <p className="shown-card-body">{card.body}</p>}
-      {card.steps && <Steps steps={card.steps} />}
-    </>
   );
 }
 
@@ -753,68 +467,47 @@ function Schedule({
   ));
 }
 
+/** A timeline the runtime laid out, as a UI block hands it over. */
+export type DayViewProps = {
+  title: string;
+  warning?: string;
+  /** The calendars its events came from. */
+  sources: string[];
+  items: CardTimelineItem[];
+  /** When the reply was said: what the schedule is read as of. */
+  at: number;
+};
+
 /**
- * A card the bot showed in place of a list in its reply: rows, a day's
- * events, a board's columns or one task opened up, with links out.
- * Read-only, and laid out for a phone at every width.
+ * A timeline in a reply, drawn as the day it describes: what is on now or
+ * next, the day at a glance, free time and overlaps, each calendar in its
+ * colour. Read-only, and laid out for a phone at every width.
  */
-export function ShownCard({ shown }: { shown: SessionCard }) {
-  const { card } = shown;
+export function DayView({ title, warning, sources, items, at }: DayViewProps) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    // The line for now moves, and a due date turns over at midnight.
+    // The line for now moves.
     const timer = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(timer);
   }, []);
-  const today = localDate(now);
-  const days = card.type === "timeline" ? schedule(card.items, now) : [];
+  const days = schedule(items, now);
   // A schedule of one day is headed by that day, read from its events.
   const single = days.length === 1 ? days[0] : undefined;
-  const heading = single ? dayName(single) : card.title;
-  const opens = appHref(card.open?.url);
-  const where = [
-    card.type === "item" && card.key,
-    card.sources.length === 1 && card.sources[0],
-  ].filter(Boolean);
+  const heading = single ? dayName(single) : title;
   return (
-    <section className="shown-card" aria-label={card.title}>
+    <section className="shown-card" aria-label={title}>
       <header className="shown-card-head">
         {single && <p className="shown-card-eyebrow">{longDay(single.date)}</p>}
-        <h3 className="shown-card-heading">
-          {card.url ? (
-            <Out className="shown-card-out" href={card.url}>
-              {heading}
-              <Arrow />
-            </Out>
-          ) : opens ? (
-            // Linked work's title opens it in its own app: an app's link in
-            // place, for the system to hand over; a web one in a tab.
-            <a
-              className="shown-card-out"
-              href={opens}
-              title={card.open?.label}
-              {...(onTheWeb(opens)
-                ? { target: "_blank", rel: "noopener noreferrer" }
-                : {})}
-            >
-              {heading}
-              <Arrow />
-            </a>
-          ) : (
-            heading
-          )}
-        </h3>
+        <h3 className="shown-card-heading">{heading}</h3>
         <p className="shown-card-about">
-          {where.map((part) => `${part} · `)}as of{" "}
-          <time dateTime={new Date(shown.createdAt).toISOString()}>
-            {asOf(shown.createdAt, now)}
-          </time>
+          {sources.length === 1 && `${sources[0]} · `}as of{" "}
+          <time dateTime={new Date(at).toISOString()}>{asOf(at, now)}</time>
         </p>
         {single && <Summary day={single} />}
       </header>
-      {card.sources.length > 1 && (
+      {sources.length > 1 && (
         <ul className="shown-card-legend" aria-label="Sources">
-          {card.sources.map((name, n) => (
+          {sources.map((name, n) => (
             <li key={n} className="shown-card-legend-item">
               <span
                 className="shown-card-dot"
@@ -826,39 +519,12 @@ export function ShownCard({ shown }: { shown: SessionCard }) {
           ))}
         </ul>
       )}
-      {card.stats && (
-        <dl className="shown-card-stats">
-          {card.stats.map((stat, n) => (
-            <div key={n} className="shown-card-stat">
-              <dt className="shown-card-stat-label">{stat.label}</dt>
-              <dd className="shown-card-stat-value">{stat.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {card.warning && (
+      {warning && (
         <p className="shown-card-warning" role="note">
-          {card.warning}
+          {warning}
         </p>
       )}
-      {card.type === "list" ? (
-        <List card={card} today={today} />
-      ) : card.type === "timeline" ? (
-        <Schedule days={days} sources={card.sources} now={now} />
-      ) : card.type === "board" ? (
-        <Board card={card} today={today} />
-      ) : card.type === "item" ? (
-        <Item card={card} today={today} />
-      ) : null}
-      {card.more &&
-        (card.more.url ? (
-          <Out className="shown-card-more shown-card-out" href={card.more.url}>
-            {card.more.label}
-            <Arrow />
-          </Out>
-        ) : (
-          <p className="shown-card-more">{card.more.label}</p>
-        ))}
+      <Schedule days={days} sources={sources} now={now} />
     </section>
   );
 }

@@ -67,6 +67,8 @@ export type ChatTurn = {
   failure?: TurnFailure;
   answerEntryId?: string;
   replyTo?: ReplyDestination | null;
+  /** The owner's time zone when the message came, for times in the reply's text form. */
+  timeZone?: string;
   discordUserId?: string;
   /** Started by a scheduled job; its text is the saved instruction. */
   scheduled?: { name: string };

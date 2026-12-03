@@ -142,12 +142,16 @@ Approval does not itself prove that the action executed successfully.
 goes back to the bot as the tool's result. Unlike an approval, it settles no
 action: the bot decides what to do with the answer.
 
-**Card**: What a bot shows under its reply in place of a list: rows, the
-events of one or more days, the columns of a board, or one task opened up,
-drawn by the client from a fixed set of parts. A card is a snapshot of what the bot read, with links out; it
-settles nothing and takes no input. Raphie also shows linked work's card
-itself, whose title opens the app the work runs in.
-_Avoid_: View, which names a read model; widget.
+**UI block**: Part of a bot's reply that it composes from Raphie's
+components, in place of a list: a section of rows, a day's schedule, a
+board's columns, one task opened up, numbers to compare. Clients draw it;
+chat channels read it as text. It shows what the bot read, with links out,
+and takes no input. Raphie also adds one itself for linked work.
+_Avoid_: Card, which named the fixed shapes blocks replaced; widget; view,
+which names a read model.
+
+**Component**: One entry in Raphie's catalog, such as a section, a row, a
+badge or a timeline: the only parts a UI block can be built from.
 
 **Command permission mode**: A bot's Ask or Full access setting for
 workspace command tools. It does not authorize MCP calls or change sandbox limits.

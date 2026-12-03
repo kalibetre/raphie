@@ -6,25 +6,26 @@
 //! `active-run.tsx`, and the message rules in `chat.css`.
 
 use raphie_core::contracts::{
-    AskStatus, BackgroundRequest, ControlAction, QueueMode, QuoteAuthor, SessionActivity,
-    SessionAsk, SessionCard, SessionObservation, SessionTurn, TurnStatus,
+    AskStatus, BackgroundRequest, ControlAction, QueueMode, QuoteAuthor, ReplyPart,
+    SessionActivity, SessionAsk, SessionObservation, SessionTurn, TurnStatus,
 };
 use raphie_core::model::Conversation;
 use raphie_core::projections::{
     ToolStep, active_run_label_saying, completed_at, format_cost, format_duration, run_notes,
     run_usage, steps_by_turn,
 };
+use raphie_core::ui_blocks::{LivePiece, live_pieces};
 use rune::{El, LiveRegion, ScrollSpec, col, icon, row, text};
 use rune_kit::{Loader, Markdown};
 
 use super::Look;
 use super::asks;
 use super::attachments::{Action, file_card, reply_files};
-use super::cards;
 use super::compaction;
 use super::handoffs;
 use super::self_updates;
 use super::steps::{Run, Working, code_box, connection_names, tool_steps};
+use super::ui_blocks;
 use super::work_tab;
 use crate::avatar::bot_avatar;
 use crate::format;
@@ -156,12 +157,7 @@ fn items(s: &Ui, conversation: &Conversation, look: &Look) -> Vec<El> {
             .iter()
             .filter(|ask| ask.turn_id == turn.id)
             .collect();
-        let cards: Vec<&SessionCard> = observation
-            .cards
-            .iter()
-            .filter(|card| card.turn_id == turn.id)
-            .collect();
-        items.extend(owner_turn(s, turn, steps, &asks, &cards, now, look));
+        items.extend(owner_turn(s, turn, steps, &asks, now, look));
         if let Some(reply) = reply(s, turn, steps, observation, now, look) {
             // A reply goes by when it was said, not when the owner asked:
             // one written after an answer belongs below that answer's receipt.
@@ -258,7 +254,6 @@ fn owner_turn(
     turn: &SessionTurn,
     steps: &[ToolStep],
     asks: &[&SessionAsk],
-    cards: &[&SessionCard],
     now: i64,
     look: &Look,
 ) -> Option<El> {
@@ -305,14 +300,23 @@ fn owner_turn(
         }
     }
     // A turn that ended without a reply still shows the files it sent and
-    // the cards it made.
+    // the blocks shown under it.
     if !working && !in_reply && !turn.reply_files.is_empty() {
         let can_save = s.model.saving_attachment.is_none();
         block.push(reply_files(s, &turn.id, &turn.reply_files, can_save, t));
     }
     if !working && !in_reply {
-        for shown in cards {
-            block.push(cards::card(s, shown, now, look));
+        for (n, part) in turn.reply_parts.iter().flatten().enumerate() {
+            if let ReplyPart::Ui { nodes } = part {
+                block.extend(ui_blocks::block(
+                    s,
+                    &format!("rd-ui-{}-{n}", turn.id),
+                    nodes,
+                    turn.created_at,
+                    now,
+                    look,
+                ));
+            }
         }
     }
     if turn.cancelled == Some(true) {
@@ -534,19 +538,31 @@ fn reply(
     if let Some(cards) = handoffs::cards(s, &turn.id, look) {
         reply = reply.child(cards.mb(10.0));
     }
-    reply = reply.child(handoffs::markdown(s, source, look));
+    reply = match &turn.reply_parts {
+        // A reply written with UI blocks: its markdown and its blocks, in order.
+        Some(parts) => parts
+            .iter()
+            .enumerate()
+            .fold(reply, |reply, (n, part)| match part {
+                ReplyPart::Markdown { text } => reply.child(handoffs::markdown(s, text, look)),
+                ReplyPart::Ui { nodes } => ui_blocks::block(
+                    s,
+                    &format!("rd-ui-{}-{n}", turn.id),
+                    nodes,
+                    // What a schedule is read as of: when the reply was said.
+                    said.as_ref().map_or(turn.created_at, |(at, _)| *at),
+                    now,
+                    look,
+                )
+                .into_iter()
+                .fold(reply, El::child),
+                ReplyPart::Unknown => reply,
+            }),
+        None => reply.child(handoffs::markdown(s, source, look)),
+    };
     if done && !turn.reply_files.is_empty() {
         let can_save = s.model.saving_attachment.is_none();
         reply = reply.child(reply_files(s, &turn.id, &turn.reply_files, can_save, t));
-    }
-    if done {
-        for shown in observation
-            .cards
-            .iter()
-            .filter(|card| card.turn_id == turn.id)
-        {
-            reply = reply.child(cards::card(s, shown, now, look));
-        }
     }
     if done && let Some(sources) = handoffs::sources(turn, look) {
         reply = reply.child(sources);
@@ -831,24 +847,31 @@ fn active_run(
     if !notes.is_empty() || current.is_some() {
         let t = &look.theme;
         let mut said = col().key("rd-said").w_full().gap(6.0).mb(6.0).px(2.0);
+        // A UI block shows as a placeholder until the reply is complete.
         for (index, note) in notes.iter().enumerate() {
-            said = said.child(
-                Markdown::new(note)
-                    .style(t.markdown(&look.kit).text(t.muted_foreground))
-                    .selectable(true)
-                    .build(&look.kit)
-                    .key(format!("rd-note-{index}")),
-            );
+            for (n, piece) in live_pieces(note).into_iter().enumerate() {
+                said = said.child(match piece {
+                    LivePiece::Markdown(words) => Markdown::new(words)
+                        .style(t.markdown(&look.kit).text(t.muted_foreground))
+                        .selectable(true)
+                        .build(&look.kit)
+                        .key(format!("rd-note-{index}-{n}")),
+                    LivePiece::Pending => ui_blocks::pending(&format!("rd-note-{index}-ui-{n}"), t),
+                });
+            }
         }
         if let Some(text) = current {
-            said = said.child(
-                Markdown::new(text)
-                    .style(t.markdown(&look.kit))
-                    .streaming(true)
-                    .selectable(true)
-                    .build(&look.kit)
-                    .key("rd-writing"),
-            );
+            for (n, piece) in live_pieces(text).into_iter().enumerate() {
+                said = said.child(match piece {
+                    LivePiece::Markdown(words) => Markdown::new(words)
+                        .style(t.markdown(&look.kit))
+                        .streaming(true)
+                        .selectable(true)
+                        .build(&look.kit)
+                        .key(format!("rd-writing-{n}")),
+                    LivePiece::Pending => ui_blocks::pending(&format!("rd-writing-ui-{n}"), t),
+                });
+            }
         }
         block = block.child(said);
     }
@@ -857,14 +880,7 @@ fn active_run(
     {
         block = block.child(steps);
     }
-    // Cards the turn has shown so far, then what it is waiting to hear.
-    for shown in observation
-        .cards
-        .iter()
-        .filter(|card| card.turn_id == turn.id)
-    {
-        block = block.child(cards::card(s, shown, now, look));
-    }
+    // What it is waiting to hear.
     for ask in asks {
         block = block.child(asks::in_transcript(ask, bot_name(s), &look.theme));
     }

@@ -16,6 +16,7 @@ import {
   Activity,
   record,
 } from "../../activity/infrastructure/pi-activity-journal.ts";
+import { turnOfRequest } from "../../ui-blocks/domain/repair.ts";
 import { summaryText } from "../domain/compaction.ts";
 import { Chats } from "./pi-conversation-service.ts";
 import { ExecutionTraces } from "./pi-execution-traces.ts";
@@ -71,7 +72,9 @@ export class Observations {
       let turnId: string | undefined;
       if (input) {
         const submission = await this.app.harness.submission(input, context);
-        turnId = (await submission?.status(context))?.requestId;
+        const request = (await submission?.status(context))?.requestId;
+        // A reply's repair round runs as the turn it corrects.
+        turnId = request === undefined ? undefined : turnOfRequest(request);
       }
       const previousEntryId = this.entryIds.get(id);
       const newEntries = view.entries.filter(

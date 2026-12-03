@@ -1,4 +1,4 @@
-import type { SessionAsk, SessionCard } from "@raphie/contracts";
+import type { SessionAsk } from "@raphie/contracts";
 import { type ComponentProps, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 
@@ -13,7 +13,7 @@ import {
 } from "../application/run-projection";
 import { toolDoing } from "../application/tool-phrases";
 import { AskMarker } from "./ask-marker";
-import { ShownCard } from "./shown-card";
+import { pendingUi } from "./ui-block";
 
 type Markdown = Pick<
   ComponentProps<typeof ReactMarkdown>,
@@ -25,7 +25,6 @@ export function ActiveRun({
   state,
   steps,
   asks = [],
-  cards = [],
   title,
   markdown,
 }: {
@@ -34,14 +33,17 @@ export function ActiveRun({
   steps: ToolStep[];
   /** Questions this turn asked the owner. */
   asks?: SessionAsk[];
-  /** Cards this turn has shown so far. */
-  cards?: SessionCard[];
   /** Who asks its questions: the bot's name. */
   title: string;
   /** How the bot's words are drawn, as in its replies. */
   markdown?: Markdown;
 }) {
   const names = useConnectionNames();
+  // A UI block shows as a placeholder until the reply is complete.
+  const words = {
+    ...markdown,
+    components: pendingUi(markdown?.components ?? undefined),
+  };
   const [now, setNow] = useState(Date.now());
   const asking = asks.some((a) => a.status === "pending");
   const live = state.live[turn.conversationId];
@@ -73,12 +75,12 @@ export function ActiveRun({
         <div className="run-said">
           {notes.map((note, index) => (
             <div key={index} className="markdown run-note">
-              <ReactMarkdown {...markdown}>{note}</ReactMarkdown>
+              <ReactMarkdown {...words}>{note}</ReactMarkdown>
             </div>
           ))}
           {current && (
             <div className="markdown run-writing">
-              <ReactMarkdown {...markdown}>{current}</ReactMarkdown>
+              <ReactMarkdown {...words}>{current}</ReactMarkdown>
             </div>
           )}
         </div>
@@ -114,9 +116,6 @@ export function ActiveRun({
           elapsed={formatDuration(now - turn.createdAt)}
         />
       )}
-      {cards.map((shown) => (
-        <ShownCard key={shown.id} shown={shown} />
-      ))}
       {asks.map((ask) => (
         <AskMarker key={ask.id} ask={ask} title={title} />
       ))}

@@ -286,8 +286,24 @@ export type {
   CardSteps,
   CardTimelineItem,
   CardTone,
-  SessionCard,
 } from "./sessions/cards.ts";
+
+export type {
+  ReplyPart,
+  UiChildren,
+  UiColor,
+  UiComponentSpec,
+  UiLink,
+  UiMore,
+  UiNode,
+  UiNodeOf,
+  UiPlace,
+  UiPropKind,
+  UiPropSpec,
+  UiSchedule,
+  UiTone,
+  UiType,
+} from "./sessions/ui-blocks.ts";
 
 export type {
   RuntimeSettings,
