@@ -327,6 +327,36 @@
     width: 22px;
     height: 22px;
   }
+  /* Collapsed on a desktop, the roster is a rail of avatars: names, status
+     and the brand's words hide, and each avatar is named on hover. */
+  [data-collapsible="icon"] .bot-roster {
+    padding: 12px 8px 14px;
+  }
+  [data-collapsible="icon"] .roster-label,
+  [data-collapsible="icon"] .bot-roster-copy,
+  [data-collapsible="icon"] .roster-request-copy,
+  [data-collapsible="icon"] .roster-brand-name,
+  [data-collapsible="icon"] .roster-footer .runtime-status {
+    display: none;
+  }
+  [data-collapsible="icon"] .bot-roster-item,
+  [data-collapsible="icon"] .roster-request {
+    justify-content: center;
+    gap: 0;
+    padding: 7px 0;
+  }
+  [data-collapsible="icon"] .roster-request .bot-avatar {
+    width: 30px;
+    height: 30px;
+  }
+  [data-collapsible="icon"] .roster-footer {
+    flex-direction: column;
+    gap: 10px;
+    padding: 0;
+  }
+  [data-collapsible="icon"] .roster-settings {
+    margin-left: 0;
+  }
   /* As short as the bar over a Settings page (`.settings-topbar`). */
   .bot-workspace-header {
     min-height: 44px;

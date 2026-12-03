@@ -1,13 +1,30 @@
-import { Activity as ActivityIcon, Download, Search } from "lucide-react";
-import { useState } from "react";
+import { Activity as ActivityIcon, Download, Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import type { ActivityEvent } from "../../../infrastructure/http/api-client";
 import { Button } from "../../../shared/ui/button";
 import { CodeBlock } from "../../../shared/ui/code-block";
 import { ScrollArea } from "../../../shared/ui/scroll-area";
 
-export function Activity({ events }: { events: ActivityEvent[] }) {
+export function Activity({
+  events,
+  focus,
+  onShowAll,
+}: {
+  events: ActivityEvent[];
+  /** One run's events, from a reply's link, and the step to open in it. */
+  focus?: { run: string; step?: string };
+  onShowAll?: () => void;
+}) {
   const [filter, setFilter] = useState("");
+  const focused = useRef<HTMLDetailsElement>(null);
+  const shown = useRef(false);
+  // Bring the step the link named into view once, when it first loads.
+  useEffect(() => {
+    if (shown.current || !focused.current) return;
+    shown.current = true;
+    focused.current.scrollIntoView({ block: "center" });
+  });
   const visible = events
     .filter((e) =>
       `${e.summary} ${e.type} ${e.runId ?? ""}`
@@ -15,6 +32,12 @@ export function Activity({ events }: { events: ActivityEvent[] }) {
         .includes(filter.toLowerCase()),
     )
     .toReversed();
+  const named = (event: ActivityEvent) =>
+    !!focus?.step && event.operationId === focus.step;
+  // The named step's failure if it had one, else its latest event.
+  const target = (
+    visible.find((e) => named(e) && isFailure(e)) ?? visible.find(named)
+  )?.id;
 
   function download() {
     const url = URL.createObjectURL(
@@ -40,8 +63,12 @@ export function Activity({ events }: { events: ActivityEvent[] }) {
     <section className="activity-panel" aria-label="Activity journal">
       <div className="panel-heading">
         <div>
-          <h2>Recent events</h2>
-          <p>Newest first, across this bot’s conversations.</p>
+          <h2>{focus ? "One reply’s events" : "Recent events"}</h2>
+          <p>
+            {focus
+              ? "Newest first, everything the bot did for that reply."
+              : "Newest first, across this bot’s conversations."}
+          </p>
         </div>
         <Button
           variant="ghost"
@@ -52,6 +79,15 @@ export function Activity({ events }: { events: ActivityEvent[] }) {
           <Download size={16} />
         </Button>
       </div>
+      {focus && onShowAll && (
+        <div className="activity-focus">
+          <span>Showing one reply</span>
+          <Button variant="ghost" size="xs" onClick={onShowAll}>
+            <X />
+            Show all activity
+          </Button>
+        </div>
+      )}
       <label className="search-field">
         <Search size={14} />
         <input
@@ -78,10 +114,15 @@ export function Activity({ events }: { events: ActivityEvent[] }) {
             </div>
           ) : (
             visible.map((event) => (
-              <details className="event" key={event.id}>
+              <details
+                className={`event ${named(event) ? "event-focus" : ""}`}
+                key={event.id}
+                open={event.id === target || undefined}
+                ref={event.id === target ? focused : undefined}
+              >
                 <summary>
                   <span
-                    className={`event-dot ${event.type.includes("failed") || event.type.includes("uncertain") ? "event-error" : ""}`}
+                    className={`event-dot ${isFailure(event) ? "event-error" : ""}`}
                   />
                   <span className="event-main">
                     <span>{event.summary}</span>
@@ -125,4 +166,8 @@ export function Activity({ events }: { events: ActivityEvent[] }) {
       </ScrollArea>
     </section>
   );
+}
+
+function isFailure(event: ActivityEvent) {
+  return event.type.includes("failed") || event.type.includes("uncertain");
 }

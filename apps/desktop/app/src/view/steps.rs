@@ -1,7 +1,8 @@
-//! The tools a run used: a one-line summary that unfolds into a list of
-//! steps, each with its arguments and result, and the decision bar a pending
-//! approval is answered with. In a chat the dock on the composer holds that
-//! bar, so the steps only mark that one waits.
+//! The tools a run used: a one-line summary that unfolds into what the bot
+//! did, with a link to the run's events under Settings → Activity, and the
+//! decision bar a pending approval is answered with, over each call's
+//! arguments. In a chat the dock on the composer holds that bar, so the
+//! steps only mark that one waits.
 //!
 //! Mirrors `apps/web/src/domains/approvals/presentation/tool-steps.tsx` and
 //! `tool-decision.tsx`, and the `.steps`, `.step` and `.decision` rules in
@@ -73,9 +74,9 @@ fn named<'a>(names: &'a HashMap<String, String>, step: &ToolStep) -> Option<&'a 
 }
 
 /// Settled work is one quiet line in the bot's words; unfolding it lists
-/// what the bot did, and the tools, arguments and timings wait behind
-/// "Technical details". A pending approval decided here forces the tools
-/// open because it needs the owner.
+/// what the bot did, with a link to the run's events in Activity for the
+/// tools, arguments and results. A pending approval decided here forces the
+/// tools open because the owner decides on their arguments.
 pub fn tool_steps(s: &Ui, run: &Run, now: i64, look: &Look) -> Option<El> {
     let working = run.working.is_some();
     let needs_you = run
@@ -89,9 +90,9 @@ pub fn tool_steps(s: &Ui, run: &Run, now: i64, look: &Look) -> Option<El> {
         .iter()
         .filter(|step| !is_plumbing(step) || step_state(step, now, working) != StepState::Done)
         .collect();
-    let said = run.notes && run.steps.iter().any(|step| step.note.is_some());
-    if !working && !needs_you && did.is_empty() && !said {
-        return None;
+    if !working && !needs_you && did.is_empty() {
+        // Nothing to summarize: what the bot said on the way is all there is.
+        return said_only(run, look);
     }
     let deciding = needs_you && run.decide;
     let expanded = deciding || s.open_runs.contains(run.turn_id);
@@ -105,7 +106,7 @@ pub fn tool_steps(s: &Ui, run: &Run, now: i64, look: &Look) -> Option<El> {
         block = block.child(if deciding {
             technical(s, run, now, look).mt(6.0)
         } else {
-            detail(s, run, &did, &names, now, look)
+            detail(run, &did, &names, now, look)
         });
     }
     // Screen readers hear a run start to need the owner.
@@ -115,10 +116,9 @@ pub fn tool_steps(s: &Ui, run: &Run, now: i64, look: &Look) -> Option<El> {
     Some(block)
 }
 
-/// What the bot did, each with what it said first, then the technical
-/// details behind a toggle (the web's `.steps-detail`).
+/// What the bot did, each with what it said first, then the link to the
+/// run's events in Activity (the web's `.steps-detail`).
 fn detail(
-    s: &Ui,
     run: &Run,
     did: &[&ToolStep],
     names: &HashMap<String, String>,
@@ -163,28 +163,49 @@ fn detail(
         }
         list = list.child(item);
     }
-    let turn_id = run.turn_id.to_owned();
-    let open = s.technical_runs.contains(run.turn_id);
-    let label = if open {
-        "Hide technical details"
+    // A step that went wrong is the one worth opening in Activity.
+    let wrong = run.steps.iter().find(|step| {
+        matches!(
+            step_state(step, now, working),
+            StepState::Uncertain | StepState::Rejected
+        )
+    });
+    let label = if wrong.is_some() {
+        "See what happened in activity"
     } else {
-        "Technical details"
+        "View in activity"
     };
-    let toggle = row().child(
-        text(label)
-            .key(format!("rd-technical-{}", run.turn_id))
-            .role("button")
-            .font(font(12.0, 400.0))
-            .color(t.muted_foreground)
-            // One span over the whole label draws the underline.
-            .spans(vec![
-                Span::new(0, label.len()).underline(t.muted_foreground),
-            ])
-            .focusable(true)
-            .focus_ring(2.0, 2.0, t.accent)
-            .on_press(move |s: &mut Ui| Ui::toggle(&mut s.technical_runs, &turn_id)),
-    );
-    let mut detail = col()
+    let run_id = run.turn_id.to_owned();
+    let step = wrong.map(|step| {
+        step.approval
+            .as_ref()
+            .map_or_else(|| step.id.clone(), |approval| approval.id.clone())
+    });
+    let link = row()
+        .key(format!("rd-steps-activity-{}", run.turn_id))
+        .role("link")
+        .label(label)
+        .gap(4.0)
+        .center_y()
+        .focusable(true)
+        .focus_ring(2.0, 2.0, t.accent)
+        .child(
+            text(label)
+                .font(font(12.0, 400.0))
+                .color(t.muted_foreground)
+                // One span over the whole label draws the underline.
+                .spans(vec![
+                    Span::new(0, label.len()).underline(t.muted_foreground),
+                ])
+                .a11y_hidden(),
+        )
+        .child(
+            icon(&icons::ARROW_RIGHT, 12.0)
+                .color(t.muted_foreground)
+                .a11y_hidden(),
+        )
+        .on_press(move |s: &mut Ui| s.open_run_activity(&run_id, step.clone()));
+    col()
         .w_full()
         .gap(8.0)
         .mt(4.0)
@@ -192,11 +213,40 @@ fn detail(
         .pl(13.0)
         .border_sides([0.0, 0.0, 0.0, 1.0], t.border)
         .child(list)
-        .child(toggle);
-    if open {
-        detail = detail.child(technical(s, run, now, look));
+        .child(row().child(link))
+}
+
+/// What the bot said on the way, when its steps were only how it works
+/// (the web's `.steps-said-only`); nothing when it said nothing.
+fn said_only(run: &Run, look: &Look) -> Option<El> {
+    let t = &look.theme;
+    let notes: Vec<&String> = if run.notes {
+        run.steps
+            .iter()
+            .filter_map(|step| step.note.as_ref())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if notes.is_empty() {
+        return None;
     }
-    detail
+    let mut block = col()
+        .key(format!("rd-steps-{}", run.turn_id))
+        .role("group")
+        .label("Tool activity")
+        .w_full()
+        .gap(6.0);
+    for note in notes {
+        block = block.child(
+            text(note.clone())
+                .font(font(13.0, 400.0).italic())
+                .color(t.muted_foreground)
+                .wrap()
+                .selectable(true),
+        );
+    }
+    Some(block)
 }
 
 /// What the owner may want to know about one thing the bot did: the

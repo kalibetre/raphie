@@ -117,6 +117,7 @@ pub const SCENES: &[Scene] = &[
     ("dev-build", dev_build),
     ("nightly-build", nightly_build),
     ("nightly-build-narrow", nightly_build_narrow),
+    ("roster-rail", roster_rail),
     ("settings-about-nightly", settings_about_nightly),
     ("settings-profile", settings_profile),
     ("settings-profile-edited", settings_profile_edited),
@@ -202,6 +203,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-activity", settings_activity),
     ("settings-activity-empty", settings_activity_empty),
     ("settings-activity-loading", settings_activity_loading),
+    ("settings-activity-run", settings_activity_run),
 ];
 
 const ORIGIN: &str = "https://raphie.example.ts.net";
@@ -404,6 +406,13 @@ pub fn nightly_build(ui: &mut Ui) {
 pub fn nightly_build_narrow(ui: &mut Ui) {
     nightly_build(ui);
     ui.roster_width = crate::state::ROSTER_MIN;
+}
+
+/// The roster folded to a rail of avatars, with a teammate waiting on the
+/// owner.
+pub fn roster_rail(ui: &mut Ui) {
+    approval(ui);
+    ui.roster_open = false;
 }
 
 /// Settings → About in a nightly release.
@@ -862,6 +871,7 @@ fn open_activity(ui: &mut Ui, events: Option<Vec<ActivityEvent>>) {
     if let Some(items) = events {
         ui.model.apply(Event::BotActivity {
             bot_id: "default".into(),
+            run: None,
             items,
         });
     }
@@ -881,6 +891,18 @@ pub fn settings_activity_empty(ui: &mut Ui) {
 /// Activity before the events have arrived.
 pub fn settings_activity_loading(ui: &mut Ui) {
     open_activity(ui, None);
+}
+
+/// Activity opened from a reply's steps: one run's events, its failed step
+/// unfolded and marked.
+pub fn settings_activity_run(ui: &mut Ui) {
+    settings_account(ui);
+    ui.open_run_activity("run-320", Some("call-88".into()));
+    ui.model.apply(Event::BotActivity {
+        bot_id: "default".into(),
+        run: Some("run-320".into()),
+        items: bot_events(),
+    });
 }
 
 /// Made-up jobs in the states a card can show: recurring and active with a

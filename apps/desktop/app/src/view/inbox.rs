@@ -24,11 +24,15 @@ use crate::widgets::{icon_button, one_line, pressable};
 /// The bar over the inbox: back to the conversation, and what this is.
 pub fn header(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
-    // With the roster hidden, the bar starts right of the window's buttons.
-    let left = if s.roster_open {
+    // With the roster folded to a rail, the bar starts right of the
+    // window's buttons.
+    let left = if s.roster_open && !s.narrow() {
         24.0
-    } else {
+    } else if s.narrow() {
         (look.lights + 16.0).max(24.0)
+    } else {
+        // The rail is there; the window's buttons may reach past it.
+        (look.lights + 16.0 - super::roster::RAIL).max(24.0)
     };
     row()
         .key("rd-inbox-header")

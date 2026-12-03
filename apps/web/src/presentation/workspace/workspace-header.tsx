@@ -48,7 +48,9 @@ export function WorkspaceHeader({
           className="navigation-toggle hidden md:inline-flex"
           variant="ghost"
           size="icon-sm"
-          aria-label={collapsed ? "Show sidebar (⌘B)" : "Hide sidebar (⌘B)"}
+          aria-label={
+            collapsed ? "Expand sidebar (⌘B)" : "Collapse sidebar (⌘B)"
+          }
           aria-pressed={!collapsed}
           onClick={onToggleNavigation}
         >

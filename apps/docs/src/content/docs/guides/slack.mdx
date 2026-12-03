@@ -58,6 +58,7 @@ oauth_config:
       - channels:history
       - chat:write
       - commands
+      - files:read
       - files:write
       - groups:history
       - im:history
@@ -96,12 +97,16 @@ To send [scheduled job](/guides/schedules/) results to Slack, run `/home` in the
 
 ## Limits
 
-| Topic          | Behaviour                                                                                                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Message length | Replies are split into chunks of up to 10,000 characters, at a line break where possible. A code block that spans two chunks is closed at the end of one and reopened at the start of the next. |
-| Formatting     | Replies are sent as Markdown, which Slack renders.                                                                                                                                              |
-| Attachments    | Files sent to the bot are refused with a reply saying only text is supported. Files the bot sends are uploaded with its reply, and Slack shows images in the conversation.                      |
-| Send failures  | A failed or interrupted send leaves that chunk **uncertain**; it is not resent, in case it arrived.                                                                                             |
+| Topic          | Behaviour                                                                                                                                                                                                                                                                                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Message length | Replies are split into chunks of up to 10,000 characters, at a line break where possible. A code block that spans two chunks is closed at the end of one and reopened at the start of the next.                                                                                                                                                                  |
+| Formatting     | Replies are sent as Markdown, which Slack renders.                                                                                                                                                                                                                                                                                                               |
+| Attachments    | Images and files you send the bot reach it like an upload in the web workspace: up to 4 per message, 8 MiB each, with or without text. A message you forward to it, or a link to one, reaches it quoted after your words with its author, and its files come along. Files the bot sends are uploaded with its reply, and Slack shows images in the conversation. |
+| Send failures  | A failed or interrupted send leaves that chunk **uncertain**; it is not resent, in case it arrived.                                                                                                                                                                                                                                                              |
+
+:::note
+The bot reads the files you send with the `files:read` scope. A Slack app made from an older manifest doesn't have it: Raphie then answers that it couldn't download the file. Under **OAuth & Permissions**, add `files:read` to **Bot Token Scopes**, choose **Reinstall to Workspace**, and send the file again. If Slack shows a new bot token, enter it under **Settings → Channels → Slack**.
+:::
 
 ## Security notes
 

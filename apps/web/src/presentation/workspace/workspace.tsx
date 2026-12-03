@@ -76,6 +76,8 @@ export function Workspace({
   skill,
   message,
   item,
+  run,
+  step,
 }: {
   sessionId?: string;
   legacyConversationId?: number;
@@ -87,6 +89,10 @@ export function Workspace({
   message?: string;
   /** A work item to show when `section` is Work. */
   item?: string;
+  /** A run whose events show when `section` is Activity. */
+  run?: string;
+  /** The step of that run to open in Activity. */
+  step?: string;
 }) {
   const { workspace } = useBackend();
   const api = workspace.api;
@@ -432,6 +438,7 @@ export function Workspace({
         style={
           {
             "--sidebar-width": `${visibleNavigationWidth}px`,
+            "--sidebar-width-icon": "64px",
           } as CSSProperties
         }
         // No width animation: the sidebar tracks its resize handle exactly.
@@ -442,7 +449,11 @@ export function Workspace({
         </a>
         {/* Mobile chat keeps its bot strip; mobile settings use the sheet. */}
         {(settings || !mobile) && (
-          <Sidebar aria-label={settings ? "Settings navigation" : "Bots"}>
+          <Sidebar
+            aria-label={settings ? "Settings navigation" : "Bots"}
+            // Collapsed, the team stays as a rail of avatars; settings hide.
+            collapsible={settings ? "offcanvas" : "icon"}
+          >
             {settings ? (
               <SettingsNav
                 section={section}
@@ -477,7 +488,13 @@ export function Workspace({
                 enabled={enabled}
                 setEnabled={setEnabled}
                 traces={<Diagnostics bots={inbox.bots.data?.items ?? []} />}
-                activity={<BotActivity />}
+                activity={
+                  <BotActivity
+                    run={run}
+                    step={step}
+                    onShowAll={() => openSettings("activity")}
+                  />
+                }
                 onParent={(next) => selectSettings(workspace.botId, next)}
               />
             </SettingsMain>

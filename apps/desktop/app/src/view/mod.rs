@@ -34,7 +34,7 @@ mod model_picker;
 mod onboarding;
 mod permissions;
 mod quote;
-mod roster;
+pub(crate) mod roster;
 mod self_updates;
 mod settings;
 mod setup;
@@ -180,6 +180,9 @@ fn workspace(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
     let docked = s.roster_open && !s.narrow();
     if docked {
         shell = shell.child(roster::roster(s, look));
+    } else if !s.narrow() {
+        // Hidden, the roster folds to a rail of avatars.
+        shell = shell.child(roster::rail(s, look));
     }
     shell = shell.child(main);
     // A handle on the roster's inner edge resizes it. It lies in the

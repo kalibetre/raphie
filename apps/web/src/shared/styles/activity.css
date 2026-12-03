@@ -113,6 +113,21 @@
   .event[open] summary {
     background: var(--hover);
   }
+  .event-focus summary {
+    box-shadow: inset 2px 0 0 var(--attention);
+  }
+  .activity-focus {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 4px 4px 4px 10px;
+    border-radius: 8px;
+    background: var(--hover);
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
   .event-dot {
     flex: none;
     width: 6px;

@@ -64,6 +64,8 @@ A gateway offers tools named `search` and `call`, which say nothing about the ca
 
 The apps are also added to each tool's description, so a tool search for "calendar" finds them. Each connection's row shows them under its address, or the server's own one-line description.
 
+A tool search also finds tools the conversation loaded earlier and tells the bot it can call them directly, so a bot never reads a server it already has as missing. Every connected tool's name starts with `mcp`, so that word is left out of a search.
+
 To say what a connection is for, such as "Executor holds my calendar, mail and Jira", tell the bot, or write it in the bot's [instructions](/guides/bots/#instructions). The bot reads them in every conversation, so for any gateway that does not list its apps, this is how a bot asked about your calendar knows where to look instead of saying it has none.
 
 ## Manage connections
@@ -74,6 +76,8 @@ To say what a connection is for, such as "Executor holds my calendar, mail and J
 | **Enable** / **Reconnect** | Starts the connection again.                                                          |
 | **Cancel authorization**   | Abandons a sign-in that is still waiting and pauses the connection.                   |
 | **Remove**                 | Deletes the connection and its saved secrets.                                         |
+
+If a server is down when Raphie starts, or stops answering later, Raphie tries it again every minute and its tools return to the bot once it answers, without **Reconnect**. While it is down its tools are removed from the bot and its row shows it disconnected. Raphie waits while the bot has a turn running or an approval waiting, and a paused connection or one waiting for you to sign in is left alone.
 
 To change a connection, remove it and add the replacement. Changes are refused while the bot has a turn running or an approval waiting.
 

@@ -217,6 +217,14 @@ const INSPECT_REFRESH: f64 = 5.0;
 /// runtime serves trace collection and traces on the default bot's routes.
 pub const BACKEND: &str = "default";
 
+/// One run's events on Settings → Activity, from a reply's link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivityFocus {
+    pub run: String,
+    /// The step to unfold, by the operation id its events carry.
+    pub step: Option<String>,
+}
+
 /// The filter box and the unfolded rows of Diagnostics or Activity.
 pub struct InspectView {
     pub filter: TextEdit,
@@ -451,6 +459,10 @@ pub struct Ui {
     pub trace_hours: u8,
     /// Settings → Activity: its filter.
     pub events: InspectView,
+    /// Settings → Activity: the one run it shows, when a reply linked there.
+    pub activity_focus: Option<ActivityFocus>,
+    /// The run the next opening of Settings → Activity shows.
+    next_activity_focus: Option<ActivityFocus>,
     /// The frame clock when Diagnostics or Activity last asked for news.
     inspect_asked_at: f64,
     /// Settings → Scheduled jobs: the "Create a job" form.
@@ -502,9 +514,6 @@ pub struct Ui {
     pub open_runs: HashSet<String>,
     /// Tool steps whose arguments and result are unfolded.
     pub open_steps: HashSet<String>,
-    /// Runs whose technical details (each tool, its arguments and result)
-    /// are unfolded, by turn id.
-    pub technical_runs: HashSet<String>,
     /// Days of schedule cards whose events already over are unfolded.
     pub open_card_days: HashSet<String>,
     /// The frame clock (seconds) when the view last refreshed its "elapsed"
@@ -656,6 +665,8 @@ impl Ui {
             spans: InspectView::new(),
             trace_hours: 1,
             events: InspectView::new(),
+            activity_focus: None,
+            next_activity_focus: None,
             inspect_asked_at: 0.0,
             job: JobForm::new_at(0),
             jobs_asked_at: 0.0,
@@ -696,7 +707,6 @@ impl Ui {
             parked_profiles: HashMap::new(),
             open_runs: HashSet::new(),
             open_steps: HashSet::new(),
-            technical_runs: HashSet::new(),
             open_card_days: HashSet::new(),
             ticked_at: 0.0,
             images: None,
@@ -790,8 +800,10 @@ impl Ui {
 
     /// The width of the pane beside the roster: the window's in a narrow one.
     pub fn main_width(&self) -> f32 {
-        if self.narrow() || !self.roster_open {
+        if self.narrow() {
             self.workspace_width
+        } else if !self.roster_open {
+            self.workspace_width - crate::view::roster::RAIL
         } else {
             self.workspace_width - self.visible_roster_width()
         }
@@ -2239,10 +2251,12 @@ impl Ui {
             }
             if *section == BotSection::Activity {
                 self.events = InspectView::new();
+                self.activity_focus = self.next_activity_focus.take();
                 self.model.export_saved = None;
                 self.model.export_error = None;
                 self.command(Command::LoadBotActivity {
                     bot_id: bot_id.clone(),
+                    run: self.activity_focus.as_ref().map(|focus| focus.run.clone()),
                 });
             }
             if *section == BotSection::Work {
@@ -3223,9 +3237,38 @@ impl Ui {
             self.load_traces();
         }
         if let Some(bot_id) = activity {
-            self.command(Command::LoadBotActivity { bot_id });
+            let run = self.activity_focus.as_ref().map(|focus| focus.run.clone());
+            self.command(Command::LoadBotActivity { bot_id, run });
         }
         true
+    }
+
+    /// Opens Settings → Activity on one run's events, from a reply's steps,
+    /// with `step` (the id its events carry) unfolded.
+    pub fn open_run_activity(&mut self, run: &str, step: Option<String>) {
+        let bot_id = self
+            .model
+            .bot_id
+            .clone()
+            .unwrap_or_else(|| "default".into());
+        self.next_activity_focus = Some(ActivityFocus {
+            run: run.to_owned(),
+            step,
+        });
+        self.open_settings(Some(Page::Bot {
+            bot_id,
+            section: BotSection::Activity,
+        }));
+    }
+
+    /// Leaves one run's events for all of the bot's recent activity.
+    pub fn show_all_activity(&mut self) {
+        let Some(bot_id) = self.inspected_bot(false) else {
+            return;
+        };
+        self.activity_focus = None;
+        self.events = InspectView::new();
+        self.command(Command::LoadBotActivity { bot_id, run: None });
     }
 
     /// The bot whose Work page is on screen.

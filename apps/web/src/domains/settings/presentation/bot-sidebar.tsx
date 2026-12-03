@@ -1,9 +1,16 @@
 import type { BotProfile, SessionSummary } from "@raphie/contracts";
 import { Plus, Settings } from "lucide-react";
+import { Fragment, type ReactElement } from "react";
 
 import brandMark from "../../../shared/favicon.svg?inline";
 import { Button } from "../../../shared/ui/button";
 import { ScrollArea } from "../../../shared/ui/scroll-area";
+import { useSidebar } from "../../../shared/ui/sidebar";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "../../../shared/ui/tooltip";
 import {
   presence,
   runtimePlace,
@@ -43,6 +50,18 @@ export function BotSidebar({
   needsSetup?: boolean;
 }) {
   const botStyle = useBotStyle();
+  const { isMobile, state } = useSidebar();
+  // Collapsed on a desktop, the roster is a rail of avatars named on hover.
+  const rail = !isMobile && state === "collapsed";
+  const tip = (key: string, label: string, trigger: ReactElement) =>
+    rail ? (
+      <Tooltip key={key}>
+        <TooltipTrigger render={trigger} />
+        <TooltipContent side="right">{label}</TooltipContent>
+      </Tooltip>
+    ) : (
+      <Fragment key={key}>{trigger}</Fragment>
+    );
   // What waits on the owner, one line per teammate, pinned on top.
   const requests = bots
     .flatMap((b) => {
@@ -55,22 +74,25 @@ export function BotSidebar({
     <div className="bot-roster">
       {requests.length > 0 && (
         <section className="roster-requests" aria-label="Needs you">
-          {requests.map(({ bot, session: s, questions, approvals, title }) => (
-            <button
-              key={bot.id}
-              className="roster-request"
-              style={botStyle(bot.id)}
-              onClick={() => onOpen(bot.id, s.sessionId)}
-            >
-              <BotAvatar id={bot.id} />
-              <span className="roster-request-copy">
-                <strong>
-                  {waitingLine(bot.name, { questions, approvals })}
-                </strong>
-                <span>{title}</span>
-              </span>
-            </button>
-          ))}
+          {requests.map(({ bot, session: s, questions, approvals, title }) =>
+            tip(
+              bot.id,
+              waitingLine(bot.name, { questions, approvals }),
+              <button
+                className="roster-request"
+                style={botStyle(bot.id)}
+                onClick={() => onOpen(bot.id, s.sessionId)}
+              >
+                <BotAvatar id={bot.id} />
+                <span className="roster-request-copy">
+                  <strong>
+                    {waitingLine(bot.name, { questions, approvals })}
+                  </strong>
+                  <span>{title}</span>
+                </span>
+              </button>,
+            ),
+          )}
         </section>
       )}
       <div className="roster-label">Your team</div>
@@ -85,9 +107,10 @@ export function BotSidebar({
               (s) => unread(b.id, s),
               needsSetup && b.id === botId,
             );
-            return (
+            return tip(
+              b.id,
+              `${b.name} · ${status.label}`,
               <button
-                key={b.id}
                 data-bot-nav
                 className="bot-roster-item"
                 style={botStyle(b.id)}
@@ -108,7 +131,7 @@ export function BotSidebar({
                     {status.label}
                   </span>
                 </span>
-              </button>
+              </button>,
             );
           })}
           {error && (
@@ -119,12 +142,20 @@ export function BotSidebar({
           {!error && !bots.length && (
             <p className="sidebar-empty">Loading your team…</p>
           )}
-          <button className="bot-roster-item roster-add" onClick={onCreate}>
-            <span className="roster-avatar roster-add-icon">
-              <Plus size={15} />
-            </span>
-            <span className="bot-roster-copy">Add a teammate</span>
-          </button>
+          {tip(
+            "add",
+            "Add a teammate",
+            <button
+              className="bot-roster-item roster-add"
+              aria-label="Add a teammate"
+              onClick={onCreate}
+            >
+              <span className="roster-avatar roster-add-icon">
+                <Plus size={15} />
+              </span>
+              <span className="bot-roster-copy">Add a teammate</span>
+            </button>,
+          )}
         </nav>
       </ScrollArea>
       <footer className="roster-footer">

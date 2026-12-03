@@ -57,6 +57,7 @@ export function clientRoutes(queries: ClientQueries, actor: ActorContext) {
           actor,
           c.req.query("before"),
           c.req.query("limit") ? Number(c.req.query("limit")) : undefined,
+          c.req.query("run") || undefined,
         ),
       ),
     );

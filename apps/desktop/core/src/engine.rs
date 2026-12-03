@@ -348,9 +348,11 @@ pub enum Command {
         bot_id: String,
         hours: u8,
     },
-    /// Load a bot's most recent durable events.
+    /// Load a bot's most recent durable events, or with `run`, only that
+    /// run's events however old.
     LoadBotActivity {
         bot_id: String,
+        run: Option<String>,
     },
     /// Switch the runtime's trace collection on or off.
     SetTelemetry {
@@ -880,7 +882,7 @@ impl Engine {
             Command::LoadSandbox { bot_id } => self.load_sandbox(bot_id),
             Command::SaveSandbox { bot_id, update } => self.save_sandbox(bot_id, update),
             Command::LoadTraces { bot_id, hours } => self.load_traces(bot_id, hours),
-            Command::LoadBotActivity { bot_id } => self.load_bot_activity(bot_id),
+            Command::LoadBotActivity { bot_id, run } => self.load_bot_activity(bot_id, run),
             Command::SetTelemetry { bot_id, enabled } => self.set_telemetry(bot_id, enabled),
             Command::SaveExport { name, contents } => self.save_export(name, contents),
             Command::LoadHandoffs { bot_id } => self.load_handoffs(bot_id),
@@ -2102,15 +2104,15 @@ impl Engine {
         });
     }
 
-    fn load_bot_activity(&mut self, bot_id: String) {
+    fn load_bot_activity(&mut self, bot_id: String, run: Option<String>) {
         let Some(api) = self.api.clone() else {
             return;
         };
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
-            match api.bot_activity(&bot_id).await {
-                Ok(items) => emit.emit(Event::BotActivity { bot_id, items }),
+            match api.bot_activity(&bot_id, run.as_deref()).await {
+                Ok(items) => emit.emit(Event::BotActivity { bot_id, run, items }),
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }

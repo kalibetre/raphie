@@ -1,9 +1,20 @@
 import { useBotActivity } from "../infrastructure/use-bot-activity";
 import { Activity } from "./activity";
 
-/** Settings → Activity: every step this bot took, across conversations. */
-export function BotActivity() {
-  const activity = useBotActivity();
+/**
+ * Settings → Activity: every step this bot took, across conversations, or
+ * one run's steps when a reply links here.
+ */
+export function BotActivity({
+  run,
+  step,
+  onShowAll,
+}: {
+  run?: string;
+  step?: string;
+  onShowAll: () => void;
+}) {
+  const activity = useBotActivity(run);
   if (activity.isPending)
     return (
       <p className="activity-status" role="status">
@@ -16,5 +27,12 @@ export function BotActivity() {
         Couldn’t load activity. It will retry automatically.
       </p>
     );
-  return <Activity events={activity.data?.items ?? []} />;
+  return (
+    <Activity
+      key={run ?? "all"}
+      events={activity.data?.items ?? []}
+      focus={run ? { run, step } : undefined}
+      onShowAll={onShowAll}
+    />
+  );
 }

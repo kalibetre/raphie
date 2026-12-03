@@ -500,7 +500,12 @@ export function Chat({
           <HandoffSources read={turn.readSessions ?? []} />
         )}
         {turn?.status === "done" && turnSteps.length > 0 && (
-          <ToolSteps steps={turnSteps} working={false} decide={false} />
+          <ToolSteps
+            steps={turnSteps}
+            runId={turn.id}
+            working={false}
+            decide={false}
+          />
         )}
         {turn?.status === "done" && <SelfUpdateNotes steps={turnSteps} />}
         {/* Copy and Reply take the whole reply, so they sit under it,
@@ -533,7 +538,12 @@ export function Chat({
     return (
       <>
         {!working && !inReply && steps.length > 0 && (
-          <ToolSteps steps={steps} working={working} decide={false} />
+          <ToolSteps
+            steps={steps}
+            runId={turn.id}
+            working={working}
+            decide={false}
+          />
         )}
         {!working && !inReply && <SelfUpdateNotes steps={steps} />}
         {!working &&

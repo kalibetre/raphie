@@ -126,6 +126,8 @@ pub struct Entry<'a> {
     pub time: String,
     /// Draws the dot in red.
     pub failed: bool,
+    /// Marks the row a reply's link named, with a bar on its leading edge.
+    pub marked: bool,
     pub open: bool,
     /// The facts shown when unfolded: a label and its value.
     pub facts: Vec<(&'static str, String)>,
@@ -169,6 +171,9 @@ pub fn entry(t: &Theme, entry: Entry, toggle: impl Fn(&mut Ui) + 'static) -> El 
         .child(dot)
         .child(main)
         .on_press(toggle);
+    if entry.marked {
+        summary = summary.border_sides([0.0, 0.0, 0.0, 2.0], t.attention);
+    }
     // An unfolded row stays filled; a folded one fills under the pointer.
     summary = if entry.open {
         summary.fill(t.hover)

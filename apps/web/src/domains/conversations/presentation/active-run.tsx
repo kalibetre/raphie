@@ -90,6 +90,7 @@ export function ActiveRun({
         steps.length > 0 && (
           <ToolSteps
             steps={steps}
+            runId={turn.id}
             working={false}
             decide={false}
             notes={false}
@@ -98,6 +99,7 @@ export function ActiveRun({
       ) : (
         <ToolSteps
           steps={steps}
+          runId={turn.id}
           working
           decide={false}
           notes={false}
