@@ -53,7 +53,8 @@ function line([type, spec]: [string, UiComponentSpec]) {
   return `- ${type}(${props}): ${spec.about}${place}${holds(spec.children)}`;
 }
 
-const EXAMPLE = `\`\`\`ui
+/** Items to scan: one row each, what leads it, then its small parts. */
+const ROWS = `\`\`\`ui
 {"type": "section", "title": "Waiting on you", "source": "GitHub", "children": [
   {"type": "row", "children": [
     {"type": "key", "text": "#88"},
@@ -61,6 +62,17 @@ const EXAMPLE = `\`\`\`ui
     {"type": "badge", "text": "CI failing", "tone": "bad"},
     {"type": "meta", "text": "3d"}
   ]}
+]}
+\`\`\``;
+
+/** One item opened up: its facts as fields, its description, its checklist. */
+const ITEM = `\`\`\`ui
+{"type": "section", "title": "AF-512 · Retry failed webhooks", "url": "https://example.atlassian.net/browse/AF-512", "source": "Jira", "children": [
+  {"type": "field", "label": "Status", "children": [{"type": "badge", "text": "In progress", "tone": "attention"}]},
+  {"type": "field", "label": "Assignee", "children": [{"type": "people", "names": ["Mara Tesfaye"]}, "Mara Tesfaye"]},
+  {"type": "field", "label": "Due", "children": [{"type": "date", "value": "2030-01-15", "due": true}]},
+  {"type": "text", "text": "Deliveries that fail with a 5xx are dropped."},
+  {"type": "checklist", "children": [{"type": "step", "text": "Store failed deliveries", "done": true}, {"type": "step", "text": "Retry with backoff"}]}
 ]}
 \`\`\``;
 
@@ -72,7 +84,9 @@ const EXAMPLE = `\`\`\`ui
 export function uiBlockInstructions() {
   return [
     "## UI blocks",
-    "When your answer holds items the owner will scan, such as a day's events, open tickets, pull requests waiting for review, a board's tasks, one task opened up or numbers to compare, show them in a fenced ui block instead of a markdown list or table. Write what matters most in one or two sentences before it, and never repeat what the block shows.",
+    "When your answer holds items the owner will scan, such as a day's events, open tickets, pull requests waiting for review, a board's tasks, one task opened up or numbers to compare, show them in a fenced ui block instead of a markdown list or table.",
+    "Your reply starts with one or two sentences saying what matters most; the block comes after them, never first. Never repeat what the block shows.",
+    "Use the component made for the content: a timeline for events, a board for columns, rows for a list of items, and for one item opened up, fields for its facts, text for its description and a checklist for its steps. When the owner asks to open or show a ticket, they mean read it and show it.",
     'A block is JSON: one component or a list of them, each {"type": ..., its props, "children": [...]}. These are the only components. This is not HTML or React: any other type, prop or style is not drawn.',
     ...Object.entries(UI_CATALOG).map(line),
     `Inline components are ${Object.entries(UI_CATALOG)
@@ -82,6 +96,7 @@ export function uiBlockInstructions() {
     'Times are ISO 8601 with a UTC offset ("YYYY-MM-DDTHH:MM:SS+03:00"), or a date for an all-day event. Dates are YYYY-MM-DD.',
     "Copy every url exactly from a tool result and leave it out when you have none; never write one from memory.",
     "Show only items you read with a tool in this turn. Read every account or service that holds part of the answer and show them in one block, naming each source; when one could not be read, say so in the section's warning.",
-    `For example:\n${EXAMPLE}`,
+    `A list of items:\n${ROWS}`,
+    `One item opened up:\n${ITEM}`,
   ].join("\n");
 }
