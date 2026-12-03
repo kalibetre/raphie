@@ -351,9 +351,14 @@ test("the instructions describe every component in the catalog", () => {
     expect(text).toContain(`- ${type}(`);
   expect(text).toContain("- grid(columns: 2|3|4): ");
   expect(text).toContain("Only inside timeline.");
-  // The example in the instructions is itself a valid block.
-  const example = /```ui\n([\s\S]*?)\n```/.exec(text)![1];
-  expect(readBlock(example)).toMatchObject({ problems: [] });
+  // Each example in the instructions is itself a valid block.
+  const examples = [...text.matchAll(/```ui\n([\s\S]*?)\n```/g)].map(
+    (m) => m[1]!,
+  );
+  expect(examples).toHaveLength(2);
+  for (const example of examples)
+    expect(readBlock(example)).toMatchObject({ problems: [] });
+  expect(text).toContain("the block comes after them, never first");
 });
 
 async function replying(
