@@ -30,6 +30,7 @@ import {
 import { attachCard } from "../../cards/infrastructure/pi-cards.ts";
 import { isPrivateDestination } from "../../channels/domain/binding.ts";
 import { Chats } from "../../conversations/infrastructure/pi-conversation-service.ts";
+import { applyStatus, type LinkedStatus } from "../domain/linked-apps.ts";
 import { linkedCard } from "../domain/linked-card.ts";
 import {
   changeWork,
@@ -174,22 +175,17 @@ export class WorkService {
 
   /**
    * Brings a check of item `id`'s linked work `ref` into the item, in the
-   * caller's transaction, and starts its report run when `update` returns a
-   * brief. Returns whether a run started.
+   * caller's transaction. `update` returns whether it changed anything.
    */
   async follow(
     tx: Tx,
     id: string,
     ref: string,
-    update: (item: WorkItem) => { brief?: string; changed: boolean },
+    update: (item: WorkItem) => boolean,
   ) {
     const item = find(await tx.doc(WorkItems), id);
-    if (!item?.link || item.link.ref !== ref || !isOpen(item.status))
-      return false;
-    const { brief, changed } = update(item);
-    if (changed) item.updatedAt = Date.now();
-    if (!brief || !this.runs) return false;
-    return typeof (await this.runs.start(tx, id, brief)) !== "string";
+    if (!item?.link || item.link.ref !== ref || !isOpen(item.status)) return;
+    if (update(item)) item.updatedAt = Date.now();
   }
 
   /** Stops an item's running background work. */
@@ -548,8 +544,37 @@ function parseReminder(value: string): number {
   return reminderDate.safeParse(value).success ? Date.parse(value) : NaN;
 }
 
+/** Reads where linked work stands from its app. */
+export type LinkedReader = {
+  read: (link: WorkLink) => Promise<LinkedStatus | undefined>;
+};
+
+/**
+ * Where item `id`'s linked work stands now, read from its app, or undefined
+ * when it has none or the app can't be read.
+ */
+async function readLinked(
+  work: WorkService,
+  linked: LinkedReader | undefined,
+  id: string,
+) {
+  const link = (await work.get(id))?.link;
+  if (!link || !linked) return undefined;
+  try {
+    const status = await linked.read(link);
+    return status && { ref: link.ref, status };
+  } catch {
+    // The item answers with what it last read.
+    return undefined;
+  }
+}
+
 /** The tools and instructions that let a bot keep its work items. */
-export function createWorkTools(work: WorkService, runs: WorkRuns) {
+export function createWorkTools(
+  work: WorkService,
+  runs: WorkRuns,
+  linked?: LinkedReader,
+) {
   return defineExtension({
     name: "raphie.work-items",
     sections: [
@@ -564,7 +589,7 @@ export function createWorkTools(work: WorkService, runs: WorkRuns) {
           "When the owner asks what is going on, answer from your work items, not from memory of the chat. Use work_list for the items (closed: true for closed ones) and work_read for one item's notes.",
           "For work that takes a while, such as research, comparisons or drafting something long, start it in the background with work_start instead of doing it in this reply: it runs in the item's own session, keeps that context for follow-ups, and its result comes back to this chat as a new message. Tell the owner you are on it; don't wait for it or invent its result. Send a follow-up to the same item with work_start again once its run has ended.",
           "When a tool starts work in another agent app, such as a thread in T3 Code, Raphie links it to a work item for you: to the one item you opened in this turn, an open item with its title, or a new one. The tool's result names that item; keep it current instead of opening another. Pass the owner's words about where and how to run it, such as the model, effort or profile, to the app as they said them.",
-          "Raphie checks linked work for you and reports it to this chat when it finishes, fails or needs the owner; don't poll the app or promise to check back. Never send a message to linked work to ask how it is going, for a status or for a summary: a message interrupts or redirects it. Send one only when the owner's message asks you to tell it something; Raphie refuses any other. When the owner asks about it (“any update?”, “this session”, “that thread”), take the linked item their message quotes, else the one they name, else the most recently changed open linked item; if that still leaves several, ask which. Answer with work_read and show: true, so they see its card (state, branch, pull requests and a way to open it), and add only what the card doesn't say; read the app itself with its own tools only when they want more than that.",
+          "Linked work is a conversation the owner carries on in that app, not a job that finishes: Raphie doesn't report its turns to this chat, so don't poll the app, promise to check back or tell the owner it finished. Never send a message to linked work to ask how it is going, for a status or for a summary: a message interrupts or redirects it. Send one only when the owner's message asks you to tell it something; Raphie refuses any other. When the owner asks about it (“any update?”, “this session”, “that thread”), take the linked item their message quotes, else the one they name, else the most recently changed open linked item; if that still leaves several, ask which. Answer with work_read and show: true, which reads it from the app now and shows them its card (state, branch, pull requests and a way to open it), and add only what the card doesn't say; read the app itself with its own tools only when they want more than that.",
           "Work items are only for your chat with the owner; never mention them anywhere else.",
         ].join("\n"),
       ),
@@ -708,15 +733,23 @@ export function createWorkTools(work: WorkService, runs: WorkRuns) {
       defineTool({
         name: "work_read",
         description:
-          "Read one work item in full, open or closed: its notes and latest result. For an item whose work runs in another app, show: true also shows the owner its card under your reply.",
+          "Read one work item in full, open or closed: its notes and latest result. For an item whose work runs in another app, it reads where that work stands from the app now, and show: true also shows the owner its card under your reply.",
         parameters: obj({ id, show: opt(bool()) }),
         replay: "safe",
-        execute: (args, api, ctx) =>
-          mutate(api, ctx, async (tx) => {
+        execute: async (args, api, ctx) => {
+          const live = await readLinked(work, linked, args.id);
+          return mutate(api, ctx, async (tx) => {
             const chat = await chatTurn(tx, api);
             if (!chat) return { error: NOT_IN_CHAT };
             const item = find(await tx.doc(WorkItems), args.id);
             if (!item) return { error: `No work item ${args.id}.` };
+            if (
+              live &&
+              item.link?.ref === live.ref &&
+              isOpen(item.status) &&
+              applyStatus(item, live.status)
+            )
+              item.updatedAt = Date.now();
             if (!args.show || !item.link) return JSON.stringify(item);
             const shown = linkedCard(item.link);
             const drawn = await attachCard(
@@ -731,7 +764,8 @@ export function createWorkTools(work: WorkService, runs: WorkRuns) {
                 ? "Shown under your reply: don't repeat its details, say what matters."
                 : "Not shown: there is no reply to show it under.",
             });
-          }),
+          });
+        },
       }),
       defineTool({
         name: "work_list",
