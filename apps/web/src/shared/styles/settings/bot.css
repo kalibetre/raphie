@@ -430,11 +430,11 @@
   }
 }
 @layer components {
-  /* Raphie's instructions for every bot: read, not edited, in the editor's frame. */
-  .every-bot-instructions-scroll {
+  /* Raphie's built-in instructions: read, not edited, in the editor's frame. */
+  .built-in-instructions-scroll {
     max-height: 360px;
   }
-  .every-bot-instructions {
+  .built-in-instructions {
     padding: 16px;
     background: var(--card);
     font-size: 13px;

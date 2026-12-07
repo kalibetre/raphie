@@ -1557,7 +1557,7 @@ fn a_profile_is_edited_saved_and_shown_at_its_new_revision() {
     for dark in [false, true] {
         let mut rt = render(research_profile, dark);
         // Opening the page asks the host for the latest bots, and the
-        // backend's runtime for Raphie's instructions for every bot.
+        // backend's runtime for Raphie's built-in instructions.
         let asked = &rt.state.sent[rt.state.sent.len() - 2..];
         assert_eq!(asked, [Command::RefreshBots, Command::LoadRuntimeInfo]);
         assert!(rt.find("rd-save-bar").is_none(), "a clean page is quiet");
@@ -6274,8 +6274,8 @@ fn you_is_a_bots_page_after_its_profile_and_loads_what_it_knows() {
     assert!(shown.contains("Raphie knows this about you; other bots keep their own."));
     assert!(shown.contains("What Raphie calls you"));
     assert!(shown.contains("A few lines Raphie should know"));
-    // Raphie's instructions for every bot are on Profile now.
-    assert!(!shown.contains("Instructions for every bot"));
+    // Raphie's built-in instructions are on Profile now.
+    assert!(!shown.contains("Built-in instructions"));
 }
 
 #[test]
@@ -6364,7 +6364,7 @@ fn skills_are_listed_after_mcp_tools_and_turned_on_or_off() {
     let mut rt = render(scenes::settings_account, false);
     let mcp = element(&rt, &format!("rd-nav-{FIRST_BOT}-mcp"));
     let skills = element(&rt, &format!("rd-nav-{FIRST_BOT}-skills"));
-    assert!(mcp.rect[1] < skills.rect[1], "Skills follows MCP tools");
+    assert!(mcp.rect[1] < skills.rect[1], "Skills follows MCP");
     click(&mut rt, &format!("rd-nav-{FIRST_BOT}-skills"));
     assert_eq!(
         rt.state.sent.last(),
@@ -7064,27 +7064,27 @@ fn a_connection_shows_what_it_holds_and_asks_nothing_about_its_use() {
 }
 
 #[test]
-fn raphies_instructions_for_every_bot_are_shown_read_only_on_profile() {
+fn raphies_built_in_instructions_are_shown_read_only_on_profile() {
     let mut rt = render_sized(scenes::settings_profile, false, (1280.0, 2800.0));
     // Opening Profile asks the backend's runtime for them.
     assert!(rt.state.sent.contains(&Command::LoadRuntimeInfo));
     let shown = screen_text(&rt);
-    assert!(shown.contains("Instructions for every bot"));
+    assert!(shown.contains("Built-in instructions"));
     assert!(shown.contains("Read-only · updated with each release"));
     assert!(
         shown
             .contains("This bot follows these in every conversation, before its own instructions.")
     );
-    assert!(shown.contains("after Raphie’s instructions for every bot, below."));
+    assert!(shown.contains("after Raphie’s built-in instructions, below."));
     assert!(
-        element(&rt, "rd-every-bot-instructions-text")
+        element(&rt, "rd-built-in-instructions-text")
             .text
             .as_deref()
             .is_some_and(|shown| shown.starts_with("## Cards"))
     );
     // Right after the bot's own instructions.
     let own = element(&rt, "rd-profile-instructions");
-    let every = element(&rt, "rd-every-bot-instructions");
+    let every = element(&rt, "rd-built-in-instructions");
     assert!(own.rect[1] < every.rect[1]);
     // They are the backend's, so another bot's Profile shows the same
     // without asking again.
@@ -7096,7 +7096,7 @@ fn raphies_instructions_for_every_bot_are_shown_read_only_on_profile() {
         }))
     });
     settle(&mut rt);
-    assert!(screen_text(&rt).contains("Instructions for every bot"));
+    assert!(screen_text(&rt).contains("Built-in instructions"));
     assert!(
         !rt.state.sent[asked..].contains(&Command::LoadRuntimeInfo),
         "asked once per backend"

@@ -116,7 +116,7 @@ export type RuntimeInfo = Pick<
    * every bot has. Fixed by the runtime's release: read-only. Only the
    * runtime's own `/api/runtime` reports them, not a bot's.
    */
-  everyBotInstructions?: string;
+  builtInInstructions?: string;
 };
 
 /** Client-side composition of focused queries, never a runtime persistence snapshot. */

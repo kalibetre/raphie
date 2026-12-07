@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  BUILT_IN_INSTRUCTIONS,
   editInstructions,
-  EVERY_BOT_INSTRUCTIONS,
   instructionsPrompt,
   withRules,
 } from "../src/domains/bots/domain/instructions.ts";
@@ -21,7 +21,7 @@ const owner = {
   about: "",
 };
 
-test("Raphie's instructions for every bot are never saved with an owner profile", async () => {
+test("Raphie's built-in instructions are never saved with an owner profile", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-instructions-"));
   const store = new BotProfileStore(join(directory, "bots.sqlite"));
   try {
@@ -108,9 +108,9 @@ test("update_instructions changes only what the owner allows, and only the bot's
   expect(own.parameters).not.toHaveProperty("everyBot");
 });
 
-test("a bot reads Raphie's instructions for every bot, then its own when it has them", () => {
+test("a bot reads Raphie's built-in instructions, then its own when it has them", () => {
   const prompt = instructionsPrompt("Calendar: Executor.");
-  expect(prompt.indexOf(EVERY_BOT_INSTRUCTIONS)).toBeLessThan(
+  expect(prompt.indexOf(BUILT_IN_INSTRUCTIONS)).toBeLessThan(
     prompt.indexOf("Calendar: Executor."),
   );
   expect(prompt).toContain("grant no capabilities");

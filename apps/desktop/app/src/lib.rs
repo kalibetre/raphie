@@ -14,7 +14,7 @@
 //! - [`sections`]: the pages of Settings, named as the web names them.
 //! - [`profile`]: the edits in progress on a bot's Profile page.
 //! - [`channels`]: what is typed on a bot's Channels page.
-//! - [`mcp`]: the "Add a connection" form on a bot's MCP tools page.
+//! - [`mcp`]: the "Add a connection" form on a bot's MCP page.
 //! - [`memory`]: the edits in progress on a bot's Memory page.
 //! - [`skills`]: what is open and typed on a bot's Skills page.
 //! - [`owner`]: the edits in progress on a bot's Settings → You.

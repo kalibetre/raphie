@@ -315,7 +315,7 @@ pub struct RuntimeInfo {
     /// tools every bot has. Fixed by the runtime's release and read-only;
     /// none from a runtime that does not send them.
     #[serde(default)]
-    pub every_bot_instructions: String,
+    pub built_in_instructions: String,
 }
 
 /// `RuntimeSettings` in `packages/contracts/src/settings/views.ts`: one bot's

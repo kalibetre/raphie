@@ -1626,7 +1626,7 @@ async fn runtime_info(State(fake): State<Fake>, headers: HeaderMap) -> Response 
     }
     Json(json!({
         "identity": { "id": "workspace-1" },
-        "everyBotInstructions": EVERY_BOT_INSTRUCTIONS,
+        "builtInInstructions": BUILT_IN_INSTRUCTIONS,
     }))
     .into_response()
 }
@@ -1645,8 +1645,8 @@ async fn bot_runtime_info(
     Json(json!({ "identity": { "id": "workspace-1" } })).into_response()
 }
 
-/// Raphie's instructions for every bot, as the fake's runtime ships them.
-pub const EVERY_BOT_INSTRUCTIONS: &str = "## Cards\nShow a set of items with show_card.";
+/// Raphie's built-in instructions, as the fake's runtime ships them.
+pub const BUILT_IN_INSTRUCTIONS: &str = "## Cards\nShow a set of items with show_card.";
 
 /// The release the web host was built from; sign-in required, as on the
 /// real web host.

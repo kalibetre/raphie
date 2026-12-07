@@ -186,7 +186,7 @@ impl Default for ModelsView {
 /// (the web waits 300 ms too).
 const SEARCH_PAUSE: f64 = 0.3;
 
-/// How often the MCP tools page asks again how its connections are doing,
+/// How often the MCP page asks again how its connections are doing,
 /// in seconds (the web's interval). A connection's state changes on its
 /// own: an authorization finishes in the browser, a server drops.
 const MCP_REFRESH: f64 = 5.0;
@@ -496,11 +496,11 @@ pub struct Ui {
     /// The frame clock when the Channels page last asked for the home
     /// channel, and for the channels.
     channels_asked_at: (f64, f64),
-    /// Settings → MCP tools: the "Add a connection" form.
+    /// Settings → MCP: the "Add a connection" form.
     pub mcp: McpForm,
     /// Settings → Skills: the list, an open skill and the import dialog.
     pub skills: SkillsView,
-    /// The frame clock when the MCP tools page last asked for its
+    /// The frame clock when the MCP page last asked for its
     /// connections.
     mcp_asked_at: f64,
     /// The frame clock when a waiting sign-in was last asked about.
@@ -2237,9 +2237,9 @@ impl Ui {
                 self.model.delete_bot_error = None;
                 // Notice a save made in another client before editing.
                 self.command(Command::RefreshBots);
-                // Raphie's instructions for every bot come with the backend,
+                // Raphie's built-in instructions come with the backend,
                 // the same for each of its bots: asked once per address.
-                if self.model.every_bot_instructions().is_none() {
+                if self.model.built_in_instructions().is_none() {
                     self.command(Command::LoadRuntimeInfo);
                 }
             }
@@ -4362,7 +4362,7 @@ impl Ui {
         }
     }
 
-    /// While the MCP tools page shows, asks for its connections again every
+    /// While the MCP page shows, asks for its connections again every
     /// few seconds; `clock` is the frame clock in seconds. Returns true
     /// while the page shows, so the caller keeps the clock ticking.
     pub fn refresh_mcp(&mut self, clock: f64) -> bool {

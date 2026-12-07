@@ -77,7 +77,7 @@ impl BotSection {
             BotSection::Models => "Models",
             BotSection::Memory => "Memory",
             BotSection::MemoryBrowse => "Browse memory",
-            BotSection::Mcp => "MCP tools",
+            BotSection::Mcp => "MCP",
             BotSection::Skills => "Skills",
             BotSection::Channels => "Channels",
             BotSection::Sandbox => "Sandbox",

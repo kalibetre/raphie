@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import { BotHost } from "../src/bootstrap/bot-host.ts";
 import { startServer } from "../src/bootstrap/http-server.ts";
-import { EVERY_BOT_INSTRUCTIONS } from "../src/domains/bots/domain/instructions.ts";
+import { BUILT_IN_INSTRUCTIONS } from "../src/domains/bots/domain/instructions.ts";
 import {
   localTime,
   ownerInstructions,
@@ -52,14 +52,14 @@ test("each bot keeps its own owner profile, which survives a restart and reaches
       about: "",
       updatedAt: null,
     });
-    // Raphie's instructions for every bot come from the runtime itself.
+    // Raphie's built-in instructions come from the runtime itself.
     expect(
       await (
         await fetch(`${server.url}/api/runtime`, {
           headers: { "x-raphie-client": "web" },
         })
       ).json(),
-    ).toMatchObject({ everyBotInstructions: EVERY_BOT_INSTRUCTIONS });
+    ).toMatchObject({ builtInInstructions: BUILT_IN_INSTRUCTIONS });
     const owner = {
       name: "Hana Girma",
       callMe: "Hana",
@@ -72,7 +72,7 @@ test("each bot keeps its own owner profile, which survives a restart and reaches
     expect(
       (await call("PUT", { ...owner, about: "x".repeat(2001) })).status,
     ).toBe(400);
-    // Raphie's instructions for every bot, and rules, cannot be sent.
+    // Raphie's built-in instructions, and rules, cannot be sent.
     expect(
       (await call("PUT", { ...owner, instructions: "Boards by status." }))
         .status,

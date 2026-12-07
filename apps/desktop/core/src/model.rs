@@ -1979,12 +1979,12 @@ impl Model {
         true
     }
 
-    /// Raphie's instructions for every bot of the signed-in backend, once
+    /// Raphie's built-in instructions of the signed-in backend, once
     /// its runtime has said; `None` before that, and for an answer from
     /// another address.
-    pub fn every_bot_instructions(&self) -> Option<&str> {
+    pub fn built_in_instructions(&self) -> Option<&str> {
         let (origin, info) = self.runtime_info.as_ref()?;
-        (self.origin.as_ref() == Some(origin)).then_some(info.every_bot_instructions.as_str())
+        (self.origin.as_ref() == Some(origin)).then_some(info.built_in_instructions.as_str())
     }
 
     /// The owner saved sandbox settings. Returns false while a save is

@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import { BotHost, type BotRuntime } from "../src/bootstrap/bot-host.ts";
 import { startServer } from "../src/bootstrap/http-server.ts";
-import { EVERY_BOT_INSTRUCTIONS } from "../src/domains/bots/domain/instructions.ts";
+import { BUILT_IN_INSTRUCTIONS } from "../src/domains/bots/domain/instructions.ts";
 import { BotProfileStore } from "../src/domains/bots/infrastructure/bot-profiles.ts";
 import {
   DEFAULT_REPLY_STYLE,
@@ -1202,7 +1202,7 @@ test("the install's own settings are served apart from every bot's", async () =>
     expect(runtime.status).toBe(200);
     expect(await runtime.json()).toEqual({
       identity,
-      everyBotInstructions: EVERY_BOT_INSTRUCTIONS,
+      builtInInstructions: BUILT_IN_INSTRUCTIONS,
     });
     expect(
       (await fetch(`${server.url}/api/bots/${host.list()[0]!.id}/runtime`))

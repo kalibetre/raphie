@@ -1445,15 +1445,15 @@ fn each_bot_keeps_its_own_owner_profile_and_a_new_bot_can_copy_one() {
 }
 
 #[test]
-fn every_bot_instructions_come_once_from_the_installs_runtime() {
+fn built_in_instructions_come_once_from_the_installs_runtime() {
     let host = FakeHost::start();
     let (mut driver, _) = signed_in(&host);
     let before = host.requests("/api/runtime").len();
     driver.send(Command::LoadRuntimeInfo);
     driver.until("the runtime info", |m, _| m.runtime_info.is_some());
     assert_eq!(
-        driver.model.every_bot_instructions(),
-        Some(support::EVERY_BOT_INSTRUCTIONS)
+        driver.model.built_in_instructions(),
+        Some(support::BUILT_IN_INSTRUCTIONS)
     );
     // Asked at the install's own route, never under a bot.
     assert_eq!(host.requests("/api/runtime").len(), before + 1);
@@ -1464,10 +1464,10 @@ fn every_bot_instructions_come_once_from_the_installs_runtime() {
     // An answer from another address is not this backend's.
     let (origin, info) = driver.model.runtime_info.clone().unwrap();
     driver.model.origin = Some(raphie_core::origin::Origin::parse("http://127.0.0.1:1").unwrap());
-    assert_eq!(driver.model.every_bot_instructions(), None);
+    assert_eq!(driver.model.built_in_instructions(), None);
     driver.model.runtime_info = Some((origin.clone(), info));
     driver.model.origin = Some(origin);
-    assert!(driver.model.every_bot_instructions().is_some());
+    assert!(driver.model.built_in_instructions().is_some());
 }
 
 #[test]

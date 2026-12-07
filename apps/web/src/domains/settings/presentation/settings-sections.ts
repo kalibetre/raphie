@@ -43,7 +43,7 @@ export const sections = [
   },
   {
     id: "mcp",
-    label: "MCP tools",
+    label: "MCP",
     icon: Plug,
     lede: (bot: string) =>
       `Connect the tools ${bot} can use. Every connection belongs to this bot.`,

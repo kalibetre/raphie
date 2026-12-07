@@ -3,7 +3,7 @@
 //!
 //! Mirrors `bot-profile-form.tsx`, `bot-profile-fields.tsx`,
 //! `bot-color-picker.tsx`, `personality-presets.tsx`,
-//! `every-bot-instructions.tsx`,
+//! `built-in-instructions.tsx`,
 //! `reply-style-fields.tsx`, `self-update-fields.tsx` and `save-bar.tsx`, and
 //! the `.bot-editor-*`, `.bot-color-*`, `.personality-*`, `.reply-style-*`,
 //! `.self-update*` and `.save-bar` rules in
@@ -70,7 +70,7 @@ pub fn profile(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El 
         .self_start()
     };
     let mut groups = vec![identity, personality, own_instructions(s, t)];
-    groups.extend(every_bot_instructions(s, t));
+    groups.extend(built_in_instructions(s, t));
     groups.push(replies(s, t));
     groups.extend(self_updates(s, t));
     groups.push(history);
@@ -231,7 +231,7 @@ fn own_instructions(s: &Ui, t: &Theme) -> El {
         Instructions {
             key: "rd-profile-instructions",
             title: "Instructions",
-            note: "How this bot works: what you want it to do every time, and how to use its own tools and services. It follows them in every conversation, after Raphie’s instructions for every bot, below. When you tell it “always”, “from now on” or to note something, it adds it here.",
+            note: "How this bot works: what you want it to do every time, and how to use its own tools and services. It follows them in every conversation, after Raphie’s built-in instructions, below. When you tell it “always”, “from now on” or to note something, it adds it here.",
             placeholder: "- Ask before booking anything before 10 AM.\n- Executor holds my calendar, mail, Jira and GitHub; look there first.\n- Fizzy is my task board: show it as a board, by column.",
             edit: &s.profile.instructions,
             busy: s.model.saving_profile || s.model.creating_bot,
@@ -241,20 +241,20 @@ fn own_instructions(s: &Ui, t: &Theme) -> El {
     )
 }
 
-/// "Instructions for every bot": Raphie's, as the backend's runtime ships
+/// "Built-in instructions": Raphie's, as the backend's runtime ships
 /// them, the same for each of its bots, read-only in the frame of the personality's editor. Left
 /// out until they arrive, and for a runtime that sends none.
-fn every_bot_instructions(s: &Ui, t: &Theme) -> Option<El> {
+fn built_in_instructions(s: &Ui, t: &Theme) -> Option<El> {
     let shipped = s
         .model
-        .every_bot_instructions()
+        .built_in_instructions()
         .filter(|text| !text.is_empty())?;
     Some(section(
         t,
-        "Instructions for every bot",
-        "How every bot works with the tools Raphie gives them all, such as cards and questions. This bot follows these in every conversation, before its own instructions. They come with the Raphie it runs on and change as tools are added.",
+        "Built-in instructions",
+        "How every bot works with the tools Raphie gives them all, such as UI blocks and questions. This bot follows these in every conversation, before its own instructions. They come with the Raphie it runs on and change as tools are added.",
         col()
-            .key("rd-every-bot-instructions")
+            .key("rd-built-in-instructions")
             .w_full()
             .radius(8.0)
             .border(1.0, t.border)
@@ -278,7 +278,7 @@ fn every_bot_instructions(s: &Ui, t: &Theme) -> Option<El> {
             .child(
                 // Scrolling once it is taller than the web's 360 px.
                 col()
-                    .key("rd-every-bot-instructions-scroll")
+                    .key("rd-built-in-instructions-scroll")
                     .w_full()
                     .max_h(360.0)
                     .scroll(ScrollSpec {
@@ -287,8 +287,8 @@ fn every_bot_instructions(s: &Ui, t: &Theme) -> Option<El> {
                     .fill(t.card)
                     .child(
                         text(shipped.to_owned())
-                            .key("rd-every-bot-instructions-text")
-                            .label("Raphie’s instructions for every bot")
+                            .key("rd-built-in-instructions-text")
+                            .label("Raphie’s built-in instructions")
                             .font(font(13.0, 400.0).lh(22.0))
                             .color(t.muted_foreground)
                             .selectable(true)

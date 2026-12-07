@@ -21,12 +21,13 @@ is saved at once and can be undone.
 
 **Instructions**: What a bot follows in every turn about how to
 work: what the owner wants done every time, and how to use its tools. Raphie's
-instructions for every bot cover the tools every bot has; they ship with each
+built-in instructions cover the tools every bot has; they ship with each
 release, nobody edits them, and a bot follows those of the runtime it runs on. Each bot's own, kept in its profile, start
 empty and are kept by the owner and that bot together. Instructions grant
 nothing.
 _Avoid_: Standing rules, a separate list beside instructions; instructions
-of the owner's for every bot; a purpose per MCP connection; using memory for
+of the owner's for every bot; instructions for every bot as a name for the
+built-in ones, since each runtime ships its own; a purpose per MCP connection; using memory for
 what must be done every time, since a bot searches memory only when it thinks
 to.
 

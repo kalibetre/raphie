@@ -4,7 +4,7 @@ import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 import { webOrigins } from "../../../../shared/web-origins.ts";
-import { EVERY_BOT_INSTRUCTIONS } from "../domains/bots/domain/instructions.ts";
+import { BUILT_IN_INSTRUCTIONS } from "../domains/bots/domain/instructions.ts";
 import { botRoutes } from "../domains/bots/presentation/http/routes.ts";
 import {
   noTraces,
@@ -148,7 +148,7 @@ export async function startServer(
     app.get("/api/runtime", (c) =>
       c.json({
         ...(options.identity ? { identity: options.identity } : {}),
-        everyBotInstructions: EVERY_BOT_INSTRUCTIONS,
+        builtInInstructions: BUILT_IN_INSTRUCTIONS,
       }),
     );
     app.route("/api/bots", botRoutes(bots));

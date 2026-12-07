@@ -338,7 +338,7 @@ pub enum Command {
         owner: SaveOwnerProfile,
     },
     /// Load what the backend's runtime says about itself, such as
-    /// Raphie's instructions for every bot. One answer serves every bot.
+    /// Raphie's built-in instructions. One answer serves every bot of that backend.
     LoadRuntimeInfo,
     /// Load a bot's sandbox settings, provider, limits and usage.
     LoadSandbox {

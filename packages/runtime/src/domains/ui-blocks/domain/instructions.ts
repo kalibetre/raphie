@@ -78,7 +78,7 @@ const ITEM = `\`\`\`ui
 
 /**
  * How a bot writes UI blocks, with the whole catalog, for Raphie's
- * instructions for every bot. Written from the catalog, so it always says
+ * built-in instructions. Written from the catalog, so it always says
  * what clients draw.
  */
 export function uiBlockInstructions() {

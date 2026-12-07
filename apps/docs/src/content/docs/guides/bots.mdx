@@ -58,7 +58,7 @@ When no bot is chosen, the web workspace and the desktop app open the first bot 
 2. **Meet your new teammate:** give it a name, say what it will handle and pick a colour. Other bots read what it handles to decide when to [hand work over](/guides/handoffs/).
 3. **How should it work?** Pick one of the [built-in personalities](#built-in-personalities). Under **Start with what another bot knows about you**, choose one of your bots, which starts as your first bot, or **Nothing**. Then choose **Add**. You can put the personality in your own words later under **Settings → Personality**, and change what it knows under **Settings → You**.
 4. **A way to think:** the flow goes on with the new bot asking for a model service; connect one with an API key or a subscription sign-in. A new bot has no provider and cannot reply until it has one. **Skip for now** or the close button leaves the flow, and the bot asks again on its own screen.
-5. Optionally adjust **Models**, **Memory**, **MCP tools**, **Channels** and **Sandbox** in Settings.
+5. Optionally adjust **Models**, **Memory**, **MCP**, **Channels** and **Sandbox** in Settings.
 
 </Steps>
 
@@ -129,12 +129,12 @@ Instructions say how a bot works: what you want done every time, such as "Give t
 
 A bot reads two sets, Raphie's first:
 
-| Where                                                       | Who writes them            | What they hold                                                                                                           |
-| ----------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Settings → _bot_ → Profile → Instructions for every bot** | Raphie, with each release  | How to use the tools every bot has, and the components of UI blocks: questions with answers, files, diagrams. Read-only. |
-| **Settings → _bot_ → Profile → Instructions**               | You and that bot, together | Everything else you want of that bot, and its own connections. Starts empty.                                             |
+| Where                                                  | Who writes them            | What they hold                                                                                                           |
+| ------------------------------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Settings → _bot_ → Profile → Built-in instructions** | Raphie, with each release  | How to use the tools every bot has, and the components of UI blocks: questions with answers, files, diagrams. Read-only. |
+| **Settings → _bot_ → Profile → Instructions**          | You and that bot, together | Everything else you want of that bot, and its own connections. Starts empty.                                             |
 
-Raphie's instructions for every bot come with the Raphie install the bot runs on, and change only when it is updated, as tools are added. Neither you nor a bot can edit them; what you want of a bot goes in its own instructions.
+Raphie's built-in instructions come with the Raphie install the bot runs on, and change only when it is updated, as tools are added. Neither you nor a bot can edit them; what you want of a bot goes in its own instructions.
 
 A bot's own instructions are free text of up to 16,000 characters; a list of lines and a few headings keep them easy to scan. When you tell a bot "always", "never" or "from now on", or to note something, a bot allowed to [update itself](#self-updates) adds it and tells you what it changed. It adds a line or replaces the one passage you mean, so the rest stays as it was, and rewrites the whole text only when you ask. Each change is a new profile revision marked as the bot's.
 

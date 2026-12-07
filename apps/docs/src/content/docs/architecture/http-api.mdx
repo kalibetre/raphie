@@ -126,7 +126,7 @@ Paths under [install routes](#install-routes) are relative to `/api`; every othe
 | GET       | `/bots/:id/personality.md`    | Download the personality                                                                                                                                                                  |
 | DELETE    | `/bots/:id`                   | Delete a bot (204); body confirms its `name` and `revision`. 409 for a stale confirmation or active work                                                                                  |
 | GET, PUT  | `/bots/:id/owner`             | What that bot knows of the owner: `{ name, callMe, timeZone, about }`. A time zone must be one the runtime knows (400)                                                                    |
-| GET       | `/runtime`                    | Whether the runtime answers: its install `identity` and `everyBotInstructions`, Raphie's read-only instructions for every bot it runs                                                     |
+| GET       | `/runtime`                    | Whether the runtime answers: its install `identity` and `builtInInstructions`, Raphie's read-only built-in instructions, which every bot it runs follows                                  |
 | GET, POST | `/install`                    | The install's settings, `{ telemetryEnabled }`; POST changes them with the same shape                                                                                                     |
 | GET       | `/diagnostics/traces?hours=1` | Trace spans from every bot for the last 1, 6 or 24 hours                                                                                                                                  |
 

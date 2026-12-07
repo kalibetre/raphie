@@ -452,7 +452,7 @@ pub fn settings_profile(ui: &mut Ui) {
     ui.model.apply(Event::RuntimeInfo {
         origin,
         info: RuntimeInfo {
-            every_bot_instructions: EVERY_BOT_INSTRUCTIONS.into(),
+            built_in_instructions: BUILT_IN_INSTRUCTIONS.into(),
         },
     });
 }
@@ -830,8 +830,8 @@ pub fn bot_events() -> Vec<ActivityEvent> {
     .expect("the scene's events match the contract")
 }
 
-/// Raphie's instructions for every bot, shortened.
-const EVERY_BOT_INSTRUCTIONS: &str = "## Cards\nWhen your answer is a set of items the owner will scan, such as a day's events, open tickets or the tasks on a board, call show_card with them instead of writing a list or table.\n\n## Questions\nWhen you need the owner to decide something before you can go on, call ask_owner with the question and its answers.";
+/// Raphie's built-in instructions, shortened.
+const BUILT_IN_INSTRUCTIONS: &str = "## Cards\nWhen your answer is a set of items the owner will scan, such as a day's events, open tickets or the tasks on a board, call show_card with them instead of writing a list or table.\n\n## Questions\nWhen you need the owner to decide something before you can go on, call ask_owner with the question and its answers.";
 
 /// A made-up owner who has filled in a bot's Settings → You.
 pub fn owner_profile() -> OwnerProfile {
@@ -1942,12 +1942,12 @@ fn open_mcp(ui: &mut Ui, connections: Option<Vec<McpConnection>>) {
     }));
 }
 
-/// Settings → MCP tools with connections in every state.
+/// Settings → MCP with connections in every state.
 pub fn settings_mcp(ui: &mut Ui) {
     open_mcp(ui, Some(mcp_connections()));
 }
 
-/// MCP tools with the form set to a local command whose arguments are not
+/// MCP with the form set to a local command whose arguments are not
 /// a JSON array, so the form says so.
 pub fn settings_mcp_command(ui: &mut Ui) {
     open_mcp(ui, Some(Vec::new()));
@@ -1960,12 +1960,12 @@ pub fn settings_mcp_command(ui: &mut Ui) {
     ui.add_mcp();
 }
 
-/// MCP tools before any server was connected.
+/// MCP before any server was connected.
 pub fn settings_mcp_empty(ui: &mut Ui) {
     open_mcp(ui, Some(Vec::new()));
 }
 
-/// MCP tools before the connections have arrived.
+/// MCP before the connections have arrived.
 pub fn settings_mcp_loading(ui: &mut Ui) {
     open_mcp(ui, None);
 }

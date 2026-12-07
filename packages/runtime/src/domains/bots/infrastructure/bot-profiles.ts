@@ -47,7 +47,7 @@ function parse(value: string): BotProfile {
 
 /**
  * An owner profile as kept. Rules and instructions for every bot saved
- * before Raphie's became fixed, and the every-bot instructions once read back
+ * before Raphie's became fixed, and the built-in instructions once read back
  * with it, are left where they were and not read.
  */
 type StoredOwner = OwnerProfile & {

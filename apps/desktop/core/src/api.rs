@@ -419,8 +419,8 @@ impl ApiClient {
     }
 
     /// What the backend's runtime says about itself, such as Raphie's
-    /// instructions for every bot: the install's own `/api/runtime`, the
-    /// same for every bot.
+    /// built-in instructions: the install's own `/api/runtime`, the
+    /// same for each of its bots.
     pub async fn runtime_info(&self) -> Result<RuntimeInfo, ApiError> {
         self.get_json("/api/runtime").await
     }

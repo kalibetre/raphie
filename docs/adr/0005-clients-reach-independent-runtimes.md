@@ -9,7 +9,7 @@ One runtime runs every bot today. The owner wants bots on different machines: th
 ## What each runtime owns
 
 - **Everything about its bots**: profile, chat, sessions, memory, workspace, work items, schedules, channels and encrypted credentials. Nothing is copied to another runtime, and nothing needs syncing.
-- **The every-bot instructions.** Raphie's instructions for the tools every bot has ship with each release. A bot follows those of the runtime it runs on, and clients show them with each bot, so two runtimes on different releases each show their own.
+- **The built-in instructions.** Raphie's instructions for the tools every bot has ship with each release. A bot follows those of the runtime it runs on, and clients show them with each bot, so two runtimes on different releases each show their own.
 - **The owner profile belongs to each bot.** What a bot knows about the owner (name, what to call them, time zone, a few lines about them) is kept in that bot's profile, and the owner and that bot keep it together under its self-updates. When the owner creates a bot, they can copy another bot's owner profile into it once; the copies aren't kept in step. This replaces the one owner profile every bot shared, which [ADR 0004](0004-no-default-bot.md) left among the install's stores.
 - **A channel identity is the owner's to keep on one runtime.** A runtime refuses a Telegram, Slack or Discord bot that one of its own bots already uses, but can't see another runtime's.
 
@@ -39,7 +39,7 @@ A bot handing work to a bot on another runtime is wanted, and isn't decided here
 
 ## Consequences
 
-- **The owner profile moves into each bot.** An existing install copies its shared owner profile into every bot once, on its next start. The `/api/owner` route gives way to one per bot, and the every-bot instructions move out of the owner profile into what a runtime says about itself.
+- **The owner profile moves into each bot.** An existing install copies its shared owner profile into every bot once, on its next start. The `/api/owner` route gives way to one per bot, and the built-in instructions move out of the owner profile into what a runtime says about itself.
 - **A web host paired with another runtime opens that runtime's bots to anyone signed in to it.** Signing in to the laptop's web host reaches the home lab's bots too, short of managing the home lab's access, which a device can't do. Unpairing on either side ends it.
 - **An offline bot's own work goes on, or pauses, with its machine.** A bot on a sleeping laptop doesn't answer Telegram or run its schedules until the laptop wakes. Nothing moves it elsewhere automatically.
 - **Moving a bot to another runtime is its own step**, done later: it copies the bot's folder. Provider keys, MCP grants and channel tokens are encrypted under the old machine's key, so the owner enters them again on the new machine.

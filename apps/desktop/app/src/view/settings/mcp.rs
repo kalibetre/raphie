@@ -1,4 +1,4 @@
-//! Settings → MCP tools: the servers a bot can reach for tools, and the
+//! Settings → MCP: the servers a bot can reach for tools, and the
 //! form that adds one.
 //!
 //! Mirrors `mcp-settings.tsx` and the `.automation-*` rules in
@@ -41,7 +41,7 @@ pub fn mcp(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El {
     };
     page(
         "rd-page-mcp",
-        "MCP tools",
+        "MCP",
         &BotSection::Mcp.lede(name),
         Scope::Bot { id: bot_id, name },
         body,
@@ -57,12 +57,12 @@ fn loading(s: &Ui, bot_id: &str, t: &Theme) -> El {
         .as_ref()
         .is_some_and(|(bot, _)| bot == bot_id);
     if !failed {
-        return status(t, "MCP tools", "Loading connections…", None);
+        return status(t, "MCP", "Loading connections…", None);
     }
     let bot_id = bot_id.to_owned();
     status(
         t,
-        "MCP tools",
+        "MCP",
         "Could not load MCP connections.",
         Some(pressable(
             button(t, Kind::Outline, Size::Regular, None, "Retry").key("rd-mcp-retry"),
