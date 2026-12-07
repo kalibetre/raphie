@@ -7,24 +7,20 @@ import type { WorkItem, WorkLink } from "@raphie/contracts";
 import type { McpClient } from "../../../infrastructure/mcp/client.ts";
 import { Chats } from "../../conversations/infrastructure/pi-conversation-service.ts";
 import {
+  applyStatus,
   asksToMessage,
   BACKGROUND_MESSAGE_REFUSAL,
   type LinkedApp,
   linkedAppFor,
   type LinkedStatus,
-  reportKey,
-  settledBrief,
   UNASKED_MESSAGE_REFUSAL,
 } from "../domain/linked-apps.ts";
-import { clip, isOpen, LIMITS } from "../domain/work-item.ts";
+import { isOpen } from "../domain/work-item.ts";
 import type { WorkService } from "./work-items.ts";
 import { WorkItems } from "./work-store.ts";
 
 /** How often linked work is checked. */
 const EVERY_MS = 30_000;
-
-/** How much of the app's latest message an item keeps. */
-const LATEST_KEPT = 1_500;
 
 /** How long one check may take before it is given up until the next. */
 const CHECK_TIMEOUT_MS = 20_000;
@@ -48,17 +44,13 @@ function follower(
   return undefined;
 }
 
-function samePulls(a: WorkLink["pullRequests"], b: WorkLink["pullRequests"]) {
-  return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
-}
-
 /**
  * Follows linked work: every half minute, each open item linked to an app
- * that is connected is checked with that app's reading tool. Its state,
- * branch and pull requests are kept on the link. When the work stops,
- * finished, failed or waiting on the owner, the item's background run
- * reports it to the chat, once for each run and state. Checks only read,
- * so they don't ask for approval; a check that fails waits for the next.
+ * that is connected is checked with that app's reading tool, and its state,
+ * branch and pull requests are kept on the link. A thread in another app is
+ * a conversation the owner carries on there, so a check never tells the
+ * chat anything: the bot reads it live when the owner asks. Checks only
+ * read, so they don't ask for approval; a check that fails waits for the next.
  */
 export class LinkedWorkFollower {
   private options: Options;
@@ -110,95 +102,44 @@ export class LinkedWorkFollower {
 
   private async checkOne(item: WorkItem) {
     const link = item.link!;
-    const found = follower(this.options.clients(), link);
-    if (!found) return;
-    const { app, client } = found;
-    const answer = await client.call(
-      app.follow.tool,
-      app.follow.args(link),
-      AbortSignal.timeout(CHECK_TIMEOUT_MS),
-    );
-    if (answer.isError) return;
-    const status = app.follow.read({
-      text: toLlmContent(answer)
-        .map((part) => (part.type === "text" ? part.text : ""))
-        .join(""),
-      structured: answer.structuredContent,
-    });
+    const status = await this.read(link);
     if (!status) return;
-    const started = await this.options.work.app.root.commit(
+    await this.options.work.app.root.commit(
       (tx) =>
         this.options.work.follow(tx, item.id, link.ref, (stored) =>
           applyStatus(stored, status),
         ),
       context,
     );
-    if (started) this.options.work.app.harness.resume();
   }
-}
 
-/**
- * Brings `status` onto `item`'s link, in place. Returns the brief to report
- * it with when the work just stopped in a way not yet reported and the item
- * is free to run; undefined otherwise.
- */
-export function applyStatus(
-  item: WorkItem,
-  status: LinkedStatus,
-): { brief?: string; changed: boolean } {
-  const link = item.link!;
-  let changed = false;
-  if (link.state !== status.state) {
-    link.state = status.state;
-    changed = true;
+  /**
+   * Where `link` stands now, read from its app with its reading tool, or
+   * undefined when the app isn't connected or didn't say.
+   */
+  async read(link: WorkLink): Promise<LinkedStatus | undefined> {
+    const found = follower(this.options.clients(), link);
+    if (!found) return undefined;
+    const { app, client } = found;
+    const answer = await client.call(
+      app.follow.tool,
+      app.follow.args(link),
+      AbortSignal.timeout(CHECK_TIMEOUT_MS),
+    );
+    if (answer.isError) return undefined;
+    return app.follow.read({
+      text: toLlmContent(answer)
+        .map((part) => (part.type === "text" ? part.text : ""))
+        .join(""),
+      structured: answer.structuredContent,
+    });
   }
-  if (!!link.needsOwner !== status.needsOwner) {
-    if (status.needsOwner) link.needsOwner = true;
-    else delete link.needsOwner;
-    changed = true;
-  }
-  // The latest message is kept short: the card and work_read show its start.
-  const latest = status.latest && clip(status.latest, LATEST_KEPT);
-  for (const [key, value] of [
-    ["model", status.model],
-    ["profile", status.profile],
-    ["latest", latest],
-  ] as const)
-    if (value && link[key] !== value) {
-      link[key] = value;
-      changed = true;
-    }
-  if (status.branch && link.branch !== status.branch) {
-    link.branch = status.branch;
-    changed = true;
-  }
-  if (
-    status.pullRequests &&
-    !samePulls(link.pullRequests, status.pullRequests)
-  ) {
-    link.pullRequests = status.pullRequests;
-    changed = true;
-  }
-  if (!status.settled) {
-    // Running again, such as after a follow-up: the item waits on it again.
-    if (!item.run && item.status === "active") {
-      item.status = "waiting";
-      item.waitingOn = clip(link.app, LIMITS.waitingOn);
-      changed = true;
-    }
-    return { changed };
-  }
-  const key = reportKey(status);
-  if (link.reported === key || item.run || item.status === "deferred")
-    return { changed };
-  link.reported = key;
-  return { brief: settledBrief(link, status), changed: true };
 }
 
 /**
  * Why a call that messages `ref` in `app` must not be sent, or undefined
  * when it may go ahead. Work Raphie follows there is never messaged from a
- * background run, such as the run that reports it. From the chat it is sent
+ * background run. From the chat it is sent
  * only when the owner's own message, in the turn being answered, asks to
  * send something to it: never to check on it.
  */

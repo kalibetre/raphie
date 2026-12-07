@@ -300,7 +300,7 @@ export class Gateway {
       );
     registry.install(createWebSearchTools(() => app.models, options.webFetch));
     registry.install(chatSummaries);
-    registry.install(createWorkTools(app.work, app.workRuns));
+    registry.install(createWorkTools(app.work, app.workRuns, app.linkedWork));
     registry.install(app.work.reminderExtension());
     registry.install(app.workRuns.extension());
     registry.install(createAskTools(app.asks));

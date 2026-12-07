@@ -37,11 +37,6 @@ export type WorkLink = {
   latest?: string;
   /** Pull requests the work opened or linked. */
   pullRequests?: WorkPullRequest[];
-  /**
-   * The run and state last brought back to the chat, so each finish is
-   * reported once.
-   */
-  reported?: string;
 };
 
 /** A pull request linked work opened or points at. */

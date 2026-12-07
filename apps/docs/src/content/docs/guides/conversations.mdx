@@ -229,20 +229,21 @@ When a bot starts work in another agent app through its [MCP connection](/guides
 
 The launch still asks for approval like any other [MCP tool](/guides/tools/) call, unless the chat has **Full access**. Its approval says what it will start in words, such as “Start a T3 Code thread “Reproduce the checkout timeout” (Opus, medium effort; a new worktree from origin/main)”, above the exact tool and arguments. In the chat's activity, a launch reads “Started work in” and the connection's name.
 
-In the chat, Raphie adds a [UI block](#ui-blocks) for linked work, in the web workspace and the desktop app: after the reply that started it, after the bot's report when it stops, and after the bot's answer when you ask how it's going. It shows the work's title and short id, its state (**Needs you** when the app waits on you), what it runs on (such as “Opus · medium effort · claude work”), its branch, its pull requests as links, and the start of the app's latest message. Its title opens the thread in the app. It is a snapshot from when it was shown. In Telegram, Slack and Discord the same details follow the reply as text.
+In the chat, Raphie adds a [UI block](#ui-blocks) for linked work, in the web workspace and the desktop app: after the reply that started it and after the bot's answer when you ask how it's going. It shows the work's title and short id, its state (**Needs you** when the app waits on you), what it runs on (such as “Opus · medium effort · claude work”), its branch, its pull requests as links, and the start of the app's latest message. Its title opens the thread in the app. It is a snapshot from when it was shown. In Telegram, Slack and Discord the same details follow the reply as text.
 
 On the Work page, in the web workspace and the desktop app, a linked item carries the app's name before its title. Opened, it shows the work's title, its state (**Needs you** when the app waits on you), its branch, its pull requests and **Open in T3 Code**, which opens the thread in the app. Search also matches the app, the work's title and its branch.
 
-- **Asking about it:** ask “Any update on the checkout bug?” or quote the bot's message and ask “Any update from this session?”. Raphie shows the item's block with what it last read, and reads the app for more only when you ask for more.
+- **Asking about it:** ask “Any update on the checkout bug?” or quote the bot's message and ask “Any update from this session?”. Raphie reads the thread from the app right then and shows the item's block with what it found. It reads the thread's full messages only when you ask for more.
 
 #### How the bot follows it
 
-Raphie checks each open linked item every 30 seconds with the app's own reading tool, such as T3 Code's `t3_thread_read`. These checks only read, so they don't ask for approval. The item keeps the work's state, its branch and its pull requests.
+A thread in another agent app is a conversation you carry on there, not a job that ends. Its agent finishing a turn doesn't mean the work is done, so Raphie never posts to the chat when a turn finishes, fails or waits on you. It reads the thread when you ask about it, and the item stays open, waiting on the app, until you or the bot close it.
 
-- **When it stops:** when the work finishes, fails, is cancelled or waits on you with a question or an approval, the item's background run reads the app's latest message and the bot tells you what it came to, quoting your request. Each run's finish is reported once.
-- **When it runs again:** if the work starts again, for example after a follow-up, the item goes back to waiting on the app, and its next finish is reported too.
-- **Messages to the thread:** Raphie never messages the thread to ask how it's going; it reads it instead. A message is sent only when your own message in the chat asks to send something to it, such as “tell it to add a regression test”, “reply to the thread: yes” or “send this to the thread”. “Any update?” or “tell me where it stands” never does. Background work, including the run that reports a finished thread, can't message it at all. Either way a refused call never reaches approval, and the bot is told to read the thread instead.
-- **When it isn't checked:** closed and deferred items, items with a background run in progress, and items whose app is no longer connected. A check that fails is tried again 30 seconds later.
+Raphie also reads each open linked item every 30 seconds with the app's own reading tool, such as T3 Code's `t3_thread_read`, to keep the item's state, branch and pull requests current on the Work page. These reads don't ask for approval and don't run the model.
+
+- **When it runs again:** if an item you set to active starts running in the app again, for example after a follow-up there, the item goes back to waiting on the app.
+- **Messages to the thread:** Raphie never messages the thread to ask how it's going; it reads it instead. A message is sent only when your own message in the chat asks to send something to it, such as “tell it to add a regression test”, “reply to the thread: yes” or “send this to the thread”. “Any update?” or “tell me where it stands” never does. Background work can't message it at all. Either way a refused call never reaches approval, and the bot is told to read the thread instead.
+- **When it isn't read:** closed items and items whose app is no longer connected. A read that fails is tried again 30 seconds later; when you ask, the bot answers with what it last read.
 
 <Sequence
   actors={["You", "Raphie", "T3 Code"]}
@@ -250,14 +251,10 @@ Raphie checks each open linked item every 30 seconds with the app's own reading 
     ["You", "Raphie", "Investigate the checkout bug in a new T3 Code thread"],
     ["Raphie", "T3 Code", "t3_thread_launch, after your approval"],
     ["Raphie", "You", "Started it; tracking it as w-4", "reply"],
-    ["Raphie", "T3 Code", "t3_thread_read every 30 seconds"],
-    ["T3 Code", "Raphie", "completed, with its latest message", "reply"],
-    [
-      "Raphie",
-      "You",
-      "What it found, the branch and the pull request",
-      "reply",
-    ],
+    ["You", "Raphie", "Any update on the checkout bug?"],
+    ["Raphie", "T3 Code", "t3_thread_read"],
+    ["T3 Code", "Raphie", "its state and latest message", "reply"],
+    ["Raphie", "You", "Where it stands, with its block", "reply"],
   ]}
 />
 

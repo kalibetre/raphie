@@ -12,15 +12,13 @@ import type { WorkItem } from "@raphie/contracts";
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import { createMcpTools } from "../src/domains/approvals/infrastructure/mcp-approval-gate.ts";
 import {
+  applyStatus,
   asksToMessage,
   linkedAppFor,
-  reportKey,
-  settledBrief,
   T3_CODE,
 } from "../src/domains/work/domain/linked-apps.ts";
 import { linkedCard } from "../src/domains/work/domain/linked-card.ts";
 import { workLine } from "../src/domains/work/domain/work-item.ts";
-import { applyStatus } from "../src/domains/work/infrastructure/linked-work.ts";
 import type { McpClient } from "../src/infrastructure/mcp/client.ts";
 import { chatModel } from "./chat-model.ts";
 
@@ -393,7 +391,7 @@ test("a launch is described in words for its approval", () => {
   assert.equal(T3_CODE.describe("t3_thread_read", {}), undefined);
 });
 
-test("a settled status is reported once per run, and only when the item is free", () => {
+test("a status is kept on the link, and running again waits on the app", () => {
   const linked = (patch: Partial<WorkItem> = {}): WorkItem => ({
     id: "w-1",
     title: "Login bug",
@@ -414,49 +412,26 @@ test("a settled status is reported once per run, and only when the item is free"
     text: JSON.stringify(thread("completed")),
   })!;
   const item = linked();
-  const first = applyStatus(item, done);
-  assert.match(first.brief!, /"Reproduce" \(731252dd\) finished\./);
-  assert.match(
-    first.brief!,
-    /<latest>\nReproduced it: a test now fails\.\n<\/latest>/,
-  );
-  assert.match(first.brief!, /acme\/shop#42 \(open\)/);
-  assert.equal(item.link?.reported, reportKey(done));
+  assert.equal(applyStatus(item, done), true);
+  assert.equal(item.link?.state, "completed");
   assert.equal(item.link?.branch, "fix/login-timeout");
-  // The same finish again reports nothing; a new run's finish does.
-  assert.equal(applyStatus(item, done).brief, undefined);
-  assert.ok(applyStatus(item, { ...done, run: "run:2" }).brief);
-  // A busy or parked item waits for its next check.
-  assert.equal(
-    applyStatus(linked({ run: { startedAt: 1 } }), done).brief,
-    undefined,
-  );
-  assert.equal(
-    applyStatus(linked({ status: "deferred" }), done).brief,
-    undefined,
-  );
+  assert.equal(item.link?.latest, "Reproduced it: a test now fails.");
+  // A finished turn leaves the item open, waiting on the app.
+  assert.equal(item.status, "waiting");
+  // The same status again changes nothing.
+  assert.equal(applyStatus(item, done), false);
   // Running again puts an active item back to waiting on the app.
   const again = linked({ status: "active" });
   delete again.waitingOn;
-  const running = applyStatus(again, {
-    state: "running",
-    needsOwner: false,
-    settled: false,
-  });
-  assert.equal(running.brief, undefined);
+  assert.equal(
+    applyStatus(again, { state: "running", needsOwner: false, settled: false }),
+    true,
+  );
   assert.equal(again.status, "waiting");
   assert.equal(again.waitingOn, "T3 Code");
-  assert.match(
-    settledBrief(again.link!, {
-      state: "waiting",
-      needsOwner: true,
-      settled: true,
-    }),
-    /is waiting on the owner/,
-  );
 });
 
-test("finished linked work comes back through the item's run, once", async () => {
+test("a finished turn in linked work is kept on the item, never reported", async () => {
   const reading = { now: thread("running") as unknown };
   const t = await bot({ launch }, undefined, reading);
   try {
@@ -466,27 +441,20 @@ test("finished linked work comes back through the item's run, once", async () =>
     assert.equal(item?.status, "waiting");
     assert.equal(item?.link?.state, "running");
     assert.equal(item?.link?.branch, "fix/login-timeout");
-    assert.equal(item?.run, undefined);
 
-    reading.now = thread("completed");
-    await t.app.linkedWork.check();
-    item = await t.app.work.get("w-1");
-    assert.equal(item?.link?.state, "completed");
-    assert.ok(item?.run, "a report run started");
-    for (let n = 0; n < 300 && (await t.app.work.get("w-1"))?.run; n++)
-      await delay(10);
+    for (const state of ["completed", "failed", "waiting"]) {
+      reading.now = thread(state);
+      await t.app.linkedWork.check();
+      item = await t.app.work.get("w-1");
+      assert.equal(item?.link?.state, state);
+      assert.equal(item?.run, undefined, "no report run started");
+      assert.equal(item?.status, "waiting");
+    }
     await t.app.harness.waitForIdle(context);
-    item = await t.app.work.get("w-1");
-    assert.equal(item?.run, undefined);
-    assert.ok(item?.result, "the run's result came back");
     const reports = (await t.app.chats.state()).turns.filter(
-      (turn) => turn.work?.itemId === "w-1" && turn.work.kind === "result",
+      (turn) => turn.work?.itemId === "w-1",
     );
-    assert.equal(reports.length, 1);
-
-    // Checked again with nothing new: no second report.
-    await t.app.linkedWork.check();
-    assert.equal((await t.app.work.get("w-1"))?.run, undefined);
+    assert.deepEqual(reports, []);
     // Only reads were sent after the launch, never another launch.
     assert.deepEqual(
       [...new Set(t.sent)],
@@ -605,7 +573,7 @@ test("a launch records what the thread runs on, from the thread or the launch", 
   assert.equal(link?.profile, "claude work");
 });
 
-test("the chat shows linked work's card at launch, at its report and when asked", async () => {
+test("the chat shows linked work's card at launch, and when asked reads it live", async () => {
   const reading = { now: thread("running") as unknown };
   const t = await bot(
     {
@@ -624,32 +592,24 @@ test("the chat shows linked work's card at launch, at its report and when asked"
     assert.equal(shown[0].card.title, "Reproduce the login bug");
     assert.equal(shown[0].card.open?.url, "t3-thread://v2/env-1/731252dd");
 
+    // The thread finished a turn since it was last read: asking reads it now.
     reading.now = thread("completed");
-    await t.app.linkedWork.check();
-    for (let n = 0; n < 300 && (await t.app.work.get("w-1"))?.run; n++)
-      await delay(10);
-    await t.app.harness.waitForIdle(context);
-    const report = (await t.app.chats.state()).turns.find(
-      (turn) => turn.work?.itemId === "w-1" && turn.work.kind === "result",
-    );
+    const before = t.sent.length;
+    const asked = await t.say("zz-status of the login bug?");
+    assert.ok(t.sent.slice(before).includes("t3_thread_read"));
     shown = await cards();
     assert.equal(shown.length, 2);
-    assert.equal(shown[1].turnId, report?.id);
-    const reported = shown[1].card;
-    assert.equal(reported.type, "item");
-    assert.deepEqual(reported.type === "item" && reported.fields[0], {
+    assert.equal(shown[1].turnId, asked.id);
+    const card = shown[1].card;
+    assert.deepEqual(card.type === "item" && card.fields[0], {
       label: "Status",
       badge: { label: "Completed", tone: "good" },
     });
     assert.equal(
-      reported.type === "item" && reported.body,
+      card.type === "item" && card.body,
       "Reproduced it: a test now fails.",
     );
-
-    const asked = await t.say("zz-status of the login bug?");
-    shown = await cards();
-    assert.equal(shown.length, 3);
-    assert.equal(shown[2].turnId, asked.id);
+    assert.equal((await t.app.work.get("w-1"))?.link?.state, "completed");
   } finally {
     await t.done();
   }
