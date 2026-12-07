@@ -12,7 +12,7 @@ One runtime runs every bot today. The owner wants bots on different machines: th
 - **Each runtime is the only writer of its own bots' registry entries.** Peers keep a read-only copy, so they can list an offline bot by name. With one writer per entry, the registry never needs merging.
 - **The owner profile is the one thing both sides edit.** It keeps its revisions, and the newest one wins on each peer.
 - **A channel identity is claimed by one runtime.** A Telegram, Slack or Discord bot attached on one peer is refused on another. Raphie checks the claim against each reachable peer, and against its copy of an unreachable one.
-- **Bots are identified across peers by their runtime and their bot id.** Every runtime has its own default bot, so `default` alone is ambiguous once two are linked.
+- **A bot's id is unique across peers.** Every bot has a UUID and none is special ([ADR 0004](0004-no-default-bot.md)), so a bot id names one bot on whichever runtime it runs. A runtime may run no bots at all.
 
 ## How runtimes reach each other
 
