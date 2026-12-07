@@ -96,6 +96,8 @@ pub struct Host {
     pub sign_in_answers: Vec<Value>,
     /// Trace collection is switched off.
     pub telemetry_off: bool,
+    /// The runtime's name once a test renamed it; `homelab` until then.
+    pub runtime_name: Option<String>,
     /// The exported spans, and the bot's durable events oldest first, as
     /// the runtime lists them.
     pub spans: Vec<Value>,
@@ -1907,9 +1909,13 @@ async fn settings(State(fake): State<Fake>, uri: axum::http::Uri, headers: Heade
     Json(settings_json(&fake)).into_response()
 }
 
-/// The install's own settings: only the telemetry switch.
+/// The install's own settings: the telemetry switch and the runtime's name.
 fn install_json(fake: &Fake) -> Value {
-    json!({ "telemetryEnabled": !fake.host.lock().unwrap().telemetry_off })
+    let host = fake.host.lock().unwrap();
+    json!({
+        "telemetryEnabled": !host.telemetry_off,
+        "name": host.runtime_name.as_deref().unwrap_or("homelab"),
+    })
 }
 
 async fn install(State(fake): State<Fake>, headers: HeaderMap) -> Response {
@@ -1931,6 +1937,18 @@ async fn set_install(
     }
     if let Some(enabled) = body["telemetryEnabled"].as_bool() {
         fake.host.lock().unwrap().telemetry_off = !enabled;
+    }
+    if let Some(name) = body["name"].as_str() {
+        // As the runtime does: trimmed, and from 1 to 40 characters.
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 40 {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "Name the runtime in 1 to 40 characters." })),
+            )
+                .into_response();
+        }
+        fake.host.lock().unwrap().runtime_name = Some(name.to_owned());
     }
     Json(install_json(&fake)).into_response()
 }

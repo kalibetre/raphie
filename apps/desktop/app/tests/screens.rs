@@ -951,7 +951,7 @@ fn settings_open_in_the_app_and_close_back_to_conversations() {
 
 #[test]
 fn the_account_page_says_who_is_signed_in_and_signs_out() {
-    let mut rt = render(scenes::settings_account, false);
+    let mut rt = render_sized(scenes::settings_account, false, (1280.0, 1000.0));
     let text = screen_text(&rt);
     assert!(
         text.contains("Owner") && text.contains("owner@example.com"),
@@ -971,6 +971,110 @@ fn the_account_page_says_who_is_signed_in_and_signs_out() {
     click(&mut rt, "rd-account-sign-out");
     assert_eq!(rt.state.sent.last(), Some(&Command::SignOut));
     assert_eq!(rt.state.screen, Screen::Workspace);
+}
+
+#[test]
+fn the_account_page_renames_the_runtime() {
+    let mut rt = render(scenes::settings_account, false);
+    let text = screen_text(&rt);
+    assert!(text.contains("This runtime"), "{text}");
+    assert!(
+        text.contains("Starts as this machine’s name. Up to 40 characters."),
+        "{text}"
+    );
+    assert_eq!(rt.state.runtime_name.text, "homelab");
+    assert_eq!(
+        element(&rt, "rd-runtime-name-input").text.as_deref(),
+        Some("homelab")
+    );
+    // Opening the page asks for the name again.
+    assert!(rt.state.sent.contains(&Command::LoadInstall));
+
+    // Save does nothing for the saved name, a blank one, or one too long.
+    for draft in ["homelab", "  homelab ", "   ", &"x".repeat(41)] {
+        rt.update(|ui, _| ui.runtime_name = TextEdit::new(draft));
+        settle(&mut rt);
+        let before = rt.state.sent.len();
+        click(&mut rt, "rd-runtime-name-save");
+        assert_eq!(rt.state.sent.len(), before, "{draft:?} is not saved");
+    }
+
+    // A new name is sent trimmed, once, and Save says it is on its way.
+    rt.update(|ui, _| ui.runtime_name = TextEdit::new("  Home lab "));
+    settle(&mut rt);
+    click(&mut rt, "rd-runtime-name-save");
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::RenameRuntime {
+            name: "Home lab".into()
+        })
+    );
+    assert!(screen_text(&rt).contains("Saving…"));
+    let before = rt.state.sent.len();
+    click(&mut rt, "rd-runtime-name-save");
+    assert_eq!(rt.state.sent.len(), before, "one rename at a time");
+
+    // A refusal shows the runtime's message in place of the description.
+    deliver(
+        &mut rt,
+        Event::RuntimeRenameFailed {
+            message: "Name the runtime in 1 to 40 characters.".into(),
+        },
+    );
+    assert_eq!(
+        element(&rt, "rd-runtime-name-error").text.as_deref(),
+        Some("Name the runtime in 1 to 40 characters.")
+    );
+    assert!(!screen_text(&rt).contains("Starts as this machine’s name."));
+    assert_eq!(rt.state.runtime_name.text, "  Home lab ", "the draft stays");
+
+    // Saved: the field shows the new name, and Save has nothing to do.
+    deliver(
+        &mut rt,
+        Event::RuntimeRenamed(InstallSettings {
+            telemetry_enabled: true,
+            name: "Home lab".into(),
+        }),
+    );
+    assert_eq!(rt.state.runtime_name.text, "Home lab");
+    assert!(!rt.state.can_rename_runtime());
+    assert!(rt.find("rd-runtime-name-error").is_none());
+    assert!(screen_text(&rt).contains("Save"));
+}
+
+#[test]
+fn the_runtime_name_waits_for_the_install_settings() {
+    fn not_loaded(ui: &mut Ui) {
+        scenes::settings_account(ui);
+        ui.model.install = None;
+        ui.open_settings(Some(Page::Account));
+    }
+    let mut rt = render(not_loaded, false);
+    assert!(rt.find("rd-runtime-name-input").is_none());
+    assert!(screen_text(&rt).contains("Loading…"));
+    deliver(&mut rt, Event::InstallFailed);
+    assert!(screen_text(&rt).contains("Could not load the runtime’s name."));
+    deliver(
+        &mut rt,
+        Event::Install(InstallSettings {
+            telemetry_enabled: true,
+            name: "studio".into(),
+        }),
+    );
+    assert_eq!(
+        element(&rt, "rd-runtime-name-input").text.as_deref(),
+        Some("studio")
+    );
+}
+
+#[test]
+fn the_runtime_name_stacks_under_its_text_in_a_narrow_window() {
+    let rt = render_sized(scenes::settings_account, false, (390.0, 900.0));
+    let input = element(&rt, "rd-runtime-name").rect;
+    let row = element(&rt, "rd-account-runtime-name").rect;
+    // The field sits below the row's text and takes most of its width.
+    assert!(input[1] > row[1] + 30.0, "{input:?} {row:?}");
+    assert!(input[2] > row[2] * 0.5, "{input:?} {row:?}");
 }
 
 #[test]
@@ -1132,6 +1236,8 @@ fn about_shows_the_version_and_checks_for_updates() {
     let mut rt = render(scenes::settings_appearance, false);
     assert!(!screen_text(&rt).contains("Raphie Desktop version"));
     click(&mut rt, "rd-nav-about");
+    // Only what About asks counts, not what Account asked on the way.
+    rt.update(|ui, _| ui.sent.clear());
     assert_eq!(rt.state.screen, Screen::Settings(Page::About));
     let text = screen_text(&rt);
     assert!(text.contains(current_version()), "{text}");
@@ -1851,6 +1957,7 @@ fn the_telemetry_switch_and_exports_go_through_the_engine() {
         &mut rt,
         Event::TelemetrySet(InstallSettings {
             telemetry_enabled: false,
+            name: "homelab".into(),
         }),
     );
     assert_eq!(

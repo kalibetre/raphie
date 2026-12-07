@@ -4,6 +4,7 @@ import { signOut } from "../../../infrastructure/http/session";
 import { Button } from "../../../shared/ui/button";
 import { AuthorizedDevices } from "./authorized-devices";
 import { Passkeys } from "./passkeys";
+import { RuntimeName } from "./runtime-name";
 import { Group, Row } from "./settings-group";
 
 export function AccountSettings() {
@@ -25,6 +26,7 @@ export function AccountSettings() {
 
   return (
     <>
+      <RuntimeName />
       <Passkeys />
       <AuthorizedDevices />
       <Group

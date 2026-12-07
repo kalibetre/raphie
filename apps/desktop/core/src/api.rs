@@ -34,7 +34,9 @@ use crate::contracts::{
     SessionSummary, SessionTurn, SubmitMessage, TelegramPairingCode, TestConnectionBody,
     UnpairTelegramBody, UpdateBotProfile,
 };
-use crate::contracts::{ActivityEvent, InstallSettings, TelemetryBody, TraceDiagnostics};
+use crate::contracts::{
+    ActivityEvent, InstallSettings, RuntimeNameBody, TelemetryBody, TraceDiagnostics,
+};
 use crate::contracts::{AnswerSignInBody, ProviderSignIn, StartSignInBody};
 use crate::contracts::{ApprovalMode, ApprovalModeBody};
 use crate::contracts::{BotHistory, BotRevision, DeleteBotBody, NewBot};
@@ -660,6 +662,13 @@ impl ApiClient {
             telemetry_enabled: enabled,
         };
         self.post_json("/api/install", &body).await
+    }
+
+    /// Renames the runtime and returns its settings afterwards. The
+    /// runtime trims the name and refuses one empty or over 40 characters.
+    pub async fn rename_runtime(&self, name: &str) -> Result<InstallSettings, ApiError> {
+        self.post_json("/api/install", &RuntimeNameBody { name })
+            .await
     }
 
     /// A bot's scheduled jobs.

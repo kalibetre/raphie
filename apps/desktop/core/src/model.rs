@@ -232,6 +232,11 @@ pub enum Event {
     TelemetryFailed {
         message: String,
     },
+    /// The runtime was renamed; these are the install's settings afterwards.
+    RuntimeRenamed(InstallSettings),
+    RuntimeRenameFailed {
+        message: String,
+    },
     /// An export was written to this machine; `saved_as` is its file name.
     ExportSaved {
         saved_as: String,
@@ -917,6 +922,10 @@ pub struct Model {
     pub setting_telemetry: bool,
     /// Why the last change of the telemetry switch failed.
     pub telemetry_error: Option<String>,
+    /// The runtime is being renamed.
+    pub renaming_runtime: bool,
+    /// Why the last rename of the runtime failed.
+    pub rename_runtime_error: Option<String>,
     /// An export is being written.
     pub exporting: bool,
     /// What the last export said: the file's name, or why it failed.
@@ -1094,6 +1103,8 @@ impl Default for Model {
             install_failed: false,
             setting_telemetry: false,
             telemetry_error: None,
+            renaming_runtime: false,
+            rename_runtime_error: None,
             exporting: false,
             export_saved: None,
             export_error: None,
@@ -1420,6 +1431,16 @@ impl Model {
             Event::TelemetryFailed { message } => {
                 self.setting_telemetry = false;
                 self.telemetry_error = Some(message);
+            }
+            Event::RuntimeRenamed(settings) => {
+                self.renaming_runtime = false;
+                self.rename_runtime_error = None;
+                self.install_failed = false;
+                self.install = Some(settings);
+            }
+            Event::RuntimeRenameFailed { message } => {
+                self.renaming_runtime = false;
+                self.rename_runtime_error = Some(message);
             }
             Event::ExportSaved { saved_as } => {
                 self.exporting = false;
@@ -1898,6 +1919,17 @@ impl Model {
         }
         self.setting_telemetry = true;
         self.telemetry_error = None;
+        true
+    }
+
+    /// The owner saved a new name for the runtime. Returns false while a
+    /// rename is already on its way.
+    pub fn begin_rename_runtime(&mut self) -> bool {
+        if self.renaming_runtime {
+            return false;
+        }
+        self.renaming_runtime = true;
+        self.rename_runtime_error = None;
         true
     }
 

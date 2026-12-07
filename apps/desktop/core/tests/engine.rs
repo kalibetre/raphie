@@ -970,6 +970,31 @@ fn traces_activity_telemetry_and_exports() {
     driver.until("the switch", |m, _| !m.setting_telemetry);
     assert!(!driver.model.install.as_ref().unwrap().telemetry_enabled);
     assert_eq!(host.requests("/api/install").len(), 2);
+
+    // The runtime's name is another of the install's own settings.
+    assert_eq!(driver.model.install.as_ref().unwrap().name, "homelab");
+    assert!(driver.model.begin_rename_runtime());
+    assert!(!driver.model.begin_rename_runtime(), "one rename at a time");
+    driver.send(Command::RenameRuntime {
+        name: "  Home lab ".into(),
+    });
+    driver.until("the rename", |m, _| !m.renaming_runtime);
+    assert_eq!(driver.model.install.as_ref().unwrap().name, "Home lab");
+    assert_eq!(driver.model.rename_runtime_error, None);
+    assert_eq!(
+        host.with(|h| h.runtime_name.clone()).as_deref(),
+        Some("Home lab")
+    );
+    // A refused name says why and keeps the old one.
+    assert!(driver.model.begin_rename_runtime());
+    driver.send(Command::RenameRuntime { name: "   ".into() });
+    driver.until("the refusal", |m, _| !m.renaming_runtime);
+    assert_eq!(
+        driver.model.rename_runtime_error.as_deref(),
+        Some("Name the runtime in 1 to 40 characters.")
+    );
+    assert_eq!(driver.model.install.as_ref().unwrap().name, "Home lab");
+    assert_eq!(host.requests("/api/install").len(), 4);
     load_traces(&mut driver, 6);
     assert!(!driver.model.traces.data.as_ref().unwrap().export_enabled);
 

@@ -362,6 +362,10 @@ pub fn settings_account(ui: &mut Ui) {
         email: "owner@example.com".into(),
         name: "Owner".into(),
     })));
+    ui.model.apply(Event::Install(InstallSettings {
+        telemetry_enabled: true,
+        name: "homelab".into(),
+    }));
     ui.open_settings(Some(Page::Account));
     ui.expanded_bots.insert(FIRST_BOT.into());
 }
@@ -881,6 +885,7 @@ fn open_diagnostics(ui: &mut Ui, traces: Option<TraceDiagnostics>) {
     settings_account(ui);
     ui.model.apply(Event::Install(InstallSettings {
         telemetry_enabled: true,
+        name: "homelab".into(),
     }));
     ui.open_settings(Some(Page::Diagnostics));
     if let Some(data) = traces {

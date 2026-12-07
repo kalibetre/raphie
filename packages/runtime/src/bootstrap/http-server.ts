@@ -148,6 +148,7 @@ export async function startServer(
     app.get("/api/runtime", (c) =>
       c.json({
         ...(options.identity ? { identity: options.identity } : {}),
+        ...(options.install ? { name: options.install.name } : {}),
         builtInInstructions: BUILT_IN_INSTRUCTIONS,
       }),
     );

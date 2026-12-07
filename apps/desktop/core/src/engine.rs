@@ -366,6 +366,10 @@ pub enum Command {
     SetTelemetry {
         enabled: bool,
     },
+    /// Rename the runtime: what every paired app shows beside its bots.
+    RenameRuntime {
+        name: String,
+    },
     /// Write an export to this machine's Downloads folder. `name` is what
     /// to call the file; `contents` is its text.
     SaveExport {
@@ -906,6 +910,7 @@ impl Engine {
             Command::LoadBotActivity { bot_id, run } => self.load_bot_activity(bot_id, run),
             Command::LoadInstall => self.load_install(),
             Command::SetTelemetry { enabled } => self.set_telemetry(enabled),
+            Command::RenameRuntime { name } => self.rename_runtime(name),
             Command::SaveExport { name, contents } => self.save_export(name, contents),
             Command::LoadHandoffs { bot_id } => self.load_handoffs(bot_id),
             Command::CancelHandoff { bot_id, id } => self.cancel_handoff(bot_id, id),
@@ -2199,6 +2204,25 @@ impl Engine {
                     let _ = inbox.send(Input::Expired);
                 }
                 Err(error) => emit.emit(Event::TelemetryFailed {
+                    message: error.to_string(),
+                }),
+            }
+        });
+    }
+
+    fn rename_runtime(&mut self, name: String) {
+        let Some(api) = self.api.clone() else {
+            return;
+        };
+        let emit = self.emit.clone();
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            match api.rename_runtime(&name).await {
+                Ok(settings) => emit.emit(Event::RuntimeRenamed(settings)),
+                Err(ApiError::Unauthenticated) => {
+                    let _ = inbox.send(Input::Expired);
+                }
+                Err(error) => emit.emit(Event::RuntimeRenameFailed {
                     message: error.to_string(),
                 }),
             }
