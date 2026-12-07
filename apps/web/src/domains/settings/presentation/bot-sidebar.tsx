@@ -30,6 +30,7 @@ export function BotSidebar({
   onSettings,
   onCreate,
   connected,
+  runtime,
   error,
   onRetry,
   needsSetup = false,
@@ -44,6 +45,8 @@ export function BotSidebar({
   onSettings: () => void;
   onCreate: () => void;
   connected: boolean;
+  /** The runtime's own name, once it has said it. */
+  runtime?: string;
   error: boolean;
   onRetry: () => void;
   /** The selected bot has no model yet; others are not known here. */
@@ -163,7 +166,7 @@ export function BotSidebar({
         <span className="roster-brand-name">raphie</span>
         <span className="runtime-status" role="status">
           <span className={`status-dot ${connected ? "" : "offline"}`} />
-          {connected ? runtimePlace(location.href) : "Reconnecting…"}
+          {connected ? runtimePlace(location.href, runtime) : "Reconnecting…"}
         </span>
         <Button
           variant="ghost"

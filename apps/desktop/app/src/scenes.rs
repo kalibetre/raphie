@@ -122,6 +122,7 @@ pub const SCENES: &[Scene] = &[
     ("nightly-build", nightly_build),
     ("nightly-build-narrow", nightly_build_narrow),
     ("roster-rail", roster_rail),
+    ("runtime-named", runtime_named),
     ("settings-about-nightly", settings_about_nightly),
     ("settings-profile", settings_profile),
     ("settings-profile-only-bot", settings_profile_only_bot),
@@ -435,6 +436,20 @@ pub fn roster_rail(ui: &mut Ui) {
     ui.roster_open = false;
 }
 
+/// The runtime has said its name, so the roster's footer uses it instead
+/// of the address.
+pub fn runtime_named(ui: &mut Ui) {
+    conversations(ui);
+    let origin = ui.model.origin.clone().expect("a signed-in scene");
+    ui.model.apply(Event::RuntimeInfo {
+        origin,
+        info: RuntimeInfo {
+            built_in_instructions: BUILT_IN_INSTRUCTIONS.into(),
+            name: Some("homelab".into()),
+        },
+    });
+}
+
 /// Settings → About in a nightly release.
 pub fn settings_about_nightly(ui: &mut Ui) {
     settings_about(ui);
@@ -457,6 +472,7 @@ pub fn settings_profile(ui: &mut Ui) {
         origin,
         info: RuntimeInfo {
             built_in_instructions: BUILT_IN_INSTRUCTIONS.into(),
+            name: Some("homelab".into()),
         },
     });
 }

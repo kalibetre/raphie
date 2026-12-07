@@ -1033,6 +1033,8 @@ impl Engine {
         self.session_id = None;
         self.watch_reach(api.clone());
         tell_host_version(&self.emit, &api);
+        // The runtime's name, for where the bots run.
+        self.load_runtime_info();
         // Who is signed in, for Settings → Account. Nothing depends on it, so
         // a failure only leaves the name out.
         let emit = self.emit.clone();
@@ -2057,7 +2059,8 @@ impl Engine {
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }
-                // Read-only and optional: the Profile page leaves it out.
+                // Read-only and optional: the Profile page leaves it out,
+                // and the footer falls back to the address.
                 Err(_) => {}
             }
         });

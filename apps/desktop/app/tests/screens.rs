@@ -8274,3 +8274,30 @@ fn a_new_teammate_never_copies_from_a_bot_that_is_gone() {
     assert_eq!(rt.state.profile.name.text, "Travel", "the draft came back");
     assert_eq!(rt.state.profile.owner_from, None);
 }
+
+#[test]
+fn where_the_bots_run_is_the_runtimes_own_name() {
+    let name = |ui: &mut Ui| {
+        let origin = ui.model.origin.clone().expect("a signed-in scene");
+        ui.model.apply(Event::RuntimeInfo {
+            origin,
+            info: raphie_core::contracts::RuntimeInfo {
+                built_in_instructions: String::new(),
+                name: Some("homelab".into()),
+            },
+        });
+    };
+    // Until the runtime says, a remote one is its host.
+    let status = |rt: &Runtime<Ui>| element(rt, "rd-stream-status").text.unwrap_or_default();
+    let mut rt = render(scenes::conversations, false);
+    assert_eq!(status(&rt), "raphie.example.ts.net");
+    rt.update(|ui, _| name(ui));
+    settle(&mut rt);
+    assert_eq!(status(&rt), "homelab");
+
+    let mut rt = render(scenes::onboarding, false);
+    rt.update(|ui, _| name(ui));
+    settle(&mut rt);
+    let text = screen_text(&rt);
+    assert!(text.contains("Running on homelab"), "{text}");
+}

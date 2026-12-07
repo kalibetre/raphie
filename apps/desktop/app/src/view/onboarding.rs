@@ -151,8 +151,9 @@ pub(super) fn lede(t: &Theme, words: &str) -> El {
 /// The app greets the owner as raphie, before any bot appears.
 fn welcome(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
-    let place = match &s.model.origin {
-        Some(origin) if !origin.is_local() => origin.host(),
+    let place = match (s.model.runtime_name(), s.model.origin.as_ref()) {
+        (Some(name), _) => name.to_owned(),
+        (None, Some(origin)) if !origin.is_local() => origin.host(),
         _ => "this Mac".to_owned(),
     };
     card()

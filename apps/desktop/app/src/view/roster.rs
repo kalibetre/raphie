@@ -513,8 +513,9 @@ fn footer(s: &Ui, look: &Look) -> El {
         .is_none_or(|c| c.stream != StreamStatus::Reconnecting);
     let online = answering && streaming;
     let origin = s.model.origin.as_ref();
-    let place = match origin {
-        Some(origin) if !origin.is_local() => origin.host(),
+    let place = match (s.model.runtime_name(), origin) {
+        (Some(name), _) => name.to_owned(),
+        (None, Some(origin)) if !origin.is_local() => origin.host(),
         _ => "This Mac".to_owned(),
     };
     let wordmark = font(13.0, 650.0).tracking(-0.1);

@@ -1628,6 +1628,7 @@ async fn runtime_info(State(fake): State<Fake>, headers: HeaderMap) -> Response 
     }
     Json(json!({
         "identity": { "id": "workspace-1" },
+        "name": fake.host.lock().unwrap().runtime_name.clone().unwrap_or_else(|| "homelab".into()),
         "builtInInstructions": BUILT_IN_INSTRUCTIONS,
     }))
     .into_response()

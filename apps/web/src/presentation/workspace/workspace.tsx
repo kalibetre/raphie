@@ -36,6 +36,7 @@ import { lastSessionKey } from "../../domains/conversations/presentation/session
 import { Welcome } from "../../domains/conversations/presentation/welcome";
 import { Diagnostics } from "../../domains/diagnostics/presentation/diagnostics";
 import { useEnabledPlugins } from "../../domains/settings/infrastructure/plugins/use-enabled-plugins";
+import { useRuntimeInfo } from "../../domains/settings/infrastructure/use-runtime-info";
 import { useSkills } from "../../domains/settings/infrastructure/use-skills";
 import { BotAvatar } from "../../domains/settings/presentation/bot-avatar";
 import {
@@ -395,6 +396,7 @@ export function Workspace({
     navigate,
     bot,
   ]);
+  const runtimeInfo = useRuntimeInfo();
   const roster = (
     <BotSidebar
       bots={inbox.bots.data?.items ?? []}
@@ -402,6 +404,7 @@ export function Workspace({
       byBot={inbox.byBot}
       unread={inbox.unread}
       connected={connected}
+      runtime={runtimeInfo.data?.name}
       error={!!inbox.bots.error}
       onRetry={() => void inbox.bots.refetch()}
       needsSetup={needsSetup}

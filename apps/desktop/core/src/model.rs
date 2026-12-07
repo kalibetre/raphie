@@ -1436,6 +1436,10 @@ impl Model {
                 self.renaming_runtime = false;
                 self.rename_runtime_error = None;
                 self.install_failed = false;
+                // The footer and welcome follow the new name at once.
+                if let Some((_, info)) = &mut self.runtime_info {
+                    info.name = Some(settings.name.clone());
+                }
                 self.install = Some(settings);
             }
             Event::RuntimeRenameFailed { message } => {
@@ -2017,6 +2021,16 @@ impl Model {
     pub fn built_in_instructions(&self) -> Option<&str> {
         let (origin, info) = self.runtime_info.as_ref()?;
         (self.origin.as_ref() == Some(origin)).then_some(info.built_in_instructions.as_str())
+    }
+
+    /// The signed-in runtime's own name, once it has said it; `None`
+    /// before that, and for an answer from another address.
+    pub fn runtime_name(&self) -> Option<&str> {
+        let (origin, info) = self.runtime_info.as_ref()?;
+        (self.origin.as_ref() == Some(origin))
+            .then_some(info.name.as_deref())
+            .flatten()
+            .filter(|name| !name.is_empty())
     }
 
     /// The owner saved sandbox settings. Returns false while a save is

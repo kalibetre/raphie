@@ -73,8 +73,12 @@ export function presence(
   return { state: "available", label: "Available" };
 }
 
-/** Where this workspace runs, in the words the sidebar's footer uses. */
-export function runtimePlace(href: string) {
+/**
+ * Where this workspace runs, in the words the sidebar's footer uses: the
+ * runtime's own name, or until it is known, where the address points.
+ */
+export function runtimePlace(href: string, name?: string) {
+  if (name) return name;
   try {
     const host = new URL(href).hostname;
     return ["localhost", "127.0.0.1", "[::1]"].includes(host)

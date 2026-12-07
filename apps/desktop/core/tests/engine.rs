@@ -1473,15 +1473,14 @@ fn each_bot_keeps_its_own_owner_profile_and_a_new_bot_can_copy_one() {
 fn built_in_instructions_come_once_from_the_installs_runtime() {
     let host = FakeHost::start();
     let (mut driver, _) = signed_in(&host);
-    let before = host.requests("/api/runtime").len();
-    driver.send(Command::LoadRuntimeInfo);
+    // Signing in asks once, for the runtime's name and instructions.
     driver.until("the runtime info", |m, _| m.runtime_info.is_some());
     assert_eq!(
         driver.model.built_in_instructions(),
         Some(support::BUILT_IN_INSTRUCTIONS)
     );
     // Asked at the install's own route, never under a bot.
-    assert_eq!(host.requests("/api/runtime").len(), before + 1);
+    assert_eq!(host.requests("/api/runtime").len(), 1);
     assert!(
         host.requests(&format!("/api/bots/{FIRST_BOT}/runtime"))
             .is_empty()
@@ -2683,4 +2682,19 @@ fn self_updates_are_saved_and_the_built_in_personalities_load() {
         .find(|b| b.id == "b-research")
         .unwrap();
     assert_eq!(saved.self_updates, Some(everything));
+}
+
+#[test]
+fn the_runtime_says_its_name_at_sign_in_and_follows_a_rename() {
+    let host = FakeHost::start();
+    let (mut driver, _) = signed_in(&host);
+    driver.until("the runtime's name", |m, _| m.runtime_name().is_some());
+    assert_eq!(driver.model.runtime_name(), Some("homelab"));
+    driver.send(Command::RenameRuntime {
+        name: "attic".into(),
+    });
+    driver.until("the new name", |m, _| m.runtime_name() == Some("attic"));
+    // A name from another address is not this runtime's.
+    driver.model.origin = Some(raphie_core::origin::Origin::parse("http://127.0.0.1:1").unwrap());
+    assert_eq!(driver.model.runtime_name(), None);
 }

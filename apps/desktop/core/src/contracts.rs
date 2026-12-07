@@ -316,6 +316,10 @@ pub struct RuntimeInfo {
     /// none from a runtime that does not send them.
     #[serde(default)]
     pub built_in_instructions: String,
+    /// The runtime's own name, which its owner can change; none from a
+    /// runtime that does not send it.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// `RuntimeSettings` in `packages/contracts/src/settings/views.ts`: one bot's
