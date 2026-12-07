@@ -21,21 +21,18 @@ const owner = {
   about: "",
 };
 
-test("Raphie's instructions for every bot are fixed: shown with the owner, never saved", async () => {
+test("Raphie's instructions for every bot are never saved with an owner profile", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-instructions-"));
   const store = new BotProfileStore(join(directory, "bots.sqlite"));
   try {
-    expect(store.owner().everyBotInstructions).toBe(EVERY_BOT_INSTRUCTIONS);
-    // A whole profile sent back saves only the owner's own fields.
-    const { updatedAt: _, ...sent } = {
-      ...store.owner(),
-      ...owner,
-      everyBotInstructions: "Changed.",
-    };
-    expect(store.saveOwner(sent)).toMatchObject({
-      name: "Hana Girma",
-      everyBotInstructions: EVERY_BOT_INSTRUCTIONS,
-    });
+    const { id } = store.seedFirst()!;
+    // A profile sent back with them, as an older client did, saves only the
+    // owner's own fields.
+    const sent = { ...owner, everyBotInstructions: "Changed." };
+    expect(store.saveOwner(id, sent)).not.toHaveProperty(
+      "everyBotInstructions",
+    );
+    expect(store.owner(id)).toMatchObject(owner);
   } finally {
     store.close();
     await rm(directory, { recursive: true, force: true });
@@ -170,8 +167,12 @@ test("a bot's standing rules move to the top of its instructions, once; the owne
   const seeded = new BotProfileStore(path);
   const { id } = seeded.seedFirst()!;
   seeded.close();
-  // As an older runtime left them: rules beside the profile and the owner.
+  // As an older runtime left them: rules beside the profile and the one
+  // owner profile every bot shared.
   const db = new Database(path);
+  db.exec(
+    "CREATE TABLE owner_profile (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL)",
+  );
   db.query(
     "UPDATE bot_profiles SET value=json_set(value,'$.rules',json('[\"Link every source.\"]')) WHERE id=?",
   ).run(id);
@@ -189,11 +190,7 @@ test("a bot's standing rules move to the top of its instructions, once; the owne
       expect(store.read(id).instructions).toBe(
         "## Rules\n- Link every source.",
       );
-      expect(store.owner()).toEqual({
-        ...owner,
-        everyBotInstructions: EVERY_BOT_INSTRUCTIONS,
-        updatedAt: 1,
-      });
+      expect(store.owner(id)).toEqual({ ...owner, updatedAt: 1 });
     } finally {
       store.close();
     }

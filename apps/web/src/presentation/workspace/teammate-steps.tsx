@@ -4,6 +4,13 @@ import type { ReactNode } from "react";
 import { botPalette } from "../../domains/settings/application/bot-tone";
 import { BotAvatar } from "../../domains/settings/presentation/bot-avatar";
 import { Input } from "../../shared/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../shared/ui/select";
 
 /** A teammate as the owner shapes it, first or new. */
 export type TeammateDraft = {
@@ -11,7 +18,11 @@ export type TeammateDraft = {
   description: string;
   color: string;
   personality: string;
+  /** The bot whose owner profile a new one starts with; "" for none. */
+  ownerFrom?: string;
 };
+
+const KNOWS_NOTHING = "nothing";
 
 /**
  * Meeting a teammate: a name, what it will handle and a colour. Onboarding
@@ -94,6 +105,7 @@ export function WorkStep({
   botId,
   draft,
   presets,
+  knows,
   onChange,
   error,
   actions,
@@ -101,6 +113,8 @@ export function WorkStep({
   botId: string;
   draft: TeammateDraft;
   presets: readonly PersonalityPreset[] | undefined;
+  /** Bots a new one can start knowing the owner from; none when editing. */
+  knows?: readonly { id: string; name: string }[];
   onChange: (change: Partial<TeammateDraft>) => void;
   error?: string;
   /** Back, and the step that finishes. */
@@ -135,6 +149,44 @@ export function WorkStep({
               <span>{preset.summary}</span>
             </button>
           ))}
+        </div>
+      ) : null}
+      {knows?.length ? (
+        <div className="onboarding-field">
+          <label htmlFor="onboarding-owner-from">
+            Start with what another bot knows about you
+          </label>
+          <Select
+            value={draft.ownerFrom || KNOWS_NOTHING}
+            onValueChange={(value) =>
+              onChange({
+                ownerFrom: value === KNOWS_NOTHING ? "" : String(value),
+              })
+            }
+          >
+            <SelectTrigger id="onboarding-owner-from">
+              <SelectValue>
+                {(value: string) =>
+                  value === KNOWS_NOTHING
+                    ? "Nothing"
+                    : (knows.find((bot) => bot.id === value)?.name ??
+                      "Another bot")
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={KNOWS_NOTHING}>Nothing</SelectItem>
+              {knows.map((bot) => (
+                <SelectItem key={bot.id} value={bot.id}>
+                  {bot.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <small>
+            Your name, time zone and a few lines about you, copied once. Each
+            bot keeps its own from then on.
+          </small>
         </div>
       ) : null}
       {error && (

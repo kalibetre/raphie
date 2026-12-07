@@ -109,7 +109,14 @@ export type SessionObservation = {
 export type RuntimeInfo = Pick<
   WorkspaceSnapshot,
   "model" | "mcp" | "uncertainToolDeliveries"
-> & { identity?: { id: string; directory: string; kind?: "fixture" } };
+> & {
+  identity?: { id: string; directory: string; kind?: "fixture" };
+  /**
+   * Raphie's instructions every bot of this runtime follows, on the tools
+   * every bot has. Fixed by the runtime's release: read-only.
+   */
+  everyBotInstructions?: string;
+};
 
 /** Client-side composition of focused queries, never a runtime persistence snapshot. */
 export type ClientWorkspace = RuntimeInfo & {

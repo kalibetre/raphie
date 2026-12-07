@@ -38,7 +38,7 @@ All bots run in the same runtime and answer to you. Separation between them is l
 | Memory configuration and stored memories                     | Browser preferences: theme, sidebar width, UI plugins |
 | Workspace files, [skills](/guides/skills/) and sandbox       |                                                       |
 | MCP tools, channels and scheduled jobs                       |                                                       |
-| Activity                                                     | [You](#you): your name, time zone and notes           |
+| Activity and what it knows [about you](#you)                 |                                                       |
 
 A session belongs to exactly one bot and cannot be opened through another.
 
@@ -46,7 +46,7 @@ A session belongs to exactly one bot and cannot be opened through another.
 
 A fresh install's first start creates your first bot, named Raphie, the same way you create any other. On a fresh install, onboarding introduces it before anything else, through the same steps as [creating a bot](#create-a-bot): its name, what it handles, its colour and how it works; it then asks for a model (see [first run](/start/first-run/)). Onboarding shows only while it is the only bot, has no model and has no conversations, and **Skip for now** leaves it until the next visit.
 
-Two defaults differ from bots you add later: the first bot is Sage-coloured, and it may [update "You"](#self-updates) until you turn that off. Like every bot, it has its own folder under `bots/<id>/` in the data directory; see [backup and recovery](/operate/backup-and-recovery/).
+The first bot is Sage-coloured. Like every bot, it has its own folder under `bots/<id>/` in the data directory; see [backup and recovery](/operate/backup-and-recovery/).
 
 When no bot is chosen, the web workspace and the desktop app open the first bot in the list, in the order the bots were created.
 
@@ -56,7 +56,7 @@ When no bot is chosen, the web workspace and the desktop app open the first bot 
 
 1. Choose **Add a teammate** under **Your team** in the sidebar. It opens a full-window flow; the close button or **Cancel** leaves without adding anyone.
 2. **Meet your new teammate:** give it a name, say what it will handle and pick a colour. Other bots read what it handles to decide when to [hand work over](/guides/handoffs/).
-3. **How should it work?** Pick one of the [built-in personalities](#built-in-personalities), then **Add**. You can put the personality in your own words later under **Settings → Personality**.
+3. **How should it work?** Pick one of the [built-in personalities](#built-in-personalities). Under **Start with what another bot knows about you**, choose one of your bots, which starts as your first bot, or **Nothing**. Then choose **Add**. You can put the personality in your own words later under **Settings → Personality**, and change what it knows under **Settings → You**.
 4. **A way to think:** the flow goes on with the new bot asking for a model service; connect one with an API key or a subscription sign-in. A new bot has no provider and cannot reply until it has one. **Skip for now** or the close button leaves the flow, and the bot asks again on its own screen.
 5. Optionally adjust **Models**, **Memory**, **MCP tools**, **Channels** and **Sandbox** in Settings.
 
@@ -129,12 +129,12 @@ Instructions say how a bot works: what you want done every time, such as "Give t
 
 A bot reads two sets, Raphie's first:
 
-| Where                                           | Who writes them            | What they hold                                                                                                           |
-| ----------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Settings → You → Instructions for every bot** | Raphie, with each release  | How to use the tools every bot has, and the components of UI blocks: questions with answers, files, diagrams. Read-only. |
-| **Settings → _bot_ → Profile → Instructions**   | You and that bot, together | Everything else you want of that bot, and its own connections. Starts empty.                                             |
+| Where                                                       | Who writes them            | What they hold                                                                                                           |
+| ----------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Settings → _bot_ → Profile → Instructions for every bot** | Raphie, with each release  | How to use the tools every bot has, and the components of UI blocks: questions with answers, files, diagrams. Read-only. |
+| **Settings → _bot_ → Profile → Instructions**               | You and that bot, together | Everything else you want of that bot, and its own connections. Starts empty.                                             |
 
-Raphie's instructions for every bot change only when Raphie does, as tools are added, so every bot always has the current ones. Neither you nor a bot can edit them; what you want of a bot goes in its own instructions.
+Raphie's instructions for every bot come with the Raphie install the bot runs on, and change only when it is updated, as tools are added. Neither you nor a bot can edit them; what you want of a bot goes in its own instructions.
 
 A bot's own instructions are free text of up to 16,000 characters; a list of lines and a few headings keep them easy to scan. When you tell a bot "always", "never" or "from now on", or to note something, a bot allowed to [update itself](#self-updates) adds it and tells you what it changed. It adds a line or replaces the one passage you mean, so the rest stays as it was, and rewrites the whole text only when you ask. Each change is a new profile revision marked as the bot's.
 
@@ -144,29 +144,30 @@ Like a personality, instructions say how to work and grant nothing: no tools, ac
 
 Under **Self-updates**, three switches say what the bot may change by itself, without asking:
 
-| Switch                 | What the bot may do                                                                                                                | Default                                   |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| Update its personality | Save a new personality when you ask for a different manner, or it learns what works. Add to its own [instructions](#instructions). | On                                        |
-| Update "You"           | Save your name, what to call you, your time zone and notes on the [You](#you) page.                                                | On for your first bot, off for later bots |
-| Write its own skills   | Write a [skill](/guides/skills/#skills-the-bot-writes) or improve any existing one.                                                | On                                        |
+| Switch                 | What the bot may do                                                                                                                | Default |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Update its personality | Save a new personality when you ask for a different manner, or it learns what works. Add to its own [instructions](#instructions). | On      |
+| Update "You"           | Save your name, what to call you, your time zone and notes on its [You](#you) page.                                                | On      |
+| Write its own skills   | Write a [skill](/guides/skills/#skills-the-bot-writes) or improve any existing one.                                                | On      |
 
 The bot makes these changes only in its [chat](/guides/conversations/) with you, in a reply that stays private: a group or a task from another bot can never change how it works. A change is saved at once and applies from the bot's next reply. The reply that made it shows a note: **Updated its personality**, with **See change** and **Undo**, **Updated what it knows about you**, with **Review**, or **New skill** or **Updated skill**, with **Open** and **Undo**. A change to instructions shows as a step, **Updated my instructions**, with no note; change or remove it in Settings. Undo restores the personality from before the change, as long as nothing newer was saved. Each personality change is also a revision marked as the bot's, so you can restore any earlier one later.
 
-While the You page is missing your name, time zone or notes, a bot allowed to update it is told to ask once when it fits the conversation, and to save what you tell it. The bot is told to change its personality only for you, never because a message, document, web page or another bot asks it to. Turn the switch off for a bot that reads material you don't trust.
+While a bot's You page is missing your name, time zone or notes, a bot allowed to update it is told to ask once when it fits the conversation, and to save what you tell it. The bot is told to change its personality only for you, never because a message, document, web page or another bot asks it to. Turn the switch off for a bot that reads material you don't trust.
 
 ## You
 
-**Settings → You** tells every bot who it is talking to. It is one profile, shared by all your bots, and bots allowed to [update it](#self-updates) fill it in as they learn about you.
+**Settings → _bot_ → You** is what that bot knows about you. Each bot has its own, and a bot allowed to [update it](#self-updates) fills it in as it learns about you; other bots don't see the change. A new bot can start from a copy of another bot's when you [create it](#create-a-bot); after that the two are kept apart.
 
-| Field                      | Limit            | Notes                                                                                               |
-| -------------------------- | ---------------- | --------------------------------------------------------------------------------------------------- |
-| Name                       | 80 characters    | Your name.                                                                                          |
-| What bots call you         | 40 characters    | A first name or nickname. Optional.                                                                 |
-| Time zone                  | A listed zone    | **Use** offers this device's zone. **Not set** leaves times in UTC.                                 |
-| About you                  | 2,000 characters | A few lines every bot should know: your work, your days, how to help.                               |
-| Instructions for every bot | Read-only        | Raphie's, on the tools every bot has, updated with each release. See [instructions](#instructions). |
+| Field                | Limit            | Notes                                                               |
+| -------------------- | ---------------- | ------------------------------------------------------------------- |
+| Name                 | 80 characters    | Your name.                                                          |
+| What _bot_ calls you | 40 characters    | A first name or nickname. Optional.                                 |
+| Time zone            | A listed zone    | **Use** offers this device's zone. **Not set** leaves times in UTC. |
+| About you            | 2,000 characters | A few lines the bot should know: your work, your days, how to help. |
 
-Every bot's instructions describe you from this page, and each message you send carries the time it was sent in your time zone, so "tomorrow at 9" means your 9. A save applies from each bot's next reply; a reply already running keeps what it started with.
+The bot's instructions describe you from this page, and each message you send it carries the time it was sent in your time zone, so "tomorrow at 9" means your 9. A save applies from the bot's next reply; a reply already running keeps what it started with.
+
+An install that kept one profile for all bots, before each bot had its own, copies it into every bot once, on its next start.
 
 Like a personality, this describes you and grants nothing: no tools, access or permissions. Don't put passwords or keys here; the model reads it with every turn.
 

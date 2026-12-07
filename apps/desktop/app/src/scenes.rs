@@ -7,7 +7,6 @@
 use raphie_core::attachments::FileBytes;
 use raphie_core::auth::DeviceCode;
 use raphie_core::contracts::ApprovalMode;
-use raphie_core::contracts::OwnerProfile;
 use raphie_core::contracts::{
     Account, BotProfile, ChannelHomeSettings, ChannelSettings, McpConnection, MemoryEvidence,
     MemoryPage, MemoryStatus, Page as Paged, RuntimeSettings, SandboxInfo, SessionActivity,
@@ -15,6 +14,7 @@ use raphie_core::contracts::{
 };
 use raphie_core::contracts::{ActivityEvent, BotRevision, InstallSettings, TraceDiagnostics};
 use raphie_core::contracts::{JobRun, ScheduledJob};
+use raphie_core::contracts::{OwnerProfile, RuntimeInfo};
 use raphie_core::contracts::{PersonalityPreset, SelfUpdates};
 use raphie_core::contracts::{SkillChange, SkillDetail, SkillSummary};
 use raphie_core::engine::Command;
@@ -135,6 +135,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-history-restore", settings_history_restore),
     ("settings-new-bot", settings_new_bot),
     ("add-teammate-work", add_teammate_work),
+    ("add-teammate-work-knows", add_teammate_work_knows),
     ("settings-delete-bot", settings_delete_bot),
     ("settings-models", settings_models),
     ("settings-models-filter", settings_models_filter),
@@ -447,6 +448,12 @@ pub fn settings_profile(ui: &mut Ui) {
         bot_id: FIRST_BOT.into(),
         section: BotSection::Profile,
     }));
+    ui.model.apply(Event::RuntimeInfo {
+        bot_id: FIRST_BOT.into(),
+        info: RuntimeInfo {
+            every_bot_instructions: EVERY_BOT_INSTRUCTIONS.into(),
+        },
+    });
 }
 
 /// Settings → Profile for the only bot left, which can be deleted too.
@@ -748,6 +755,13 @@ pub fn add_teammate_work(ui: &mut Ui) {
     ui.adding_work = true;
 }
 
+/// "Add a teammate" choosing what the new one knows about the owner, with
+/// the list of bots to copy from open.
+pub fn add_teammate_work_knows(ui: &mut Ui) {
+    add_teammate_work(ui);
+    ui.choosing_owner_from = true;
+}
+
 /// A bot's Profile with "Delete bot" asking for its name.
 pub fn settings_delete_bot(ui: &mut Ui) {
     open_research(ui, BotSection::Profile);
@@ -816,27 +830,33 @@ pub fn bot_events() -> Vec<ActivityEvent> {
 }
 
 /// Raphie's instructions for every bot, shortened.
-const OWNER_INSTRUCTIONS: &str = "## Cards\nWhen your answer is a set of items the owner will scan, such as a day's events, open tickets or the tasks on a board, call show_card with them instead of writing a list or table.\n\n## Questions\nWhen you need the owner to decide something before you can go on, call ask_owner with the question and its answers.";
+const EVERY_BOT_INSTRUCTIONS: &str = "## Cards\nWhen your answer is a set of items the owner will scan, such as a day's events, open tickets or the tasks on a board, call show_card with them instead of writing a list or table.\n\n## Questions\nWhen you need the owner to decide something before you can go on, call ask_owner with the question and its answers.";
 
-/// A made-up owner who has filled in Settings → You.
+/// A made-up owner who has filled in a bot's Settings → You.
 pub fn owner_profile() -> OwnerProfile {
     OwnerProfile {
         name: "Hana Girma".into(),
         call_me: "Hana".into(),
         time_zone: "Africa/Addis_Ababa".into(),
         about: "I run a small design studio. Mornings are for deep work, so keep anything non-urgent until after lunch.".into(),
-        every_bot_instructions: OWNER_INSTRUCTIONS.into(),
         updated_at: Some(1_794_650_049_530.0),
     }
 }
 
-/// Opens Settings → You with `owner` loaded, or still loading.
+/// Opens the first bot's Settings → You with `owner` loaded, or still
+/// loading.
 fn open_owner(ui: &mut Ui, owner: Option<OwnerProfile>) {
     settings_account(ui);
     if let Some(owner) = owner {
-        ui.model.apply(Event::Owner(owner));
+        ui.model.apply(Event::Owner {
+            bot_id: FIRST_BOT.into(),
+            owner,
+        });
     }
-    ui.open_settings(Some(Page::Owner));
+    ui.open_settings(Some(Page::Bot {
+        bot_id: FIRST_BOT.into(),
+        section: BotSection::Owner,
+    }));
 }
 
 /// Settings → You, filled in, nothing edited.
@@ -1745,11 +1765,14 @@ pub fn conversation_self_updates(ui: &mut Ui) {
             revision(3, -900_000, "owner", PERSONALITY),
         ],
     });
-    ui.model.apply(Event::Owner(OwnerProfile {
-        time_zone: "Europe/Berlin".into(),
-        updated_at: Some((now_ms() - 57_200) as f64),
-        ..owner_profile()
-    }));
+    ui.model.apply(Event::Owner {
+        bot_id: FIRST_BOT.into(),
+        owner: OwnerProfile {
+            time_zone: "Europe/Berlin".into(),
+            updated_at: Some((now_ms() - 57_200) as f64),
+            ..owner_profile()
+        },
+    });
 }
 
 /// Two replies in which the bot saved skills: it wrote release-notes, then

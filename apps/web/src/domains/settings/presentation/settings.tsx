@@ -152,7 +152,7 @@ export function Settings({
         ) : section === "activity" ? (
           activity
         ) : section === "owner" ? (
-          <OwnerSettings />
+          <OwnerSettings bot={name} />
         ) : section === "account" ? (
           <AccountSettings />
         ) : section === "general" ? (

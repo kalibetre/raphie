@@ -459,7 +459,7 @@ export class ChatService implements ConversationCommands {
     | "selfUpdates"
     | "instructions"
   >;
-  /** The owner, shared by every bot; absent in tests that run one bot. */
+  /** The owner as this bot knows them; absent in tests that run one bot. */
   owner?: () => OwnerProfile;
   /**
    * The bot's skills: the instructions that list them, and a reread of the

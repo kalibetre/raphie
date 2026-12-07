@@ -1273,7 +1273,19 @@ fn a_teammate_is_added_through_a_flow_not_a_settings_page() {
     assert!(rt.state.adding_work);
     assert!(screen_text(&rt).contains("How should Travel work?"));
 
-    // Adding sends the bot; it may change its personality, not you.
+    // It starts knowing what the first bot knows of the owner.
+    let field = screen_text(&rt);
+    assert!(
+        field.contains("Start with what another bot knows about you"),
+        "{field}"
+    );
+    // The closed field names the bot plainly.
+    assert!(field.lines().any(|line| line == "Raphie"), "{field}");
+    assert!(field.contains("copied once. Each bot keeps its own from then on."));
+    assert_eq!(rt.state.profile.owner_from.as_deref(), Some(FIRST_BOT));
+
+    // Adding sends the bot; it may change its personality, what it knows
+    // of you and its skills.
     click(&mut rt, "rd-add-create");
     let Some(Command::CreateBot { bot }) = rt.state.sent.last() else {
         panic!("the bot is sent");
@@ -1286,6 +1298,8 @@ fn a_teammate_is_added_through_a_flow_not_a_settings_page() {
         bot.self_updates,
         Some(raphie_core::contracts::SelfUpdates::NEW_BOT)
     );
+    assert!(bot.self_updates.is_some_and(|value| value.owner));
+    assert_eq!(bot.owner_from.as_deref(), Some(FIRST_BOT));
     assert!(screen_text(&rt).contains("Adding…"));
 
     // A refusal keeps the flow; success opens the new teammate.
@@ -1542,8 +1556,18 @@ fn with_no_bots_onboarding_creates_one_and_goes_on_to_its_provider() {
 fn a_profile_is_edited_saved_and_shown_at_its_new_revision() {
     for dark in [false, true] {
         let mut rt = render(research_profile, dark);
-        // Opening the page asks the host for the latest bots.
-        assert_eq!(rt.state.sent.last(), Some(&Command::RefreshBots));
+        // Opening the page asks the host for the latest bots, and the
+        // bot's runtime for Raphie's instructions for every bot.
+        let asked = &rt.state.sent[rt.state.sent.len() - 2..];
+        assert_eq!(
+            asked,
+            [
+                Command::RefreshBots,
+                Command::LoadRuntimeInfo {
+                    bot_id: "b-research".into()
+                }
+            ]
+        );
         assert!(rt.find("rd-save-bar").is_none(), "a clean page is quiet");
         assert_eq!(
             element(&rt, "rd-profile-revision").text.as_deref(),
@@ -6204,24 +6228,62 @@ fn a_profile_opened_before_its_bot_loads_fills_in_when_it_arrives() {
 }
 
 #[test]
-fn you_is_listed_first_under_the_app_and_loads_the_owner() {
+fn you_is_a_bots_page_after_its_profile_and_loads_what_it_knows() {
     let mut rt = render(scenes::settings_account, false);
-    assert!(screen_text(&rt).lines().any(|line| line == "You"));
+    // Not an app page any more: each bot has its own.
+    assert!(rt.find("rd-nav-owner").is_none());
+    let profile = element(&rt, &format!("rd-nav-{FIRST_BOT}-bot"));
+    let owner = element(&rt, &format!("rd-nav-{FIRST_BOT}-owner"));
+    let providers = element(&rt, &format!("rd-nav-{FIRST_BOT}-providers"));
+    assert!(profile.rect[1] < owner.rect[1], "You follows Profile");
     assert!(
-        !screen_text(&rt).contains("About you"),
-        "the page is \"You\""
+        owner.rect[1] < providers.rect[1],
+        "and comes before Providers"
     );
-    let owner = element(&rt, "rd-nav-owner");
-    let account = element(&rt, "rd-nav-account");
-    assert!(owner.rect[1] < account.rect[1], "You comes first");
-    click(&mut rt, "rd-nav-owner");
-    assert_eq!(rt.state.screen, Screen::Settings(Page::Owner));
-    assert_eq!(rt.state.sent.last(), Some(&Command::LoadOwner));
+    assert_eq!(owner.label.as_deref(), Some("You"));
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-owner"));
+    assert_eq!(
+        rt.state.screen,
+        Screen::Settings(Page::Bot {
+            bot_id: FIRST_BOT.into(),
+            section: BotSection::Owner,
+        })
+    );
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::LoadOwner {
+            bot_id: FIRST_BOT.into()
+        })
+    );
     assert!(screen_text(&rt).contains("Loading…"));
-    deliver(&mut rt, Event::Owner(scenes::owner_profile()));
+    // What another bot knows does not fill this one's page.
+    deliver(
+        &mut rt,
+        Event::Owner {
+            bot_id: "b-research".into(),
+            owner: scenes::owner_profile(),
+        },
+    );
+    assert!(screen_text(&rt).contains("Loading…"));
+    deliver(
+        &mut rt,
+        Event::Owner {
+            bot_id: FIRST_BOT.into(),
+            owner: scenes::owner_profile(),
+        },
+    );
     assert_eq!(rt.state.owner.name.text, "Hana Girma");
+    assert_eq!(rt.state.owner.bot_id(), Some(FIRST_BOT));
     assert!(rt.find("rd-save-bar").is_none(), "a clean page is quiet");
-    assert!(screen_text(&rt).contains("Africa/Addis Ababa"));
+    let shown = screen_text(&rt);
+    assert!(shown.contains("Africa/Addis Ababa"));
+    // The page names the bot that knows this.
+    assert!(shown.contains("What Raphie knows about you"), "{shown}");
+    assert!(shown.contains("Raphie knows this about you; other bots keep their own."));
+    assert!(shown.contains("What Raphie calls you"));
+    assert!(shown.contains("A few lines Raphie should know"));
+    // Raphie's instructions for every bot are on Profile now.
+    assert!(!shown.contains("Instructions for every bot"));
 }
 
 #[test]
@@ -6240,9 +6302,10 @@ fn about_you_is_edited_saved_and_shown_as_saved() {
             Some("Unsaved changes")
         );
         click(&mut rt, "rd-owner-save");
-        let Some(Command::SaveOwner { owner }) = rt.state.sent.last().cloned() else {
+        let Some(Command::SaveOwner { bot_id, owner }) = rt.state.sent.last().cloned() else {
             panic!("no save was sent");
         };
+        assert_eq!(bot_id, FIRST_BOT);
         assert_eq!(owner.call_me, "Hana!");
         assert_eq!(owner.time_zone, "Africa/Addis_Ababa");
         // A second press while saving sends nothing more.
@@ -6258,10 +6321,16 @@ fn about_you_is_edited_saved_and_shown_as_saved() {
         let mut saved = scenes::owner_profile();
         saved.call_me = "Hana!".into();
         saved.updated_at = Some(1_794_650_100_000.0);
-        deliver(&mut rt, Event::OwnerSaved(saved));
+        deliver(
+            &mut rt,
+            Event::OwnerSaved {
+                bot_id: FIRST_BOT.into(),
+                owner: saved,
+            },
+        );
         assert_eq!(
             element(&rt, "rd-owner-status").text.as_deref(),
-            Some("Saved. Every bot uses it from its next reply.")
+            Some("Saved. Raphie uses it from its next reply.")
         );
         assert!(!rt.state.owner.is_dirty());
     }
@@ -6654,6 +6723,8 @@ fn a_preset_fills_the_editor_and_self_updates_are_saved_with_the_profile() {
     assert_eq!(rt.state.profile.personality.text, coach);
     assert!(rt.state.profile.is_dirty());
 
+    // Every bot starts able to update what it knows of you; this turns
+    // that and skills off.
     click(&mut rt, "rd-self-update-owner-switch");
     click(&mut rt, "rd-self-update-skills-switch");
     click(&mut rt, "rd-profile-save");
@@ -6667,7 +6738,7 @@ fn a_preset_fills_the_editor_and_self_updates_are_saved_with_the_profile() {
         update.self_updates,
         Some(raphie_core::contracts::SelfUpdates {
             personality: true,
-            owner: true,
+            owner: false,
             skills: false,
         })
     );
@@ -6743,7 +6814,20 @@ fn a_reply_notes_what_the_bot_changed_with_a_way_to_see_or_undo_it() {
     );
     let mut rt = render(scenes::conversation_self_updates, false);
     click(&mut rt, "rd-self-update-op-o-review");
-    assert_eq!(rt.state.screen, Screen::Settings(Page::Owner));
+    // The bot of the conversation: what it knows is on its own page.
+    assert_eq!(
+        rt.state.screen,
+        Screen::Settings(Page::Bot {
+            bot_id: FIRST_BOT.into(),
+            section: BotSection::Owner,
+        })
+    );
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::LoadOwner {
+            bot_id: FIRST_BOT.into()
+        })
+    );
 }
 
 /// The pill keys of the scene's `save_skill` notes, in order.
@@ -6885,7 +6969,13 @@ fn a_self_update_that_saved_nothing_shows_no_note() {
     // The owner changed the profile again since: the bot's save is gone.
     let mut owner = scenes::owner_profile();
     owner.updated_at = Some(owner.updated_at.unwrap() + 1.0e9);
-    deliver(&mut rt, Event::Owner(owner));
+    deliver(
+        &mut rt,
+        Event::Owner {
+            bot_id: FIRST_BOT.into(),
+            owner,
+        },
+    );
     assert!(rt.find("rd-self-update-op-o").is_none());
     // No revision of the bot's: the personality note goes too.
     deliver(
@@ -6981,23 +7071,42 @@ fn a_connection_shows_what_it_holds_and_asks_nothing_about_its_use() {
 }
 
 #[test]
-fn raphies_instructions_for_every_bot_are_shown_read_only_on_you() {
-    let mut rt = render_sized(scenes::settings_owner, false, (1280.0, 2400.0));
-    assert!(screen_text(&rt).contains("Read-only · updated with each release"));
+fn raphies_instructions_for_every_bot_are_shown_read_only_on_profile() {
+    let mut rt = render_sized(scenes::settings_profile, false, (1280.0, 2800.0));
+    // Opening Profile asks the bot's runtime for them.
+    assert!(rt.state.sent.contains(&Command::LoadRuntimeInfo {
+        bot_id: FIRST_BOT.into()
+    }));
+    let shown = screen_text(&rt);
+    assert!(shown.contains("Instructions for every bot"));
+    assert!(shown.contains("Read-only · updated with each release"));
     assert!(
-        element(&rt, "rd-owner-instructions")
+        shown
+            .contains("This bot follows these in every conversation, before its own instructions.")
+    );
+    assert!(shown.contains("after Raphie’s instructions for every bot, below."));
+    assert!(
+        element(&rt, "rd-every-bot-instructions-text")
             .text
             .as_deref()
             .is_some_and(|shown| shown.starts_with("## Cards"))
     );
-    // Nothing on the page edits them, so a save sends only the owner's own.
-    rt.update(|ui, _| ui.owner.about = TextEdit::new("I run a studio."));
+    // Right after the bot's own instructions.
+    let own = element(&rt, "rd-profile-instructions");
+    let every = element(&rt, "rd-every-bot-instructions");
+    assert!(own.rect[1] < every.rect[1]);
+    // Another bot's runtime has not answered: its Profile leaves them out.
+    rt.update(|ui, _| {
+        ui.open_settings(Some(Page::Bot {
+            bot_id: "b-research".into(),
+            section: BotSection::Profile,
+        }))
+    });
     settle(&mut rt);
-    click(&mut rt, "rd-owner-save");
-    let Some(Command::SaveOwner { owner }) = rt.state.sent.last().cloned() else {
-        panic!("no save was sent");
-    };
-    assert_eq!(owner.about, "I run a studio.");
+    assert!(!screen_text(&rt).contains("Instructions for every bot"));
+    assert!(rt.state.sent.contains(&Command::LoadRuntimeInfo {
+        bot_id: "b-research".into()
+    }));
 }
 
 #[test]
@@ -7805,4 +7914,88 @@ fn a_result_that_failed_to_reply_keeps_its_tab_and_anchor() {
     assert!(text.contains("couldn’t finish this reply"), "{text}");
     // A quote of it, or a job notice, still finds it.
     assert!(rt.find(&format!("rd-reply-{id}")).is_some());
+}
+
+#[test]
+fn a_new_teammate_can_start_knowing_what_another_bot_knows_or_nothing() {
+    for dark in [false, true] {
+        let mut rt = render(scenes::add_teammate_work, dark);
+        assert!(rt.find("rd-teammate-owner-from-field").is_some());
+        click(&mut rt, "rd-teammate-owner-from-trigger");
+        assert!(rt.state.choosing_owner_from);
+        let shown = screen_text(&rt);
+        assert!(shown.lines().any(|line| line == "Nothing"));
+        assert!(shown.lines().any(|line| line == "Research"));
+        let nothing = element_with_label(&rt, "Nothing");
+        click(&mut rt, &nothing);
+        assert!(!rt.state.choosing_owner_from);
+        assert_eq!(rt.state.profile.owner_from, None);
+        click(&mut rt, "rd-add-create");
+        let Some(Command::CreateBot { bot }) = rt.state.sent.last().cloned() else {
+            panic!("the bot is sent");
+        };
+        assert_eq!(bot.owner_from, None, "nothing to copy");
+        let body = serde_json::to_value(&bot).unwrap();
+        assert!(body.get("ownerFrom").is_none());
+    }
+    // Another bot's copy.
+    let mut rt = render(scenes::add_teammate_work_knows, false);
+    let research = element_with_label(&rt, "Research");
+    click(&mut rt, &research);
+    assert_eq!(rt.state.profile.owner_from.as_deref(), Some("b-research"));
+    click(&mut rt, "rd-add-create");
+    let Some(Command::CreateBot { bot }) = rt.state.sent.last().cloned() else {
+        panic!("the bot is sent");
+    };
+    assert_eq!(bot.owner_from.as_deref(), Some("b-research"));
+}
+
+#[test]
+fn onboarding_the_first_bot_offers_nothing_to_copy() {
+    let rt = render(scenes::onboarding_work, false);
+    assert!(rt.find("rd-teammate-owner-from-field").is_none());
+}
+
+#[test]
+fn a_bot_named_nothing_is_chosen_by_its_id_not_mistaken_for_nothing() {
+    let mut rt = render(scenes::add_teammate_work, false);
+    let mut bots = rt.state.model.bots.clone();
+    let mut nothing = bots[1].clone();
+    nothing.id = "b-nothing".into();
+    nothing.name = "Nothing".into();
+    bots.push(nothing);
+    deliver(&mut rt, Event::Bots(bots));
+    click(&mut rt, "rd-teammate-owner-from-trigger");
+    // Two options read "Nothing": the choice of none, then the bot.
+    let options: Vec<(String, String)> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.role == "option")
+        .filter_map(|e| Some((e.label?, e.key?)))
+        .filter(|(label, _)| label.trim_end_matches('\u{200B}') == "Nothing")
+        .collect();
+    assert_eq!(options.len(), 2, "{options:?}");
+    assert_ne!(options[0].0, options[1].0, "each option's text is its own");
+    click(&mut rt, &options[1].1);
+    assert_eq!(rt.state.profile.owner_from.as_deref(), Some("b-nothing"));
+    // The closed field shows the bot's name.
+    assert!(
+        screen_text(&rt)
+            .lines()
+            .any(|line| line.trim_end_matches('\u{200B}') == "Nothing")
+    );
+    click(&mut rt, "rd-teammate-owner-from-trigger");
+    let first = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.role == "option" && e.label.as_deref() == Some("Nothing"))
+        .and_then(|e| e.key)
+        .expect("the choice of none");
+    click(&mut rt, &first);
+    assert_eq!(rt.state.profile.owner_from, None);
+    click(&mut rt, "rd-add-create");
+    let Some(Command::CreateBot { bot }) = rt.state.sent.last().cloned() else {
+        panic!("the bot is sent");
+    };
+    assert_eq!(bot.owner_from, None);
 }

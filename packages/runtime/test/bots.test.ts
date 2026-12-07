@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import { BotHost, type BotRuntime } from "../src/bootstrap/bot-host.ts";
 import { startServer } from "../src/bootstrap/http-server.ts";
+import { EVERY_BOT_INSTRUCTIONS } from "../src/domains/bots/domain/instructions.ts";
 import { BotProfileStore } from "../src/domains/bots/infrastructure/bot-profiles.ts";
 import {
   DEFAULT_REPLY_STYLE,
@@ -832,7 +833,8 @@ test("a fresh install starts with one bot, Raphie, which alone may update the ow
     ).toBe(true);
     const second = await host.create(profile);
     expect(second.id).toMatch(UUID);
-    expect(second.selfUpdates.owner).toBe(false);
+    // Each bot knows the owner its own way, so each may keep that up.
+    expect(second.selfUpdates.owner).toBe(true);
     await host.close();
     // A restart seeds nothing more.
     host = await BotHost.open(directory, openPlain);
@@ -872,6 +874,19 @@ async function legacyLayout(directory: string) {
         value,
       );
   }
+  // The one owner profile every bot shared then.
+  db.exec(
+    "CREATE TABLE owner_profile (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL)",
+  );
+  db.query("INSERT INTO owner_profile(id,value) VALUES(1,?)").run(
+    JSON.stringify({
+      name: "Hana Girma",
+      callMe: "Hana",
+      timeZone: "",
+      about: "",
+      updatedAt: 1,
+    }),
+  );
   db.close();
   const gateway = await Gateway.open({ directory, ...chatModel() });
   let sessionId: string;
@@ -962,6 +977,8 @@ test("the bot that was called default moves into its own folder with a UUID, onc
     expect(host.history(bot!.id).map((r) => r.revision)).toEqual([2, 1]);
     expect(host.history(bot!.id).every((r) => r.id === bot!.id)).toBe(true);
     expect(() => host.read("default")).toThrow("not found");
+    // What it knew of the owner moves with it.
+    expect(host.owner(bot!.id).callMe).toBe("Hana");
     const folder = join(directory, "bots", bot!.id);
     for (const name of LEGACY_STORES) {
       expect(await Bun.file(join(folder, name)).exists()).toBe(true);
@@ -1183,7 +1200,10 @@ test("the install's own settings are served apart from every bot's", async () =>
     // naming a bot.
     const runtime = await fetch(`${server.url}/api/runtime`);
     expect(runtime.status).toBe(200);
-    expect(await runtime.json()).toEqual({ identity });
+    expect(await runtime.json()).toEqual({
+      identity,
+      everyBotInstructions: EVERY_BOT_INSTRUCTIONS,
+    });
     expect(
       (await fetch(`${server.url}/api/bots/${host.list()[0]!.id}/runtime`))
         .status,

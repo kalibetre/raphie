@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +15,7 @@ import {
 } from "../src/domains/bots/domain/owner.ts";
 import { chatModel } from "./chat-model.ts";
 
-test("the owner's profile is shared by every bot, survives a restart and reaches each turn", async () => {
+test("each bot keeps its own owner profile, which survives a restart and reaches its turns", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-owner-"));
   const prompts: string[] = [];
   const messages: string[] = [];
@@ -32,8 +33,9 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
   };
   let host = await BotHost.open(directory, open);
   let server = await startServer(host, { port: 0 });
-  const call = (method: string, body?: unknown) =>
-    fetch(`${server.url}/api/owner`, {
+  const first = host.list()[0]!.id;
+  const call = (method: string, body?: unknown, id = first) =>
+    fetch(`${server.url}/api/bots/${id}/owner`, {
       method,
       headers: {
         "x-raphie-client": "web",
@@ -47,9 +49,16 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
       callMe: "",
       timeZone: "",
       about: "",
-      everyBotInstructions: EVERY_BOT_INSTRUCTIONS,
       updatedAt: null,
     });
+    // Raphie's instructions for every bot come from the runtime itself.
+    expect(
+      await (
+        await fetch(`${server.url}/api/runtime`, {
+          headers: { "x-raphie-client": "web" },
+        })
+      ).json(),
+    ).toMatchObject({ everyBotInstructions: EVERY_BOT_INSTRUCTIONS });
     const owner = {
       name: "Hana Girma",
       callMe: "Hana",
@@ -78,14 +87,41 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
     server = await startServer(host, { port: 0 });
     expect(await (await call("GET")).json()).toMatchObject(owner);
 
-    // A second bot reads the same owner.
+    // A new bot knows nothing of the owner, unless it starts from a copy of
+    // another bot's, which it then keeps apart.
+    const blank = await host.create({
+      name: "Blank",
+      description: "",
+      personality: "Be brief.",
+    });
+    expect(host.owner(blank.id).name).toBe("");
+    expect((await call("GET", undefined, "nobody")).status).toBe(404);
+    await assert.rejects(
+      host.create({
+        name: "Orphan",
+        description: "",
+        personality: "Be brief.",
+        ownerFrom: "nobody",
+      }),
+      /Bot not found\./,
+    );
+    expect(host.list().map((bot) => bot.name)).not.toContain("Orphan");
     const second = await host.create({
       name: "Research",
       description: "",
       personality: "Cite sources.",
       instructions: "My calendar is in Executor.\n- Link every source.",
+      ownerFrom: first,
     });
-    for (const id of [host.list()[0]!.id, second.id]) {
+    expect(host.owner(second.id)).toMatchObject(owner);
+    expect(
+      (await call("PUT", { ...owner, callMe: "Ms Girma" }, second.id)).status,
+    ).toBe(200);
+    expect(await (await call("GET")).json()).toMatchObject(owner);
+    expect(
+      (await call("PUT", { ...owner, callMe: "Hana" }, second.id)).status,
+    ).toBe(200);
+    for (const id of [first, second.id]) {
       const { gateway } = host.runtime(id);
       const turn = await gateway.chats.send({
         source: "web",
@@ -136,7 +172,6 @@ test("an owner who says nothing is not described, and times read like a clock", 
       callMe: "",
       timeZone: "",
       about: "",
-      everyBotInstructions: "",
       updatedAt: null,
     }),
   ).toBe("");

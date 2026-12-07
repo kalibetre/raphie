@@ -48,6 +48,12 @@ export type SaveBotProfile = Pick<
   instructions?: string;
 };
 
+/** A new bot, which may start knowing what another bot knows of the owner. */
+export type CreateBotProfile = SaveBotProfile & {
+  /** The bot whose owner profile the new one starts with, copied once. */
+  ownerFrom?: string;
+};
+
 /**
  * What a bot may change by itself, without asking: each change is saved at
  * once, shown in the conversation, and can be undone.
@@ -55,7 +61,7 @@ export type SaveBotProfile = Pick<
 export type SelfUpdates = {
   /** Its own personality, saved as a new revision. */
   personality: boolean;
-  /** The owner's profile, shared by every bot. */
+  /** Its own owner profile. */
   owner: boolean;
   /** Its own skills: writing new ones and editing any of them. */
   skills: boolean;
@@ -73,8 +79,8 @@ export type PersonalityPreset = {
 export type UpdateBotProfile = SaveBotProfile & { revision: number };
 
 /**
- * The owner as every bot knows them: one profile, shared by all bots.
- * Empty fields are simply not told to the bots.
+ * The owner as one bot knows them: each bot keeps its own.
+ * Empty fields are simply not told to the bot.
  */
 export type OwnerProfile = {
   name: string;
@@ -84,15 +90,7 @@ export type OwnerProfile = {
   timeZone: string;
   /** A few lines about the owner, in their words. */
   about: string;
-  /**
-   * Raphie's instructions every bot follows, on the tools every bot has.
-   * Fixed by the release: read-only, and updated with each one.
-   */
-  everyBotInstructions: string;
   updatedAt: number | null;
 };
 
-export type SaveOwnerProfile = Omit<
-  OwnerProfile,
-  "updatedAt" | "everyBotInstructions"
->;
+export type SaveOwnerProfile = Omit<OwnerProfile, "updatedAt">;

@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 
 import { Button } from "../../../shared/ui/button";
 import { Input } from "../../../shared/ui/input";
-import { ScrollArea } from "../../../shared/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -18,9 +17,7 @@ import { useSettingsGuard } from "./use-settings-guard";
 
 const NOT_SET = "none";
 
-type Saved = Omit<OwnerProfile, "updatedAt">;
-
-type Draft = Omit<Saved, "everyBotInstructions">;
+type Draft = Omit<OwnerProfile, "updatedAt">;
 
 const same = (a: Draft, b: Draft) =>
   a.name === b.name &&
@@ -31,8 +28,8 @@ const same = (a: Draft, b: Draft) =>
 /** This device's time zone, offered when the owner has not chosen one. */
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/** Settings → You: who every bot is talking to. */
-export function OwnerSettings() {
+/** Settings → You: what one bot knows about the owner. */
+export function OwnerSettings({ bot }: { bot: string }) {
   const owner = useOwner();
   const [message, setMessage] = useState("");
   if (owner.isError)
@@ -47,6 +44,7 @@ export function OwnerSettings() {
   return (
     <OwnerForm
       key={updatedAt ?? 0}
+      bot={bot}
       saved={saved}
       message={message}
       onMessage={setMessage}
@@ -55,16 +53,18 @@ export function OwnerSettings() {
 }
 
 function OwnerForm({
+  bot,
   saved,
   message,
   onMessage,
 }: {
-  saved: Saved;
+  bot: string;
+  saved: Draft;
   message: string;
   onMessage: (message: string) => void;
 }) {
   const owner = useOwner();
-  const { everyBotInstructions, ...start } = saved;
+  const start = saved;
   const [draft, setDraft] = useState<Draft>(start);
   const setMessage = onMessage;
   const zones = useMemo(() => Intl.supportedValuesOf("timeZone"), []);
@@ -86,7 +86,7 @@ function OwnerForm({
         timeZone: draft.timeZone,
         about: draft.about.trim(),
       });
-      setMessage("Saved. Every bot uses it from its next reply.");
+      setMessage(`Saved. ${bot} uses it from its next reply.`);
     } catch {
       // The save bar shows the error.
     }
@@ -103,7 +103,8 @@ function OwnerForm({
       <section className="bot-editor-section" aria-label="You">
         <h2>You</h2>
         <p>
-          Every bot knows this about you. It describes you and grants nothing.
+          {bot} knows this about you; other bots keep their own. It describes
+          you and grants nothing.
         </p>
         <div className="bot-form settings-form">
           <label htmlFor="owner-name">Name</label>
@@ -115,7 +116,7 @@ function OwnerForm({
             disabled={pending}
             onChange={(e) => set({ name: e.target.value })}
           />
-          <label htmlFor="owner-call-me">What bots call you</label>
+          <label htmlFor="owner-call-me">What {bot} calls you</label>
           <Input
             id="owner-call-me"
             maxLength={40}
@@ -162,7 +163,7 @@ function OwnerForm({
             )}
           </div>
           <p>
-            Bots see the time of each message here, so “tomorrow at 9” means
+            {bot} sees the time of each message here, so “tomorrow at 9” means
             your 9.
           </p>
         </div>
@@ -170,8 +171,8 @@ function OwnerForm({
       <section className="bot-editor-section" aria-label="About you">
         <h2>About you</h2>
         <p>
-          A few lines every bot should know: your work, your days, how you like
-          to be helped.
+          A few lines {bot} should know: your work, your days, how you like to
+          be helped.
         </p>
         <div className="bot-form settings-form">
           <label htmlFor="owner-about" className="sr-only">
@@ -190,30 +191,6 @@ function OwnerForm({
             {draft.about.length.toLocaleString()} / 2,000 · Don’t put passwords
             or keys here.
           </p>
-        </div>
-      </section>
-      <section
-        className="bot-editor-section"
-        aria-label="Instructions for every bot"
-      >
-        <h2>Instructions for every bot</h2>
-        <p>
-          How every bot works with the tools Raphie gives them all, such as
-          cards and questions. Every bot follows these in every conversation,
-          before its own instructions. They come with Raphie and change as tools
-          are added; what you want of one bot goes in its own instructions, on
-          its Profile.
-        </p>
-        <div className="personality-editor">
-          <div className="personality-editor-heading">
-            <span>Read-only · updated with each release</span>
-          </div>
-          <ScrollArea
-            className="every-bot-instructions-scroll"
-            viewportLabel="Raphie’s instructions for every bot"
-          >
-            <div className="every-bot-instructions">{everyBotInstructions}</div>
-          </ScrollArea>
         </div>
       </section>
       <SaveBar

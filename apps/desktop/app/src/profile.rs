@@ -47,6 +47,9 @@ pub struct ProfileDraft {
     pub message: Option<String>,
     /// This form describes a bot that does not exist yet ("Create a bot").
     pub creating: bool,
+    /// For a bot being created: the bot whose owner profile it starts
+    /// with, copied once; `None` for nothing yet.
+    pub owner_from: Option<String>,
 }
 
 impl ProfileDraft {
@@ -64,16 +67,18 @@ impl ProfileDraft {
             custom_color: TextEdit::new(""),
             message: None,
             creating: false,
+            owner_from: None,
         }
     }
 
-    /// The "Create a bot" form as it opens: a starter personality, and
-    /// nothing else filled in.
-    pub fn new_bot() -> ProfileDraft {
+    /// The "Create a bot" form as it opens: a starter personality, what
+    /// `owner_from` knows of the owner, and nothing else filled in.
+    pub fn new_bot(owner_from: Option<String>) -> ProfileDraft {
         ProfileDraft {
             personality: TextEdit::new(STARTER_PERSONALITY),
             self_updates: Some(SelfUpdates::NEW_BOT),
             creating: true,
+            owner_from,
             ..ProfileDraft::empty()
         }
     }
@@ -92,6 +97,7 @@ impl ProfileDraft {
             custom_color: TextEdit::new(profile.color.clone().unwrap_or_default()),
             message: None,
             creating: false,
+            owner_from: None,
         }
     }
 
@@ -193,6 +199,7 @@ impl ProfileDraft {
             reply_style: self.reply_style,
             color: self.color.clone(),
             self_updates: self.self_updates,
+            owner_from: self.owner_from.clone(),
         })
     }
 
@@ -275,7 +282,7 @@ mod tests {
 
     #[test]
     fn a_new_bot_starts_with_a_personality_and_nothing_to_discard() {
-        let mut draft = ProfileDraft::new_bot();
+        let mut draft = ProfileDraft::new_bot(None);
         assert!(!draft.is_dirty(), "the starter text is not an edit");
         assert_eq!(draft.park_key(), Some(NEW_BOT));
         assert_eq!(draft.problem(), Some("Give this bot a name."));
@@ -286,6 +293,7 @@ mod tests {
         let bot = draft.new_bot_request().expect("a bot to create");
         assert_eq!((bot.name.as_str(), bot.color), ("Travel", None));
         assert_eq!(bot.personality, STARTER_PERSONALITY);
+        assert_eq!(bot.owner_from, None, "nothing to copy");
         // A form for an existing bot creates nothing.
         assert_eq!(ProfileDraft::of(&research()).new_bot_request(), None);
     }
@@ -312,8 +320,9 @@ mod tests {
         let draft = ProfileDraft::of(&old);
         assert!(!draft.is_dirty());
         assert_eq!(draft.update().unwrap().self_updates, None);
-        // A new bot may change its personality, not the owner's profile.
-        let mut draft = ProfileDraft::new_bot();
+        // A new bot may change its personality, what it knows of the
+        // owner and its skills.
+        let mut draft = ProfileDraft::new_bot(None);
         let request = draft.new_bot_request().unwrap();
         assert_eq!(request.self_updates, Some(SelfUpdates::NEW_BOT));
         draft.self_updates = Some(SelfUpdates {
@@ -322,6 +331,28 @@ mod tests {
             skills: true,
         });
         assert!(draft.is_dirty(), "turning a switch off is an edit");
+        assert_eq!(
+            ProfileDraft::new_bot(None)
+                .self_updates
+                .map(|value| value.owner),
+            Some(true),
+            "a new bot may update what it knows of the owner"
+        );
+    }
+
+    #[test]
+    fn a_new_bot_starts_knowing_what_another_bot_knows_of_the_owner() {
+        let mut draft = ProfileDraft::new_bot(Some("b-research".into()));
+        assert!(!draft.is_dirty(), "the copy is the default, not an edit");
+        draft.name = TextEdit::new("Travel");
+        let bot = draft.new_bot_request().unwrap();
+        assert_eq!(bot.owner_from.as_deref(), Some("b-research"));
+        let body = serde_json::to_value(&bot).unwrap();
+        assert_eq!(body["ownerFrom"], "b-research");
+        // "Nothing yet" leaves it out of the request.
+        draft.owner_from = None;
+        let body = serde_json::to_value(draft.new_bot_request().unwrap()).unwrap();
+        assert!(body.get("ownerFrom").is_none());
     }
 
     #[test]

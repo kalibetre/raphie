@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import type {
-  SaveBotProfile,
+  CreateBotProfile,
   SaveOwnerProfile,
   UpdateBotProfile,
 } from "@raphie/contracts";
@@ -162,13 +162,13 @@ export class BotHost implements BotProfiles {
     return this.profiles.history(id);
   }
 
-  owner() {
-    return this.profiles.owner();
+  owner(id: string) {
+    return this.profiles.owner(id);
   }
 
-  /** Every bot reads the owner afresh on its next turn. */
-  saveOwner(input: SaveOwnerProfile) {
-    return this.profiles.saveOwner(input);
+  /** The bot reads the owner afresh on its next turn. */
+  saveOwner(id: string, input: SaveOwnerProfile) {
+    return this.profiles.saveOwner(id, input);
   }
 
   runtime(id: string) {
@@ -178,7 +178,9 @@ export class BotHost implements BotProfiles {
     return runtime;
   }
 
-  async create(input: SaveBotProfile) {
+  async create({ ownerFrom, ...input }: CreateBotProfile) {
+    // Read first, so a bot that isn't there refuses the create.
+    const owner = ownerFrom === undefined ? undefined : this.owner(ownerFrom);
     const profile = this.profiles.draft(input);
     const directory = join(this.directory, "bots", profile.id);
     const runtime = await this.attach(
@@ -191,6 +193,7 @@ export class BotHost implements BotProfiles {
         mode: 0o700,
       });
       this.profiles.insert(profile);
+      if (owner) this.profiles.saveOwner(profile.id, owner);
       this.bind(runtime.gateway, profile.id);
       this.runtimes.set(profile.id, runtime);
       this.refreshHandoffs();
@@ -291,6 +294,7 @@ export class BotHost implements BotProfiles {
    */
   private bind(gateway: Gateway, id: string) {
     gateway.setPersonality(() => this.profiles.read(id));
+    gateway.setOwner(() => this.profiles.owner(id));
     gateway.install(
       createSelfTools({
         profile: () => this.profiles.read(id),
@@ -298,8 +302,8 @@ export class BotHost implements BotProfiles {
           this.profiles.updatePersonality(id, personality),
         updateInstructions: (instructions) =>
           this.profiles.updateInstructions(id, instructions),
-        owner: () => this.profiles.owner(),
-        saveOwner: (input) => this.profiles.saveOwner(input),
+        owner: () => this.profiles.owner(id),
+        saveOwner: (input) => this.profiles.saveOwner(id, input),
       }),
     );
   }
@@ -416,7 +420,6 @@ export class BotHost implements BotProfiles {
     directory: string,
   ): Promise<BotRuntime> {
     const { gateway } = runtime;
-    gateway.setOwner(() => this.profiles.owner());
     gateway.options.identity =
       this.install.identity ?? gateway.options.identity;
     if (!this.automation) return runtime;

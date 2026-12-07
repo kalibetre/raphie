@@ -94,6 +94,9 @@ export function TeammateFlow({
               "new-bot",
             ) ?? botPalette[1].color,
           personality: starterPersonality,
+          // A new teammate starts knowing what the first one knows of the
+          // owner; none to copy when there is no other bot.
+          ownerFrom: bots.data?.items[0]?.id ?? "",
         },
   );
   const change = (next: Partial<TeammateDraft>) =>
@@ -111,7 +114,9 @@ export function TeammateFlow({
       color: draft.color,
     };
     if (!bot) {
-      const created = await bots.create.mutateAsync(input);
+      const created = await bots.create.mutateAsync(
+        draft.ownerFrom ? { ...input, ownerFrom: draft.ownerFrom } : input,
+      );
       onCreated(created.id);
       return;
     }
@@ -190,6 +195,7 @@ export function TeammateFlow({
             botId={botId}
             draft={draft}
             presets={presets}
+            knows={bot ? undefined : bots.data?.items}
             onChange={change}
             error={error}
             actions={

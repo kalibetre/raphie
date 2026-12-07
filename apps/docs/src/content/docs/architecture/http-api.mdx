@@ -66,10 +66,10 @@ The web host also serves its own routes, which never reach the runtime: `/api/au
 
 ## Addressing a bot
 
-| Prefix                                                        | Addresses                                                                                                                             |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/bots/:botId/...`                                        | One bot. The host rewrites the path and hands it to exactly that bot's route table; 404 for an unknown bot, 503 if it is unavailable. |
-| `/api/bots`, `/api/owner`, `/api/install`, `/api/diagnostics` | The install as a whole: the bot registry, the owner profile, the install's settings and traces. They belong to no bot.                |
+| Prefix                                          | Addresses                                                                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/bots/:botId/...`                          | One bot. The host rewrites the path and hands it to exactly that bot's route table; 404 for an unknown bot, 503 if it is unavailable. |
+| `/api/bots`, `/api/install`, `/api/diagnostics` | The install as a whole: the bot registry, the install's settings and traces. They belong to no bot.                                   |
 
 A bot is reached only under its prefix; there are no unprefixed bot routes. Use `GET /api/bots` to find bot IDs: the first in the list is the first bot created. Through the web host, the same paths are available on its origin.
 
@@ -90,7 +90,7 @@ Paths under [install routes](#install-routes) are relative to `/api`; every othe
 | POST   | `/sessions/:id/control`                        | `{ action: "stop" \| "steer" \| "queue", turnId? }`                                                                                                                                                                                                                                                                                |
 | POST   | `/sessions/:id/model`                          | Change an idle session's model                                                                                                                                                                                                                                                                                                     |
 | POST   | `/sessions/:id/read`                           | `{ replyCount }`; returns `{ readReplyCount }`                                                                                                                                                                                                                                                                                     |
-| GET    | `/runtime`                                     | Model and MCP metadata, uncertain notification IDs                                                                                                                                                                                                                                                                                 |
+| GET    | `/runtime`                                     | Model and MCP metadata, uncertain notification IDs, and `everyBotInstructions`, Raphie's read-only instructions for every bot of this runtime                                                                                                                                                                                      |
 
 ### Approvals and permissions
 
@@ -117,17 +117,17 @@ Paths under [install routes](#install-routes) are relative to `/api`; every othe
 
 ### Install routes
 
-| Method    | Path                          | Purpose                                                                                                                                                                                                        |
-| --------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET, POST | `/bots`                       | List bots; create one from `{ name, description, personality, color?, replyStyle?, selfUpdates? }` (201)                                                                                                       |
-| GET       | `/bots/personalities`         | The built-in personalities: `{ items: [{ id, name, summary, personality }] }`                                                                                                                                  |
-| GET, POST | `/bots/:id/profile`           | Read; update with the current `revision`; an omitted `replyStyle` or `selfUpdates` is kept                                                                                                                     |
-| GET       | `/bots/:id/history`           | Profile revisions                                                                                                                                                                                              |
-| GET       | `/bots/:id/personality.md`    | Download the personality                                                                                                                                                                                       |
-| DELETE    | `/bots/:id`                   | Delete a bot (204); body confirms its `name` and `revision`. 409 for the last remaining bot, a stale confirmation or active work                                                                               |
-| GET, PUT  | `/owner`                      | The owner profile every bot shares: `{ name, callMe, timeZone, about }`, read back with `everyBotInstructions`, Raphie's read-only instructions for every bot. A time zone must be one the runtime knows (400) |
-| GET, POST | `/install`                    | The install's settings, `{ telemetryEnabled }`; POST changes them with the same shape                                                                                                                          |
-| GET       | `/diagnostics/traces?hours=1` | Trace spans from every bot for the last 1, 6 or 24 hours                                                                                                                                                       |
+| Method    | Path                          | Purpose                                                                                                                                                                                   |
+| --------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET, POST | `/bots`                       | List bots; create one from `{ name, description, personality, color?, replyStyle?, selfUpdates?, ownerFrom? }` (201); `ownerFrom` names a bot whose owner profile the new one starts with |
+| GET       | `/bots/personalities`         | The built-in personalities: `{ items: [{ id, name, summary, personality }] }`                                                                                                             |
+| GET, POST | `/bots/:id/profile`           | Read; update with the current `revision`; an omitted `replyStyle` or `selfUpdates` is kept                                                                                                |
+| GET       | `/bots/:id/history`           | Profile revisions                                                                                                                                                                         |
+| GET       | `/bots/:id/personality.md`    | Download the personality                                                                                                                                                                  |
+| DELETE    | `/bots/:id`                   | Delete a bot (204); body confirms its `name` and `revision`. 409 for a stale confirmation or active work                                                                                  |
+| GET, PUT  | `/bots/:id/owner`             | What that bot knows of the owner: `{ name, callMe, timeZone, about }`. A time zone must be one the runtime knows (400)                                                                    |
+| GET, POST | `/install`                    | The install's settings, `{ telemetryEnabled }`; POST changes them with the same shape                                                                                                     |
+| GET       | `/diagnostics/traces?hours=1` | Trace spans from every bot for the last 1, 6 or 24 hours                                                                                                                                  |
 
 ### Settings, providers and memory
 

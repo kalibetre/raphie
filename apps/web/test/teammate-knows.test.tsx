@@ -1,0 +1,40 @@
+import { test } from "bun:test";
+import assert from "node:assert/strict";
+
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { WorkStep } from "../src/presentation/workspace/teammate-steps";
+
+const draft = {
+  name: "Scout",
+  description: "",
+  color: "#4f7cff",
+  personality: "Be brief.",
+};
+
+const step = (props: Partial<Parameters<typeof WorkStep>[0]>) =>
+  renderToStaticMarkup(
+    <WorkStep
+      botId="new-bot"
+      draft={draft}
+      presets={[]}
+      onChange={() => {}}
+      actions={null}
+      {...props}
+    />,
+  );
+
+test("a new teammate can start knowing what another bot knows of the owner", () => {
+  const html = step({
+    draft: { ...draft, ownerFrom: "juniper" },
+    knows: [{ id: "juniper", name: "Juniper" }],
+  });
+  assert.match(html, /Start with what another bot knows about you/);
+  assert.match(html, /Juniper/);
+  assert.match(html, /copied once/);
+});
+
+test("with no other bot, or when editing one, there is nothing to copy", () => {
+  assert.doesNotMatch(step({ knows: [] }), /knows about you/);
+  assert.doesNotMatch(step({}), /knows about you/);
+});

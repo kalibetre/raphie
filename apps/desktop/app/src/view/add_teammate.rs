@@ -3,11 +3,14 @@
 //! Once created it opens and asks for a way to think on its own screen.
 //! Onboarding meets the first bot through the same two steps.
 //!
-//! Mirrors `apps/web/src/presentation/workspace/add-teammate.tsx` and
-//! `teammate-steps.tsx`.
+//! Mirrors `apps/web/src/presentation/workspace/onboarding.tsx` (its `new`
+//! mode) and `teammate-steps.tsx`, and the `.onboarding-field` rules in
+//! `bot-workspace.css`.
 
+use raphie_core::contracts::BotProfile;
 use rune::color::hex;
 use rune::{Color, El, Tx, col, el, row, text};
+use rune_kit::{Select, SelectAppearance};
 
 use super::Look;
 use super::onboarding::{card, flow, heading, lede};
@@ -28,7 +31,13 @@ pub(super) struct MeetCopy<'a> {
     pub keys: &'static str,
 }
 
-pub fn add_teammate(s: &Ui, look: &Look) -> El {
+/// "Nothing": the new teammate starts knowing nothing of the owner.
+const KNOWS_NOTHING: &str = "Nothing";
+
+/// The copy field's label.
+const KNOWS_LABEL: &str = "Start with what another bot knows about you";
+
+pub fn add_teammate(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
     let close = pressable(
         icon_button(t, &icons::X, 16.0, "Close").key("rd-add-close"),
@@ -60,7 +69,8 @@ pub fn add_teammate(s: &Ui, look: &Look) -> El {
             !creating,
             |s: &mut Ui| s.save_profile(),
         );
-        (1, work_step(s, look, "new-bot", back, create))
+        let knows = knows(s, look, overlays);
+        (1, work_step(s, look, "new-bot", knows, back, create))
     } else {
         let cancel = pressable(
             button(t, Kind::Ghost, Size::Regular, None, "Cancel").key("rd-add-cancel"),
@@ -194,9 +204,88 @@ pub(super) fn meet_step(
         ))
 }
 
-/// How a teammate works: a built-in personality to start from. `left` is
-/// Back and `right` finishes the step.
-pub(super) fn work_step(s: &Ui, look: &Look, bot_id: &str, left: El, right: El) -> El {
+/// "Start with what another bot knows about you": the bot whose owner
+/// profile a new
+/// teammate starts with, copied once, or nothing. Shown only while other
+/// bots exist; the first one is chosen until the owner picks another.
+fn knows(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> Option<El> {
+    if s.model.bots.is_empty() {
+        return None;
+    }
+    let t = &look.theme;
+    // The handler outlives this frame, so it owns its copy of the choices.
+    let choices = owner_from_choices(&s.model.bots);
+    let names: Vec<&str> = choices.iter().map(|(_, label)| label.as_str()).collect();
+    // Found by the bot's id, never by its name.
+    let current = choices
+        .iter()
+        .find(|(id, _)| *id == s.profile.owner_from)
+        .map_or(KNOWS_NOTHING, |(_, label)| label.as_str());
+    // As wide as the card, which a narrow window makes narrower.
+    let width = (s.workspace_width - 48.0).clamp(220.0, 440.0);
+    let select = Select::new("rd-teammate-owner-from", &names)
+        .label(KNOWS_LABEL)
+        .appearance(SelectAppearance::Field)
+        .width(width)
+        .current(Some(current))
+        .open(s.choosing_owner_from)
+        .disabled(s.model.creating_bot)
+        .on_toggle(|s: &mut Ui| s.choosing_owner_from = !s.choosing_owner_from)
+        .on_close(|s: &mut Ui| s.choosing_owner_from = false)
+        .on_choose(move |s: &mut Ui, chosen: &str, _: &mut Tx| {
+            // Each option's text is unique (see `owner_from_choices`), so
+            // it names one bot id, or none.
+            if let Some((id, _)) = choices.iter().find(|(_, label)| label == chosen) {
+                s.profile.owner_from = id.clone();
+            }
+            s.choosing_owner_from = false;
+        })
+        .build(&look.kit, overlays);
+    Some(
+        col()
+            .key("rd-teammate-owner-from-field")
+            .w_full()
+            .mt(8.0)
+            .gap(6.0)
+            .child(field_label(t, KNOWS_LABEL))
+            .child(select)
+            .child(
+                text("Your name, time zone and a few lines about you, copied once. Each bot keeps its own from then on.")
+                    .font(font(12.0, 400.0))
+                    .color(t.faint)
+                    .wrap(),
+            ),
+    )
+}
+
+/// The copy choices as `(bot id, option text)`: "Nothing" first, then
+/// each bot by name, as the web lists them by id. The kit's `Select` hands
+/// back only an option's text, so text that repeats an earlier option's,
+/// such as a bot named "Nothing", gets zero-width spaces after it: it reads
+/// the same and still picks its own bot.
+pub(crate) fn owner_from_choices(bots: &[BotProfile]) -> Vec<(Option<String>, String)> {
+    let mut choices: Vec<(Option<String>, String)> = vec![(None, KNOWS_NOTHING.to_owned())];
+    for bot in bots {
+        let mut label = bot.name.clone();
+        while choices.iter().any(|(_, taken)| *taken == label) {
+            label.push('\u{200B}');
+        }
+        choices.push((Some(bot.id.clone()), label));
+    }
+    choices
+}
+
+/// How a teammate works: a built-in personality to start from, and for a
+/// new one, what it knows of the owner (`knows`). `left` is Back and
+/// `right` finishes the step.
+pub(super) fn work_step(
+    s: &Ui,
+    look: &Look,
+    bot_id: &str,
+    knows: Option<El>,
+    left: El,
+    right: El,
+) -> El {
     let t = &look.theme;
     let name = s.profile.name.text.trim().to_owned();
     let current = s.profile.personality.text.trim().to_owned();
@@ -261,6 +350,7 @@ pub(super) fn work_step(s: &Ui, look: &Look, bot_id: &str, left: El, right: El) 
                 .color(t.muted_foreground),
         );
     }
+    body = body.children(knows);
     if let Some(error) = &s.model.profile_error {
         body = body.child(
             text(error.clone())

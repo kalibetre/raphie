@@ -7,7 +7,6 @@ import { redirectToSignIn, sessionEnded } from "./session";
 const INSTALL_PATHS = [
   "/api/bots",
   "/api/web/",
-  "/api/owner",
   "/api/install",
   "/api/diagnostics/",
 ];

@@ -18,12 +18,11 @@ import { EMPTY_OWNER } from "../domain/owner.ts";
 import { PERSONALITY_PRESETS, presetOf } from "../domain/personalities.ts";
 
 /**
- * What a bot may change by itself until the owner says otherwise: every bot
- * its own personality and skills, and only the first bot the owner's
- * profile.
+ * What a bot may change by itself until the owner says otherwise: its own
+ * personality, owner profile and skills.
  */
-export function defaultSelfUpdates(first: boolean): SelfUpdates {
-  return { personality: true, owner: first, skills: true };
+export function defaultSelfUpdates(): SelfUpdates {
+  return { personality: true, owner: true, skills: true };
 }
 
 /**
@@ -39,7 +38,7 @@ function parse(value: string): BotProfile {
     ...profile,
     replyStyle: replyStyleOf(profile.replyStyle),
     selfUpdates: {
-      ...defaultSelfUpdates(false),
+      ...defaultSelfUpdates(),
       ...profile.selfUpdates,
     },
     instructions: withRules(profile.instructions ?? "", rules ?? []),
@@ -47,10 +46,11 @@ function parse(value: string): BotProfile {
 }
 
 /**
- * The owner profile as kept. Rules and instructions for every bot saved
- * before Raphie's became fixed are left where they were and not read.
+ * An owner profile as kept. Rules and instructions for every bot saved
+ * before Raphie's became fixed, and the every-bot instructions once read back
+ * with it, are left where they were and not read.
  */
-type StoredOwner = Omit<OwnerProfile, "everyBotInstructions"> & {
+type StoredOwner = OwnerProfile & {
   rules?: string[];
   instructions?: string | null;
 };
@@ -77,7 +77,7 @@ export class BotProfileStore {
       "CREATE TABLE IF NOT EXISTS bot_deletions (id TEXT PRIMARY KEY)",
     );
     this.db.exec(
-      "CREATE TABLE IF NOT EXISTS owner_profile (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS bot_owners (id TEXT PRIMARY KEY, value TEXT NOT NULL)",
     );
     // Profiles saved before the personality had its own name kept it as
     // `soul`; rename it in place, current profile and revisions alike.
@@ -92,6 +92,7 @@ export class BotProfileStore {
       "CREATE TABLE IF NOT EXISTS first_bot (id INTEGER PRIMARY KEY CHECK (id = 1))",
     );
     this.moveRulesIntoInstructions();
+    this.shareOutOwner();
   }
 
   /** Whether bot `id` is kept, even while it is being deleted. */
@@ -152,10 +153,7 @@ export class BotProfileStore {
     return {
       ...input,
       replyStyle: replyStyleOf(input.replyStyle),
-      selfUpdates: {
-        ...defaultSelfUpdates(this.empty()),
-        ...input.selfUpdates,
-      },
+      selfUpdates: { ...defaultSelfUpdates(), ...input.selfUpdates },
       instructions: cleanInstructions(input.instructions ?? ""),
       changedBy: "owner",
       preset: presetOf(input.personality),
@@ -246,29 +244,26 @@ export class BotProfileStore {
     return next;
   }
 
-  /** The owner as every bot knows them; empty until they say something. */
-  owner(): OwnerProfile {
+  /** The owner as bot `id` knows them; empty until they say something. */
+  owner(id: string): OwnerProfile {
+    this.read(id);
     const row = this.db
-      .query<{ value: string }, []>("SELECT value FROM owner_profile")
-      .get();
+      .query<{ value: string }, [string]>(
+        "SELECT value FROM bot_owners WHERE id=?",
+      )
+      .get(id);
     if (!row) return EMPTY_OWNER;
     const { name, callMe, timeZone, about, updatedAt } = {
       ...EMPTY_OWNER,
       ...(JSON.parse(row.value) as StoredOwner),
     };
-    return {
-      name,
-      callMe,
-      timeZone,
-      about,
-      everyBotInstructions: EMPTY_OWNER.everyBotInstructions,
-      updatedAt,
-    };
+    return { name, callMe, timeZone, about, updatedAt };
   }
 
-  saveOwner(input: SaveOwnerProfile): OwnerProfile {
+  saveOwner(id: string, input: SaveOwnerProfile): OwnerProfile {
+    this.read(id);
     // Fields are picked, so a whole profile sent back stores only these.
-    const owner: StoredOwner = {
+    const owner: OwnerProfile = {
       name: input.name,
       callMe: input.callMe,
       timeZone: input.timeZone,
@@ -277,10 +272,29 @@ export class BotProfileStore {
     };
     this.db
       .query(
-        "INSERT INTO owner_profile(id,value) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
+        "INSERT INTO bot_owners(id,value) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
       )
-      .run(JSON.stringify(owner));
-    return this.owner();
+      .run(id, JSON.stringify(owner));
+    return this.owner(id);
+  }
+
+  /**
+   * The one owner profile every bot once shared becomes each bot's own, once:
+   * every bot then starts from the same copy.
+   */
+  private shareOutOwner() {
+    const shared = this.db
+      .query<{ name: string }, []>(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='owner_profile'",
+      )
+      .get();
+    if (!shared) return;
+    this.db.transaction(() => {
+      this.db.exec(
+        "INSERT OR IGNORE INTO bot_owners(id,value) SELECT bot_profiles.id, owner_profile.value FROM bot_profiles, owner_profile",
+      );
+      this.db.exec("DROP TABLE owner_profile");
+    })();
   }
 
   /**
@@ -357,16 +371,14 @@ export class BotProfileStore {
           const value = JSON.stringify({
             ...stored,
             id: to,
-            selfUpdates: {
-              ...defaultSelfUpdates(from === "default"),
-              ...stored.selfUpdates,
-            },
+            selfUpdates: { ...defaultSelfUpdates(), ...stored.selfUpdates },
           });
           this.db
             .query(`UPDATE ${table} SET id=?, value=? WHERE rowid=?`)
             .run(to, value, row.rowid);
         }
       }
+      this.db.query("UPDATE bot_owners SET id=? WHERE id=?").run(to, from);
       this.db.query("DELETE FROM bot_moves WHERE from_id=?").run(from);
     })();
   }
@@ -374,6 +386,7 @@ export class BotProfileStore {
   finishDeletion(id: string) {
     this.db.transaction(() => {
       this.db.query("DELETE FROM bot_revisions WHERE id=?").run(id);
+      this.db.query("DELETE FROM bot_owners WHERE id=?").run(id);
       this.db.query("DELETE FROM bot_profiles WHERE id=?").run(id);
       this.db.query("DELETE FROM bot_deletions WHERE id=?").run(id);
     })();

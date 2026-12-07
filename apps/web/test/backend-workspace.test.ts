@@ -259,7 +259,8 @@ test("a bot's requests go under its prefix, and the install's own routes stay wh
       "/api/bots/research/settings",
       "/api/bots",
       "/api/bots/personalities",
-      "/api/owner",
+      // Each bot knows the owner its own way.
+      "/api/bots/research/owner",
       "/api/install",
       "/api/diagnostics/traces",
     ]);

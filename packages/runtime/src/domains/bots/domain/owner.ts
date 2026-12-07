@@ -1,14 +1,11 @@
 import type { OwnerProfile, SelfUpdates } from "@raphie/contracts";
 
-import { EVERY_BOT_INSTRUCTIONS } from "./instructions.ts";
-
 /** Before the owner says anything about themselves. */
 export const EMPTY_OWNER: OwnerProfile = {
   name: "",
   callMe: "",
   timeZone: "",
   about: "",
-  everyBotInstructions: EVERY_BOT_INSTRUCTIONS,
   updatedAt: null,
 };
 
@@ -23,7 +20,7 @@ export function knownTimeZone(zone: string) {
 }
 
 /**
- * The owner, as every bot's instructions describe them. Empty when the
+ * The owner, as a bot's instructions describe them. Empty when the
  * owner has said nothing, so a bot is told nothing.
  */
 export function ownerInstructions(owner: OwnerProfile) {
