@@ -16,7 +16,7 @@ use crate::view::Look;
 use crate::widgets::{Kind, Size, button, centered, pressable};
 
 /// The widest a Settings page gets, padding included.
-const PAGE_WIDTH: f32 = 808.0;
+pub(super) const PAGE_WIDTH: f32 = 808.0;
 
 /// Whose settings a page changes: one bot's, or the whole app's.
 pub enum Scope<'a> {

@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./projections": "./src/sessions/projections.ts",
-    "./ui-blocks": "./src/sessions/ui-blocks.ts"
+    "./ui-blocks": "./src/sessions/ui-blocks.ts",
+    "./install": "./src/settings/install.ts"
   },
   "scripts": {
     "check": "tsc --noEmit"

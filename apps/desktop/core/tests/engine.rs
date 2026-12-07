@@ -2698,3 +2698,50 @@ fn the_runtime_says_its_name_at_sign_in_and_follows_a_rename() {
     driver.model.origin = Some(raphie_core::origin::Origin::parse("http://127.0.0.1:1").unwrap());
     assert_eq!(driver.model.runtime_name(), None);
 }
+
+#[test]
+fn a_rename_made_elsewhere_or_missed_at_sign_in_arrives_with_the_next_check() {
+    let host = FakeHost::start();
+    // Down at sign-in: the name cannot be had then.
+    host.with(|h| h.runtime_down = true);
+    let config = EngineConfig {
+        reach_every: std::time::Duration::from_millis(20),
+        ..support::fast_config()
+    };
+    let mut driver = Driver::with_config(Arc::new(MemoryStore::new()), config);
+    driver.send(Command::Connect {
+        origin: host.origin.clone(),
+    });
+    driver.until("signed in", |m, _| m.auth == AuthState::SignedIn);
+    assert_eq!(driver.model.runtime_name(), None);
+
+    host.with(|h| h.runtime_down = false);
+    driver.until("the name, once back", |m, _| {
+        m.runtime_name() == Some("homelab")
+    });
+
+    // Renamed in another client.
+    host.with(|h| h.runtime_name = Some("attic".into()));
+    driver.until("the new name", |m, _| m.runtime_name() == Some("attic"));
+}
+
+#[test]
+fn a_rename_answered_after_leaving_that_runtime_is_ignored() {
+    let host = FakeHost::start();
+    let (mut driver, _) = signed_in(&host);
+    driver.until("the runtime's name", |m, _| m.runtime_name().is_some());
+    driver.model.renaming_runtime = true;
+    driver.model.apply(Event::RuntimeRenamed {
+        origin: raphie_core::origin::Origin::parse("http://127.0.0.1:1").unwrap(),
+        settings: raphie_core::contracts::InstallSettings {
+            telemetry_enabled: true,
+            name: "elsewhere".into(),
+        },
+    });
+    assert_eq!(driver.model.runtime_name(), Some("homelab"));
+    assert!(
+        driver.model.install.is_none()
+            || driver.model.install.as_ref().unwrap().name != "elsewhere"
+    );
+    assert!(!driver.model.renaming_runtime);
+}

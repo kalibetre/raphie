@@ -1029,12 +1029,16 @@ fn the_account_page_renames_the_runtime() {
     assert_eq!(rt.state.runtime_name.text, "  Home lab ", "the draft stays");
 
     // Saved: the field shows the new name, and Save has nothing to do.
+    let origin = rt.state.model.origin.clone().unwrap();
     deliver(
         &mut rt,
-        Event::RuntimeRenamed(InstallSettings {
-            telemetry_enabled: true,
-            name: "Home lab".into(),
-        }),
+        Event::RuntimeRenamed {
+            origin,
+            settings: InstallSettings {
+                telemetry_enabled: true,
+                name: "Home lab".into(),
+            },
+        },
     );
     assert_eq!(rt.state.runtime_name.text, "Home lab");
     assert!(!rt.state.can_rename_runtime());
@@ -8300,4 +8304,18 @@ fn where_the_bots_run_is_the_runtimes_own_name() {
     settle(&mut rt);
     let text = screen_text(&rt);
     assert!(text.contains("Running on homelab"), "{text}");
+}
+
+#[test]
+fn the_runtime_name_stacks_when_the_navigation_leaves_its_text_too_little_room() {
+    let stacked = |size: (f32, f32)| {
+        let rt = render_sized(scenes::settings_account, false, size);
+        let input = element(&rt, "rd-runtime-name").rect;
+        let row = element(&rt, "rd-account-runtime-name").rect;
+        input[1] > row[1] + 30.0
+    };
+    // Beside the navigation in a mid-sized window: under the text.
+    assert!(stacked((900.0, 900.0)));
+    // With room to spare: beside it.
+    assert!(!stacked((1280.0, 900.0)));
 }

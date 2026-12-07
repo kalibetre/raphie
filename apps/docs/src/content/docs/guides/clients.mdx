@@ -57,7 +57,7 @@ Read state is shared through the runtime: whatever any client has read counts as
 | Version and update check         | Version under Appearance | About page, checks GitHub for new releases | No                           |
 | UI plugins                       | Yes                      | No                                         | No                           |
 
-A runtime is named after its machine, such as `homelab`, so you can tell where each bot runs. Change the name in **Settings → Account → This runtime**. It belongs to the runtime, so every client paired with it shows the new name.
+A runtime is named after its machine, such as `homelab`, so you can tell where each bot runs. Change the name in **Settings → Account → This runtime**. It belongs to the runtime, so every client paired with it shows the new name: at once in the client you renamed it from, and within half a minute in the others. A machine known only by its address, such as `192.168.1.20`, starts with the whole address.
 
 Recovering a lost admin password is not done from any client: run `raphie auth recover` on the Raphie machine. See [authentication](/operate/authentication/).
 

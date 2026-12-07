@@ -244,13 +244,14 @@ impl ApiClient {
     // ----- Reads -----
 
     /// Asks the runtime, through the web host, whether it is running: the
-    /// same `/api/runtime` that `raphie status` asks.
-    pub async fn reach(&self) -> Result<(), ApiError> {
+    /// same `/api/runtime` that `raphie status` asks. Returns what it says
+    /// about itself, or `None` when its answer cannot be read.
+    pub async fn reach(&self) -> Result<Option<RuntimeInfo>, ApiError> {
         let request = self
             .authorized(self.http.get(self.origin.url("/api/runtime")))
             .timeout(REACH_TIMEOUT);
-        check(request.send().await.map_err(network)?).await?;
-        Ok(())
+        let response = check(request.send().await.map_err(network)?).await?;
+        Ok(response.json().await.ok())
     }
 
     /// The release the signed-in Raphie runs, such as `v0.0.5`, or

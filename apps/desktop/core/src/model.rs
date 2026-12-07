@@ -233,7 +233,11 @@ pub enum Event {
         message: String,
     },
     /// The runtime was renamed; these are the install's settings afterwards.
-    RuntimeRenamed(InstallSettings),
+    /// The runtime at `origin` took a new name.
+    RuntimeRenamed {
+        origin: Origin,
+        settings: InstallSettings,
+    },
     RuntimeRenameFailed {
         message: String,
     },
@@ -1432,7 +1436,11 @@ impl Model {
                 self.setting_telemetry = false;
                 self.telemetry_error = Some(message);
             }
-            Event::RuntimeRenamed(settings) => {
+            // A late answer from a runtime this app has since left.
+            Event::RuntimeRenamed { origin, .. } if self.origin.as_ref() != Some(&origin) => {
+                self.renaming_runtime = false;
+            }
+            Event::RuntimeRenamed { settings, .. } => {
                 self.renaming_runtime = false;
                 self.rename_runtime_error = None;
                 self.install_failed = false;

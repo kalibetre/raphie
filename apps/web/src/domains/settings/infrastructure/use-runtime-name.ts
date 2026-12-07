@@ -1,7 +1,10 @@
-import type { InstallSettings } from "@raphie/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
 import { useBackend } from "../../../infrastructure/http/backend-context";
+import {
+  installSettingsQuery,
+  saveInstallSettings,
+} from "./install-settings-query";
 
 /**
  * What the runtime is called where its bots are listed. It is one of the
@@ -10,24 +13,9 @@ import { useBackend } from "../../../infrastructure/http/backend-context";
 export function useRuntimeName() {
   const { backend } = useBackend();
   const client = backend.queries;
-  const query = useQuery(
-    {
-      queryKey: ["install-settings"],
-      queryFn: () => backend.api<InstallSettings>("/api/install"),
-      retry: false,
-    },
-    client,
-  );
+  const query = useQuery(installSettingsQuery(backend), client);
   const rename = useMutation(
-    {
-      mutationFn: (name: string) =>
-        backend.api<InstallSettings>("/api/install", { name }),
-      onSuccess: (settings) => {
-        client.setQueryData(["install-settings"], settings);
-        // What the runtime says about itself carries the name too.
-        void client.invalidateQueries({ queryKey: ["install-runtime"] });
-      },
-    },
+    { mutationFn: (name: string) => saveInstallSettings(backend, { name }) },
     client,
   );
   return { ...query, name: query.data?.name, rename };

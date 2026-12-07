@@ -13,14 +13,14 @@ use rune::{El, Tx, col, row, text};
 use super::parts::{Scope, alert_with, group, page, setting, setting_with};
 use crate::icons;
 use crate::sections::Page;
-use crate::state::Ui;
+use crate::state::{RUNTIME_NAME_LIMIT, Ui};
 use crate::theme::{Theme, font};
 use crate::view::Look;
 use crate::widgets::{Field, Kind, Size, button, pressable, text_field};
 
 /// How wide the name field and its Save button get beside the row's text
 /// (the web's `.runtime-name-field`, 320px).
-const NAME_FIELD_WIDTH: f32 = 280.0;
+const NAME_FIELD_WIDTH: f32 = 320.0;
 
 pub fn account(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
@@ -148,8 +148,28 @@ fn runtime_name(s: &Ui, t: &Theme) -> El {
     )
 }
 
-/// The Name row: the field and Save beside the row's text or, in a narrow
-/// window, under it.
+/// Whether the Name row's text would have too little room beside the field
+/// and Save: in a narrow window, or a page squeezed by the navigation (the
+/// web's `.runtime-name-form` container query).
+fn name_row_tight(s: &Ui) -> bool {
+    if s.narrow() {
+        return true;
+    }
+    if s.workspace_width <= 0.0 {
+        return false;
+    }
+    let nav = if s.roster_open {
+        super::nav::WIDTH
+    } else {
+        0.0
+    };
+    // The page's padding, then the row's.
+    let page = (s.workspace_width - nav).min(super::parts::PAGE_WIDTH) - 88.0;
+    page - 36.0 - NAME_FIELD_WIDTH - 16.0 < 200.0
+}
+
+/// The Name row: the field and Save beside the row's text or, when that
+/// leaves the text too little room, under it.
 fn name_form(s: &Ui, t: &Theme) -> El {
     let renaming = s.model.renaming_runtime;
     let description = match &s.model.rename_runtime_error {
@@ -159,10 +179,12 @@ fn name_form(s: &Ui, t: &Theme) -> El {
             .font(font(12.5, 400.0))
             .color(t.error)
             .wrap(),
-        None => text("Starts as this machine’s name. Up to 40 characters.")
-            .font(font(12.5, 400.0))
-            .color(t.muted_foreground)
-            .wrap(),
+        None => text(format!(
+            "Starts as this machine’s name. Up to {RUNTIME_NAME_LIMIT} characters."
+        ))
+        .font(font(12.5, 400.0))
+        .color(t.muted_foreground)
+        .wrap(),
     };
     let field = text_field(
         t,
@@ -194,7 +216,7 @@ fn name_form(s: &Ui, t: &Theme) -> El {
         .center_y()
         .child(row().grow(1.0).min_w(0.0).child(field))
         .child(save);
-    if s.narrow() {
+    if name_row_tight(s) {
         col()
             .w_full()
             .px(18.0)

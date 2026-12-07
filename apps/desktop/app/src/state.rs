@@ -187,7 +187,7 @@ impl Default for ModelsView {
 const SEARCH_PAUSE: f64 = 0.3;
 
 /// The longest name a runtime takes, as the runtime checks it
-/// (`packages/runtime/src/domains/settings/infrastructure/install-settings.ts`).
+/// (`MAX_RUNTIME_NAME` in `packages/contracts/src/settings/install.ts`).
 pub const RUNTIME_NAME_LIMIT: usize = 40;
 
 /// How often the MCP page asks again how its connections are doing,

@@ -4,16 +4,20 @@ import { hostname } from "node:os";
 import { dirname } from "node:path";
 
 import type { InstallSettings, UpdateInstallSettings } from "@raphie/contracts";
-
-/** The most a runtime's name may be, so it fits beside a bot's. */
-export const MAX_RUNTIME_NAME = 40;
+import { MAX_RUNTIME_NAME } from "@raphie/contracts/install";
 
 /**
  * A runtime's name until the owner gives it one: its machine's, without the
- * network's suffix, so "homelab.tail1234.ts.net" is "homelab".
+ * network's suffix, so "homelab.tail1234.ts.net" is "homelab". A machine
+ * known only by its address keeps all of it, since "192" names nothing.
  */
 export function machineName(host: string) {
-  return host.split(".")[0]!.trim().slice(0, MAX_RUNTIME_NAME) || "Raphie";
+  const trimmed = host.trim();
+  const name = /^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed)
+    ? trimmed
+    : trimmed.split(".")[0]!.trim();
+  // Counted in characters, so an emoji is never cut in half.
+  return Array.from(name).slice(0, MAX_RUNTIME_NAME).join("") || "Raphie";
 }
 
 /**

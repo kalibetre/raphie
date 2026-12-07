@@ -1101,12 +1101,24 @@ impl Engine {
         let every = self.config.reach_every;
         self.reach = Some(Task::spawn(async move {
             let mut last = Reach::Up;
+            // The name sign-in fetched; a rename anywhere shows up here.
+            let mut name = None;
             loop {
                 sleep(every).await;
-                let Some(reach) = reach_of(api.reach().await) else {
+                let answer = api.reach().await;
+                let Some(reach) = reach_of(&answer) else {
                     let _ = inbox.send(Input::Expired);
                     return;
                 };
+                if let Ok(Some(info)) = answer
+                    && name.as_ref() != Some(&info.name)
+                {
+                    name = Some(info.name.clone());
+                    emit.emit(Event::RuntimeInfo {
+                        origin: api.origin().clone(),
+                        info,
+                    });
+                }
                 if reach != last {
                     // Back after a stop: perhaps updated meanwhile.
                     if reach == Reach::Up {
@@ -1124,10 +1136,17 @@ impl Engine {
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
-            match reach_of(api.reach().await) {
+            let answer = api.reach().await;
+            match reach_of(&answer) {
                 Some(reach) => {
                     if reach == Reach::Up {
                         tell_host_version(&emit, &api);
+                    }
+                    if let Ok(Some(info)) = answer {
+                        emit.emit(Event::RuntimeInfo {
+                            origin: api.origin().clone(),
+                            info,
+                        });
                     }
                     emit.emit(Event::Reach(reach));
                 }
@@ -2221,7 +2240,10 @@ impl Engine {
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
             match api.rename_runtime(&name).await {
-                Ok(settings) => emit.emit(Event::RuntimeRenamed(settings)),
+                Ok(settings) => emit.emit(Event::RuntimeRenamed {
+                    origin: api.origin().clone(),
+                    settings,
+                }),
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }
@@ -3131,12 +3153,12 @@ fn tell_host_version(emit: &Emitter, api: &ApiClient) {
     });
 }
 
-fn reach_of(result: Result<(), ApiError>) -> Option<Reach> {
+fn reach_of<T>(result: &Result<T, ApiError>) -> Option<Reach> {
     match result {
         Err(ApiError::Unauthenticated) => None,
-        Err(ApiError::Network(error)) => Some(Reach::Unreachable(error)),
-        Err(ApiError::Rejected { status, message }) if status >= 500 => {
-            Some(Reach::RuntimeDown(message))
+        Err(ApiError::Network(error)) => Some(Reach::Unreachable(error.clone())),
+        Err(ApiError::Rejected { status, message }) if *status >= 500 => {
+            Some(Reach::RuntimeDown(message.clone()))
         }
         Err(ApiError::Locked) => Some(Reach::RuntimeDown(ApiError::Locked.to_string())),
         _ => Some(Reach::Up),
@@ -3180,7 +3202,7 @@ mod tests {
     fn a_check_is_down_only_when_nothing_or_no_runtime_answers() {
         let network = ApiError::Network("connection refused".into());
         assert_eq!(
-            reach_of(Err(network)),
+            reach_of::<()>(&Err(network)),
             Some(Reach::Unreachable("connection refused".into()))
         );
         let unavailable = ApiError::Rejected {
@@ -3188,16 +3210,16 @@ mod tests {
             message: "The runtime is unavailable. Please retry.".into(),
         };
         assert!(matches!(
-            reach_of(Err(unavailable)),
+            reach_of::<()>(&Err(unavailable)),
             Some(Reach::RuntimeDown(_))
         ));
         // An older host without the route still answered.
         assert_eq!(
-            reach_of(Err(ApiError::NotFound("no".into()))),
+            reach_of::<()>(&Err(ApiError::NotFound("no".into()))),
             Some(Reach::Up)
         );
-        assert_eq!(reach_of(Ok(())), Some(Reach::Up));
-        assert_eq!(reach_of(Err(ApiError::Unauthenticated)), None);
+        assert_eq!(reach_of(&Ok(())), Some(Reach::Up));
+        assert_eq!(reach_of::<()>(&Err(ApiError::Unauthenticated)), None);
     }
 
     #[test]

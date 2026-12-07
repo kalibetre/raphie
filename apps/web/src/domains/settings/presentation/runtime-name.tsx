@@ -1,12 +1,10 @@
+import { MAX_RUNTIME_NAME } from "@raphie/contracts/install";
 import { type FormEvent, useState } from "react";
 
 import { Button } from "../../../shared/ui/button";
 import { Input } from "../../../shared/ui/input";
 import { useRuntimeName } from "../infrastructure/use-runtime-name";
 import { Group, Row } from "./settings-group";
-
-/** The longest name a runtime takes, as the runtime checks it. */
-const MAX_NAME = 40;
 
 /** Settings → Account: what this runtime is called beside its bots. */
 export function RuntimeName() {
@@ -42,7 +40,7 @@ function NameForm({ saved }: { saved: string }) {
   }
 
   return (
-    <form onSubmit={submit}>
+    <form className="runtime-name-form" onSubmit={submit}>
       <Row
         title="Name"
         description={
@@ -51,7 +49,7 @@ function NameForm({ saved }: { saved: string }) {
               {runtime.rename.error.message}
             </span>
           ) : (
-            "Starts as this machine’s name. Up to 40 characters."
+            `Starts as this machine’s name. Up to ${MAX_RUNTIME_NAME} characters.`
           )
         }
       >
@@ -59,7 +57,7 @@ function NameForm({ saved }: { saved: string }) {
           <Input
             aria-label="Runtime name"
             value={draft}
-            maxLength={MAX_NAME}
+            maxLength={MAX_RUNTIME_NAME}
             onChange={(event) => setDraft(event.target.value)}
           />
           <Button

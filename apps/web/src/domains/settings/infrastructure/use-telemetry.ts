@@ -1,30 +1,21 @@
-import type { InstallSettings } from "@raphie/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
 import { useBackend } from "../../../infrastructure/http/backend-context";
+import {
+  installSettingsQuery,
+  saveInstallSettings,
+} from "./install-settings-query";
 
 /** Trace collection is one switch for the whole install, owned by no bot. */
-const path = "/api/install";
-
 export function useTelemetry() {
   const { backend } = useBackend();
   // Install-wide, so it survives bot changes.
   const client = backend.queries;
-  const query = useQuery(
-    {
-      queryKey: ["install-settings"],
-      queryFn: () => backend.api<InstallSettings>(path),
-      retry: false,
-    },
-    client,
-  );
+  const query = useQuery(installSettingsQuery(backend), client);
   const update = useMutation(
     {
       mutationFn: (telemetryEnabled: boolean) =>
-        backend.api<InstallSettings>(path, { telemetryEnabled }),
-      onSuccess: (settings) => {
-        client.setQueryData(["install-settings"], settings);
-      },
+        saveInstallSettings(backend, { telemetryEnabled }),
     },
     client,
   );
