@@ -186,6 +186,22 @@ confirmed fact unless explicitly retained as such.
 **Channel**: An external messaging platform through which the owner communicates
 with Raphie, such as Discord or Telegram.
 
+**Runtime**: One running Raphie install on one of the owner's machines,
+which runs bots and does their work. A bot runs on exactly one runtime, which
+keeps all of that bot's state.
+_Avoid_: Server, node or host as names for it; runtime as a synonym for a bot.
+
+**Linked runtime**: Another runtime of the owner's that this one is joined
+with as an equal. Each shows every bot of the runtimes it's linked with, so
+the owner can reach every bot through whichever runtime is up. Neither is in
+charge of the other. Linking is the owner's decision, made on both machines.
+_Avoid_: Hub, primary, remote; peer outside of describing how linked runtimes relate.
+
+**Offline** (of a bot): The bot's runtime can't be reached from the runtime
+the owner is using. The bot is listed but can't be talked to there; on its
+own runtime it carries on as usual.
+_Avoid_: Stopped or disabled, which are the owner's choices.
+
 **Client**: An application through which the owner interacts with Raphie, such as
 the web workspace, a desktop application, or a CLI.
 
