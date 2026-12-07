@@ -328,12 +328,18 @@ pub enum Command {
         source: SkillSource,
         replace: bool,
     },
-    /// Load who every bot is talking to.
-    LoadOwner,
-    /// Save who every bot is talking to.
+    /// Load what a bot knows about the owner.
+    LoadOwner {
+        bot_id: String,
+    },
+    /// Save what a bot knows about the owner.
     SaveOwner {
+        bot_id: String,
         owner: SaveOwnerProfile,
     },
+    /// Load what the backend's runtime says about itself, such as
+    /// Raphie's built-in instructions. One answer serves every bot of that backend.
+    LoadRuntimeInfo,
     /// Load a bot's sandbox settings, provider, limits and usage.
     LoadSandbox {
         bot_id: String,
@@ -891,8 +897,9 @@ impl Engine {
                 source,
                 replace,
             } => self.change_skill(bot_id, SkillChange::Import { source, replace }),
-            Command::LoadOwner => self.load_owner(),
-            Command::SaveOwner { owner } => self.save_owner(owner),
+            Command::LoadOwner { bot_id } => self.load_owner(bot_id),
+            Command::SaveOwner { bot_id, owner } => self.save_owner(bot_id, owner),
+            Command::LoadRuntimeInfo => self.load_runtime_info(),
             Command::LoadSandbox { bot_id } => self.load_sandbox(bot_id),
             Command::SaveSandbox { bot_id, update } => self.save_sandbox(bot_id, update),
             Command::LoadTraces { hours } => self.load_traces(hours),
@@ -2010,38 +2017,61 @@ impl Engine {
         });
     }
 
-    fn load_owner(&mut self) {
+    fn load_owner(&mut self, bot_id: String) {
         let Some(api) = self.api.clone() else {
             return;
         };
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
-            match api.owner().await {
-                Ok(owner) => emit.emit(Event::Owner(owner)),
+            match api.owner(&bot_id).await {
+                Ok(owner) => emit.emit(Event::Owner { bot_id, owner }),
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }
                 Err(error) => emit.emit(Event::OwnerFailed {
+                    bot_id,
                     message: error.to_string(),
                 }),
             }
         });
     }
 
-    fn save_owner(&mut self, owner: SaveOwnerProfile) {
+    fn load_runtime_info(&mut self) {
         let Some(api) = self.api.clone() else {
             return;
         };
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
-            match api.save_owner(&owner).await {
-                Ok(owner) => emit.emit(Event::OwnerSaved(owner)),
+            match api.runtime_info().await {
+                Ok(info) => emit.emit(Event::RuntimeInfo {
+                    origin: api.origin().clone(),
+                    info,
+                }),
+                Err(ApiError::Unauthenticated) => {
+                    let _ = inbox.send(Input::Expired);
+                }
+                // Read-only and optional: the Profile page leaves it out.
+                Err(_) => {}
+            }
+        });
+    }
+
+    fn save_owner(&mut self, bot_id: String, owner: SaveOwnerProfile) {
+        let Some(api) = self.api.clone() else {
+            return;
+        };
+        let emit = self.emit.clone();
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            match api.save_owner(&bot_id, &owner).await {
+                Ok(owner) => emit.emit(Event::OwnerSaved { bot_id, owner }),
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }
                 Err(error) => emit.emit(Event::OwnerSaveFailed {
+                    bot_id,
                     message: error.to_string(),
                 }),
             }

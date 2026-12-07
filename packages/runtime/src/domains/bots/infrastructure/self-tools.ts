@@ -34,7 +34,7 @@ const text = (value: string, isError = false) => ({
 
 /**
  * `update_personality`, `update_owner_profile` and `update_instructions`:
- * a bot changing its own personality, what every bot knows about the owner,
+ * a bot changing its own personality, what it knows about the owner,
  * or the instructions it and every bot follow. Each is allowed per bot in
  * its profile; a change is saved at once and the owner can undo it.
  */
@@ -75,7 +75,7 @@ export function createSelfTools(self: SelfProfile) {
       defineTool({
         name: "update_owner_profile",
         description:
-          "Save what you have learned about the owner: their name, what to call them, their IANA time zone (such as Africa/Addis_Ababa) or a few lines about them. Send only the fields that change. Every bot reads this profile. Save only what the owner told you or clearly confirmed, never guesses.",
+          "Save what you have learned about the owner: their name, what to call them, their IANA time zone (such as Africa/Addis_Ababa) or a few lines about them. Send only the fields that change. Only you read this profile; other bots keep their own. Save only what the owner told you or clearly confirmed, never guesses.",
         parameters: obj({
           name: opt(str({ maxLength: 80 })),
           callMe: opt(str({ maxLength: 40 })),
@@ -111,7 +111,9 @@ export function createSelfTools(self: SelfProfile) {
             about: args.about?.trim() ?? owner.about,
           };
           self.saveOwner(next);
-          return text("Saved. Every bot sees it from its next message.");
+          return text(
+            "Saved. You read it from your next message; other bots keep their own.",
+          );
         },
       }),
       defineTool({

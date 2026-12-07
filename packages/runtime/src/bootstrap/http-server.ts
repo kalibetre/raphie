@@ -4,7 +4,7 @@ import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 import { webOrigins } from "../../../../shared/web-origins.ts";
-import { ownerRoutes } from "../domains/bots/presentation/http/owner-routes.ts";
+import { BUILT_IN_INSTRUCTIONS } from "../domains/bots/domain/instructions.ts";
 import { botRoutes } from "../domains/bots/presentation/http/routes.ts";
 import {
   noTraces,
@@ -146,10 +146,12 @@ export async function startServer(
     // Whether the runtime answers, and for which install: `raphie status`,
     // the service's health check and the desktop app ask it.
     app.get("/api/runtime", (c) =>
-      c.json(options.identity ? { identity: options.identity } : {}),
+      c.json({
+        ...(options.identity ? { identity: options.identity } : {}),
+        builtInInstructions: BUILT_IN_INSTRUCTIONS,
+      }),
     );
     app.route("/api/bots", botRoutes(bots));
-    app.route("/api/owner", ownerRoutes(bots));
     // Cached routes must not keep a deleted bot's closed runtime alive.
     const scoped = new WeakMap<
       ReturnType<BotHost["runtime"]>,

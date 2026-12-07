@@ -1,7 +1,7 @@
 import type {
   BotProfile,
+  CreateBotProfile,
   PersonalityPreset,
-  SaveBotProfile,
   UpdateBotProfile,
 } from "@raphie/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -36,7 +36,7 @@ export function useBots() {
     },
   });
   const create = useMutation({
-    mutationFn: (input: SaveBotProfile) =>
+    mutationFn: (input: CreateBotProfile) =>
       workspace.api<BotProfile>("/api/bots", input),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["bots"] });

@@ -1,4 +1,4 @@
-//! Settings → MCP tools: what a new connection carries, the checks made
+//! Settings → MCP: what a new connection carries, the checks made
 //! before one is sent, and what can be done to a saved one.
 //!
 //! The limits are the runtime's (`mcp-routes.ts` in

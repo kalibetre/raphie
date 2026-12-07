@@ -787,6 +787,7 @@ fn a_bot_is_created_its_history_read_and_it_is_deleted_only_as_confirmed() {
                 reply_style: Default::default(),
                 self_updates: None,
                 color: None,
+                owner_from: None,
             },
         });
         driver.until("the create", |m, _| !m.creating_bot);
@@ -864,6 +865,7 @@ fn with_no_bots_sign_in_selects_none_and_a_created_bot_can_be_opened() {
             reply_style: Default::default(),
             self_updates: None,
             color: None,
+            owner_from: None,
         },
     });
     driver.until("the create", |m, _| !m.creating_bot);
@@ -1351,18 +1353,23 @@ fn skills_load_save_toggle_import_and_delete() {
 }
 
 #[test]
-fn the_owner_profile_loads_saves_and_reports_a_refusal() {
+fn each_bot_keeps_its_own_owner_profile_and_a_new_bot_can_copy_one() {
     let host = FakeHost::start();
     let (mut driver, _) = signed_in(&host);
-    driver.send(Command::LoadOwner);
-    driver.until("the owner", |m, _| m.owner.is_some());
-    let empty = driver.model.owner.clone().unwrap();
+    driver.send(Command::LoadOwner {
+        bot_id: FIRST_BOT.into(),
+    });
+    driver.until("the owner", |m, _| m.owners.contains_key(FIRST_BOT));
+    let empty = driver.model.owners[FIRST_BOT].clone();
     assert_eq!((empty.name.as_str(), empty.updated_at), ("", None));
 
     let save = |driver: &mut Driver, owner: SaveOwnerProfile| {
-        assert!(driver.model.begin_save_owner());
-        driver.send(Command::SaveOwner { owner });
-        driver.until("the save", |m, _| !m.saving_owner);
+        assert!(driver.model.begin_save_owner(FIRST_BOT));
+        driver.send(Command::SaveOwner {
+            bot_id: FIRST_BOT.into(),
+            owner,
+        });
+        driver.until("the save", |m, _| m.saving_owner.is_empty());
     };
     let owner = |time_zone: &str| SaveOwnerProfile {
         name: "Hana Girma".into(),
@@ -1372,24 +1379,95 @@ fn the_owner_profile_loads_saves_and_reports_a_refusal() {
     };
 
     save(&mut driver, owner("Mars/Olympus"));
-    let error = driver.model.owner_save_error.clone().unwrap_or_default();
+    let error = driver.model.owner_save_error[FIRST_BOT].clone();
     assert!(error.contains("time zone"), "{error}");
-    assert_eq!(driver.model.owner.as_ref().unwrap().name, "");
+    assert!(!driver.model.owner_save_error.contains_key("b-research"));
+    assert_eq!(driver.model.owners[FIRST_BOT].name, "");
 
     save(&mut driver, owner("Africa/Addis_Ababa"));
-    let saved = driver.model.owner.clone().unwrap();
+    let saved = driver.model.owners[FIRST_BOT].clone();
     assert_eq!(saved.time_zone, "Africa/Addis_Ababa");
     assert!(saved.updated_at.is_some());
     assert_eq!(
-        driver.model.owner_message.as_deref(),
-        Some("Saved. Every bot uses it from its next reply.")
+        driver
+            .model
+            .owner_message
+            .get(FIRST_BOT)
+            .map(String::as_str),
+        Some("Saved. Raphie uses it from its next reply.")
     );
-    // The profile belongs to the owner, not a bot: one unscoped path.
+    // The profile is the bot's: read and saved under its own path, and
+    // the install-wide `/api/owner` is never asked.
+    let path = format!("/api/bots/{FIRST_BOT}/owner");
+    let methods: Vec<&str> = host.requests(&path).iter().map(|r| r.method).collect();
+    assert_eq!(methods, ["GET", "PUT", "PUT"]);
+    assert!(host.requests("/api/owner").is_empty());
     host.with(|h| {
-        let body = h.owner.as_ref().unwrap();
+        let body = &h.owners[FIRST_BOT];
         assert_eq!(body["callMe"], "Hana");
         assert_eq!(body["timeZone"], "Africa/Addis_Ababa");
     });
+
+    // Another bot knows nothing of it.
+    driver.send(Command::LoadOwner {
+        bot_id: "b-research".into(),
+    });
+    driver.until("Research's owner", |m, _| {
+        m.owners.contains_key("b-research")
+    });
+    assert_eq!(driver.model.owners["b-research"].name, "");
+    assert_eq!(driver.model.owners[FIRST_BOT].name, "Hana Girma");
+
+    // A new bot starts with a copy of the one it names.
+    assert!(driver.model.begin_create_bot());
+    driver.send(Command::CreateBot {
+        bot: NewBot {
+            name: "Travel".into(),
+            description: String::new(),
+            personality: "Be practical.".into(),
+            reply_style: Default::default(),
+            self_updates: Some(SelfUpdates::NEW_BOT),
+            color: None,
+            owner_from: Some(FIRST_BOT.into()),
+        },
+    });
+    driver.until("the create", |m, _| !m.creating_bot);
+    host.with(|h| {
+        let body = h.bot_creates.last().unwrap();
+        assert_eq!(body["ownerFrom"], FIRST_BOT);
+        assert_eq!(body["selfUpdates"]["owner"], true);
+    });
+    driver.send(Command::LoadOwner {
+        bot_id: "b-new-1".into(),
+    });
+    driver.until("Travel's owner", |m, _| m.owners.contains_key("b-new-1"));
+    assert_eq!(driver.model.owners["b-new-1"].call_me, "Hana");
+}
+
+#[test]
+fn built_in_instructions_come_once_from_the_installs_runtime() {
+    let host = FakeHost::start();
+    let (mut driver, _) = signed_in(&host);
+    let before = host.requests("/api/runtime").len();
+    driver.send(Command::LoadRuntimeInfo);
+    driver.until("the runtime info", |m, _| m.runtime_info.is_some());
+    assert_eq!(
+        driver.model.built_in_instructions(),
+        Some(support::BUILT_IN_INSTRUCTIONS)
+    );
+    // Asked at the install's own route, never under a bot.
+    assert_eq!(host.requests("/api/runtime").len(), before + 1);
+    assert!(
+        host.requests(&format!("/api/bots/{FIRST_BOT}/runtime"))
+            .is_empty()
+    );
+    // An answer from another address is not this backend's.
+    let (origin, info) = driver.model.runtime_info.clone().unwrap();
+    driver.model.origin = Some(raphie_core::origin::Origin::parse("http://127.0.0.1:1").unwrap());
+    assert_eq!(driver.model.built_in_instructions(), None);
+    driver.model.runtime_info = Some((origin.clone(), info));
+    driver.model.origin = Some(origin);
+    assert!(driver.model.built_in_instructions().is_some());
 }
 
 #[test]

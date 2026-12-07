@@ -72,10 +72,11 @@ fn personality(s: &Ui, note: &SelfUpdateNote, t: &Theme) -> Option<El> {
     Some(pill)
 }
 
-/// "Updated what it knows about you · Review", while the owner's profile is
-/// still as the bot saved it.
+/// "Updated what it knows about you · Review", while the bot's owner
+/// profile is still as the bot saved it. Review opens that bot's You page.
 fn owner(s: &Ui, note: &SelfUpdateNote, t: &Theme) -> Option<El> {
-    let saved = s.model.owner.as_ref()?;
+    let bot_id = s.model.bot_id.clone()?;
+    let saved = s.model.owners.get(&bot_id)?;
     if !owner_saved(saved, note) {
         return None;
     }
@@ -91,7 +92,12 @@ fn owner(s: &Ui, note: &SelfUpdateNote, t: &Theme) -> Option<El> {
             format!("rd-self-update-{}-review", note.id),
             "Review",
             true,
-            |s: &mut Ui| s.open_settings(Some(Page::Owner)),
+            move |s: &mut Ui| {
+                s.open_settings(Some(Page::Bot {
+                    bot_id: bot_id.clone(),
+                    section: BotSection::Owner,
+                }));
+            },
         )),
     )
 }

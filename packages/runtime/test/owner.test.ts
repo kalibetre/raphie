@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,14 +8,15 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import { BotHost } from "../src/bootstrap/bot-host.ts";
 import { startServer } from "../src/bootstrap/http-server.ts";
-import { EVERY_BOT_INSTRUCTIONS } from "../src/domains/bots/domain/instructions.ts";
+import { BUILT_IN_INSTRUCTIONS } from "../src/domains/bots/domain/instructions.ts";
 import {
   localTime,
   ownerInstructions,
 } from "../src/domains/bots/domain/owner.ts";
+import { BotProfileStore } from "../src/domains/bots/infrastructure/bot-profiles.ts";
 import { chatModel } from "./chat-model.ts";
 
-test("the owner's profile is shared by every bot, survives a restart and reaches each turn", async () => {
+test("each bot keeps its own owner profile, which survives a restart and reaches its turns", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-owner-"));
   const prompts: string[] = [];
   const messages: string[] = [];
@@ -32,8 +34,9 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
   };
   let host = await BotHost.open(directory, open);
   let server = await startServer(host, { port: 0 });
-  const call = (method: string, body?: unknown) =>
-    fetch(`${server.url}/api/owner`, {
+  const first = host.list()[0]!.id;
+  const call = (method: string, body?: unknown, id = first) =>
+    fetch(`${server.url}/api/bots/${id}/owner`, {
       method,
       headers: {
         "x-raphie-client": "web",
@@ -47,9 +50,16 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
       callMe: "",
       timeZone: "",
       about: "",
-      everyBotInstructions: EVERY_BOT_INSTRUCTIONS,
       updatedAt: null,
     });
+    // Raphie's built-in instructions come from the runtime itself.
+    expect(
+      await (
+        await fetch(`${server.url}/api/runtime`, {
+          headers: { "x-raphie-client": "web" },
+        })
+      ).json(),
+    ).toMatchObject({ builtInInstructions: BUILT_IN_INSTRUCTIONS });
     const owner = {
       name: "Hana Girma",
       callMe: "Hana",
@@ -62,7 +72,7 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
     expect(
       (await call("PUT", { ...owner, about: "x".repeat(2001) })).status,
     ).toBe(400);
-    // Raphie's instructions for every bot, and rules, cannot be sent.
+    // Raphie's built-in instructions, and rules, cannot be sent.
     expect(
       (await call("PUT", { ...owner, instructions: "Boards by status." }))
         .status,
@@ -78,14 +88,68 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
     server = await startServer(host, { port: 0 });
     expect(await (await call("GET")).json()).toMatchObject(owner);
 
-    // A second bot reads the same owner.
+    // A new bot knows nothing of the owner, unless it starts from a copy of
+    // another bot's, which it then keeps apart.
+    const blank = await host.create({
+      name: "Blank",
+      description: "",
+      personality: "Be brief.",
+    });
+    expect(host.owner(blank.id).name).toBe("");
+    expect((await call("GET", undefined, "nobody")).status).toBe(404);
+    // Over HTTP: a bot to copy from that isn't there refuses the create.
+    const post = (body: unknown) =>
+      fetch(`${server.url}/api/bots`, {
+        method: "POST",
+        headers: {
+          "x-raphie-client": "web",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    const orphan = {
+      name: "Orphan",
+      description: "",
+      personality: "Be brief.",
+    };
+    const refused = await post({ ...orphan, ownerFrom: "nobody" });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toContain(
+      "is gone",
+    );
+    expect((await post({ ...orphan, ownerFrom: "" })).status).toBe(400);
+    expect(host.list().map((bot) => bot.name)).not.toContain("Orphan");
+    // A copy of a profile never filled in stays unsaid.
+    const fromBlank = await post({
+      ...orphan,
+      name: "Echo",
+      ownerFrom: blank.id,
+    });
+    expect(fromBlank.status).toBe(201);
+    expect(
+      host.owner(((await fromBlank.json()) as { id: string }).id).updatedAt,
+    ).toBeNull();
+    const posted = await post({ ...orphan, name: "Copy", ownerFrom: first });
+    expect(posted.status).toBe(201);
+    expect(
+      host.owner(((await posted.json()) as { id: string }).id),
+    ).toMatchObject(owner);
     const second = await host.create({
       name: "Research",
       description: "",
       personality: "Cite sources.",
       instructions: "My calendar is in Executor.\n- Link every source.",
+      ownerFrom: first,
     });
-    for (const id of [host.list()[0]!.id, second.id]) {
+    expect(host.owner(second.id)).toMatchObject(owner);
+    expect(
+      (await call("PUT", { ...owner, callMe: "Ms Girma" }, second.id)).status,
+    ).toBe(200);
+    expect(await (await call("GET")).json()).toMatchObject(owner);
+    expect(
+      (await call("PUT", { ...owner, callMe: "Hana" }, second.id)).status,
+    ).toBe(200);
+    for (const id of [first, second.id]) {
       const { gateway } = host.runtime(id);
       const turn = await gateway.chats.send({
         source: "web",
@@ -136,11 +200,92 @@ test("an owner who says nothing is not described, and times read like a clock", 
       callMe: "",
       timeZone: "",
       about: "",
-      everyBotInstructions: "",
       updatedAt: null,
     }),
   ).toBe("");
   expect(localTime(Date.UTC(2026, 10, 21, 9, 40), "Africa/Addis_Ababa")).toBe(
     "Saturday 21 November 2026, 12:40",
   );
+});
+
+/** A store as an older runtime left it: one owner profile every bot shared. */
+function withSharedOwner(path: string, bots: number) {
+  const store = new BotProfileStore(path);
+  const ids = Array.from(
+    { length: bots },
+    (_, n) =>
+      store.insert(
+        store.draft({ name: `Bot ${n}`, description: "", personality: "Hi." }),
+      ).id,
+  );
+  store.close();
+  const db = new Database(path);
+  db.exec(
+    "CREATE TABLE owner_profile (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL)",
+  );
+  db.query("INSERT INTO owner_profile(id,value) VALUES(1,?)").run(
+    JSON.stringify({ ...shared, updatedAt: 1 }),
+  );
+  db.close();
+  return ids;
+}
+
+const shared = {
+  name: "Hana Girma",
+  callMe: "Hana",
+  timeZone: "Africa/Addis_Ababa",
+  about: "Runs a studio.",
+};
+
+const sharedKept = (path: string) => {
+  const db = new Database(path, { readonly: true });
+  try {
+    return !!db
+      .query("SELECT name FROM sqlite_master WHERE name='owner_profile'")
+      .get();
+  } finally {
+    db.close();
+  }
+};
+
+test("the one profile every bot shared becomes each bot's own, once", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-owner-share-"));
+  const path = join(directory, "bots.sqlite");
+  try {
+    const ids = withSharedOwner(path, 3);
+    let store = new BotProfileStore(path);
+    for (const id of ids)
+      expect(store.owner(id)).toEqual({ ...shared, updatedAt: 1 });
+    expect(sharedKept(path)).toBe(false);
+    // Each copy is the bot's own from here, and a second start changes none.
+    store.saveOwner(ids[0]!, { ...shared, callMe: "Ms Girma" });
+    store.close();
+    store = new BotProfileStore(path);
+    expect(store.owner(ids[0]!).callMe).toBe("Ms Girma");
+    expect(store.owner(ids[1]!).callMe).toBe("Hana");
+    store.close();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("with no bot, the shared profile waits for the next one", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-owner-none-"));
+  const path = join(directory, "bots.sqlite");
+  try {
+    withSharedOwner(path, 0);
+    let store = new BotProfileStore(path);
+    store.close();
+    // Kept across starts while there is no bot to give it to.
+    store = new BotProfileStore(path);
+    expect(sharedKept(path)).toBe(true);
+    const next = store.insert(
+      store.draft({ name: "Next", description: "", personality: "Hi." }),
+    );
+    expect(store.owner(next.id)).toEqual({ ...shared, updatedAt: 1 });
+    expect(sharedKept(path)).toBe(false);
+    store.close();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

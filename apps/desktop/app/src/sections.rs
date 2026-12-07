@@ -9,9 +9,6 @@
 pub enum Page {
     /// A page of one bot's settings.
     Bot { bot_id: String, section: BotSection },
-    /// Who every bot is talking to: the owner's name, time zone and a few
-    /// lines about them. Shared by every bot.
-    Owner,
     /// Who is signed in, and signing out.
     Account,
     /// A new bot, before it exists.
@@ -31,6 +28,9 @@ pub enum Page {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BotSection {
     Profile,
+    /// What this bot knows about the owner: their name, time zone and a
+    /// few lines about them. Each bot keeps its own.
+    Owner,
     /// Every saved version of the profile, reached from Profile.
     History,
     Providers,
@@ -52,8 +52,9 @@ pub enum BotSection {
 
 impl BotSection {
     /// The pages the navigation lists, in its order.
-    pub const ALL: [BotSection; 12] = [
+    pub const ALL: [BotSection; 13] = [
         BotSection::Profile,
+        BotSection::Owner,
         BotSection::Providers,
         BotSection::Models,
         BotSection::Memory,
@@ -70,12 +71,13 @@ impl BotSection {
     pub fn label(self) -> &'static str {
         match self {
             BotSection::Profile => "Profile",
+            BotSection::Owner => "You",
             BotSection::History => "Revision history",
             BotSection::Providers => "Providers",
             BotSection::Models => "Models",
             BotSection::Memory => "Memory",
             BotSection::MemoryBrowse => "Browse memory",
-            BotSection::Mcp => "MCP tools",
+            BotSection::Mcp => "MCP",
             BotSection::Skills => "Skills",
             BotSection::Channels => "Channels",
             BotSection::Sandbox => "Sandbox",
@@ -90,6 +92,7 @@ impl BotSection {
     pub fn web_id(self) -> &'static str {
         match self {
             BotSection::Profile => "bot",
+            BotSection::Owner => "owner",
             BotSection::History => "bot-history",
             BotSection::Providers => "providers",
             BotSection::Models => "models",
@@ -123,6 +126,9 @@ impl BotSection {
             BotSection::Profile => {
                 format!("The identity, color and personality {bot} brings to your conversations.")
             }
+            BotSection::Owner => format!(
+                "What {bot} knows about you: your name, your time zone and a few lines about you."
+            ),
             BotSection::History => {
                 format!("Every saved version of {bot}’s personality, newest first.")
             }
@@ -172,7 +178,6 @@ impl Page {
     pub fn label(&self) -> &'static str {
         match self {
             Page::Bot { section, .. } => section.label(),
-            Page::Owner => "You",
             Page::Account => "Account",
             Page::NewBot => "Add a teammate",
             Page::Appearance => "Appearance",
@@ -184,7 +189,6 @@ impl Page {
     /// The query that opens this page in the web workspace.
     pub fn web_query(&self) -> String {
         match self {
-            Page::Owner => "view=settings&section=owner".to_owned(),
             Page::Account => "view=settings&section=account".to_owned(),
             Page::NewBot => "view=settings&section=new-bot".to_owned(),
             // The web's version sits under Appearance (`general`).

@@ -73,7 +73,7 @@ pub struct BotProfile {
 pub struct SelfUpdates {
     /// Its own personality, saved as a new revision.
     pub personality: bool,
-    /// The owner's profile, shared by every bot.
+    /// Its own owner profile: what it knows about the owner.
     pub owner: bool,
     /// Its own skills: writing new ones and editing any of them. On when a
     /// runtime older than the switch does not send it, as it then allows it.
@@ -86,11 +86,11 @@ fn allowed() -> bool {
 }
 
 impl SelfUpdates {
-    /// What a new bot may change: its personality and skills, not the
-    /// owner's profile.
+    /// What a new bot may change: its personality, what it knows of the
+    /// owner, and its skills.
     pub const NEW_BOT: SelfUpdates = SelfUpdates {
         personality: true,
-        owner: false,
+        owner: true,
         skills: true,
     };
 }
@@ -251,14 +251,15 @@ pub struct SkillImport {
     pub installed: Vec<String>,
 }
 
-/// `OwnerProfile` in `packages/contracts/src/bots/views.ts`: who every bot
-/// is talking to, as `GET /api/owner` answers. Shared by every bot.
+/// `OwnerProfile` in `packages/contracts/src/bots/views.ts`: the owner as
+/// one bot knows them, as `GET /api/bots/<id>/owner` answers. Each bot keeps
+/// its own.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OwnerProfile {
     #[serde(default)]
     pub name: String,
-    /// What bots call the owner.
+    /// What the bot calls the owner.
     #[serde(default)]
     pub call_me: String,
     /// An IANA time zone such as `Africa/Addis_Ababa`, or empty.
@@ -266,17 +267,13 @@ pub struct OwnerProfile {
     pub time_zone: String,
     #[serde(default)]
     pub about: String,
-    /// Raphie's instructions every bot follows, fixed by the release and
-    /// read-only. Older runtimes omit them: none.
-    #[serde(default)]
-    pub every_bot_instructions: String,
     /// When it was last saved, in milliseconds; `None` before the first save.
     #[serde(default)]
     pub updated_at: Option<f64>,
 }
 
-/// `SaveOwnerProfile`: the body of `PUT /api/owner`
-/// (`packages/runtime/src/domains/bots/presentation/http/owner-routes.ts`).
+/// `SaveOwnerProfile`: the body of `PUT /api/bots/<id>/owner`
+/// (`packages/runtime/src/domains/bots/presentation/http/routes.ts`).
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveOwnerProfile {
@@ -306,6 +303,19 @@ pub struct UpdateBotProfile {
     pub instructions: Option<String>,
     /// The revision these edits started from.
     pub revision: u32,
+}
+
+/// `RuntimeInfo` in `packages/contracts/src/sessions/views.ts`, as the
+/// install's `GET /api/runtime` answers. Only what the app reads is
+/// mirrored.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeInfo {
+    /// Raphie's instructions every bot of this backend follows, on the
+    /// tools every bot has. Fixed by the runtime's release and read-only;
+    /// none from a runtime that does not send them.
+    #[serde(default)]
+    pub built_in_instructions: String,
 }
 
 /// `RuntimeSettings` in `packages/contracts/src/settings/views.ts`: one bot's
@@ -2374,6 +2384,10 @@ pub struct NewBot {
     /// `None` leaves them out: the runtime starts the bot at its defaults.
     #[serde(rename = "selfUpdates", skip_serializing_if = "Option::is_none")]
     pub self_updates: Option<SelfUpdates>,
+    /// The bot whose owner profile the new one starts with, copied once.
+    /// `None` leaves it out: the new bot knows nothing of the owner yet.
+    #[serde(rename = "ownerFrom", skip_serializing_if = "Option::is_none")]
+    pub owner_from: Option<String>,
 }
 
 /// The body of `DELETE /api/bots/<id>`. The runtime deletes only if both

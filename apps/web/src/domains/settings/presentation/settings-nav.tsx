@@ -35,6 +35,7 @@ import {
 
 const botEntries: readonly Section[] = [
   "bot",
+  "owner",
   "providers",
   "models",
   "memory",
@@ -49,7 +50,6 @@ const botEntries: readonly Section[] = [
 ];
 // Diagnostics is here, not under a bot: one trace store serves every bot.
 const appEntries: readonly Section[] = [
-  "owner",
   "account",
   "general",
   "telemetry",

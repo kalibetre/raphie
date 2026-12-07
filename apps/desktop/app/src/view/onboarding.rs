@@ -251,7 +251,8 @@ fn work(s: &Ui, look: &Look) -> El {
         !saving,
         |s: &mut Ui| s.onboarding_next(),
     );
-    work_step(s, look, onboarded_bot(s), back, next)
+    // Onboarding's bot is the first, or one being set up: nothing to copy.
+    work_step(s, look, onboarded_bot(s), None, back, next)
 }
 
 /// The bot asks for a model, as it does outside onboarding.

@@ -15,18 +15,19 @@ allows its self-updates. Personality guides its behavior without granting
 capabilities or access.
 
 **Self-updates**: What a bot may change by itself, per bot: its own
-personality and instructions, the owner profile, and its
+personality and instructions, its owner profile, and its
 skills. Each change
 is saved at once and can be undone.
 
 **Instructions**: What a bot follows in every turn about how to
 work: what the owner wants done every time, and how to use its tools. Raphie's
-instructions for every bot cover the tools every bot has; they ship with each
-release and nobody edits them. Each bot's own, kept in its profile, start
+built-in instructions cover the tools every bot has; they ship with each
+release, nobody edits them, and a bot follows those of the runtime it runs on. Each bot's own, kept in its profile, start
 empty and are kept by the owner and that bot together. Instructions grant
 nothing.
 _Avoid_: Standing rules, a separate list beside instructions; instructions
-of the owner's for every bot; a purpose per MCP connection; using memory for
+of the owner's for every bot; instructions for every bot as a name for the
+built-in ones, since each runtime ships its own; a purpose per MCP connection; using memory for
 what must be done every time, since a bot searches memory only when it thinks
 to.
 
@@ -35,10 +36,10 @@ format: a folder in a bot's workspace, `skills/<name>/`, holding a `SKILL.md`.
 A bot sees every skill's name and description and reads a skill only when a
 task matches it. Skills never grant capabilities.
 
-**Owner profile**: What the owner tells every bot about themselves: their
-name, what to call them, their time zone and a few lines about them. Shared by
-every bot; it describes the owner and grants nothing. Shown as **You** in
-Settings.
+**Owner profile**: What a bot knows about the owner: their name, what to call
+them, their time zone and a few lines about them. Each bot has its own, kept by
+the owner and that bot together; a new bot may start from a copy of another's.
+It describes the owner and grants nothing.
 _Avoid_: User profile, account, About you.
 
 **Workspace**: A bot's persistent working files and artifacts, shared by its
@@ -188,22 +189,19 @@ with Raphie, such as Discord or Telegram.
 
 **Runtime**: One running Raphie install on one of the owner's machines,
 which runs bots and does their work. A bot runs on exactly one runtime, which
-keeps all of that bot's state.
-_Avoid_: Server, node or host as names for it; runtime as a synonym for a bot.
+keeps all of that bot's state. The owner may run several, and each is
+independent: it knows nothing of the others.
+_Avoid_: Server, node or host as names for it; runtime as a synonym for a bot;
+hub, primary or linked runtime, since no runtime is joined to another.
 
-**Linked runtime**: Another runtime of the owner's that this one is joined
-with as an equal. Each shows every bot of the runtimes it's linked with, so
-the owner can reach every bot through whichever runtime is up. Neither is in
-charge of the other. Linking is the owner's decision, made on both machines.
-_Avoid_: Hub, primary, remote; peer outside of describing how linked runtimes relate.
-
-**Offline** (of a bot): The bot's runtime can't be reached from the runtime
-the owner is using. The bot is listed but can't be talked to there; on its
-own runtime it carries on as usual.
+**Offline** (of a bot): The bot's runtime can't be reached from the client the
+owner is using. The bot is listed but can't be talked to there; on its own
+runtime it carries on as usual.
 _Avoid_: Stopped or disabled, which are the owner's choices.
 
 **Client**: An application through which the owner interacts with Raphie, such as
-the web workspace, a desktop application, or a CLI.
+the web workspace, a desktop application, or a CLI. A client may be paired with
+several runtimes and shows every bot of each, labelled with where it runs.
 
 **Channel binding**: The association between an external messaging chat and a
 bot's chat: a private chat joins the owner's chat with that bot, and a group

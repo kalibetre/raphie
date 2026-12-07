@@ -7,6 +7,7 @@ import { Button } from "../../../shared/ui/button";
 import { botColors } from "../application/bot-tone";
 import { useBots } from "../infrastructure/use-bots";
 import { BotProfileFields } from "./bot-profile-fields";
+import { BuiltInInstructions } from "./built-in-instructions";
 import { DeleteBot } from "./delete-bot";
 import { InstructionsField } from "./instructions-field";
 import { defaultReplyStyle, ReplyStyleFields } from "./reply-style-fields";
@@ -20,10 +21,10 @@ const sameStyle = (a: ReplyStyle, b: ReplyStyle) =>
   a.formatting === b.formatting &&
   a.emoji === b.emoji;
 
-/** A new bot may change its personality and skills, not the owner's profile. */
+/** A new bot may change its personality, what it knows of the owner and its skills. */
 const newBotSelfUpdates: SelfUpdates = {
   personality: true,
-  owner: false,
+  owner: true,
   skills: true,
 };
 
@@ -174,7 +175,7 @@ export function BotForm({ profile }: { profile: BotProfile }) {
       <InstructionsField
         id="bot-instructions"
         title="Instructions"
-        note="How this bot works: what you want it to do every time, and how to use its own tools and services. It follows them in every conversation, after the instructions for every bot on the You page. When you tell it “always”, “from now on” or to note something, it adds it here."
+        note="How this bot works: what you want it to do every time, and how to use its own tools and services. It follows them in every conversation, after Raphie’s built-in instructions, below. When you tell it “always”, “from now on” or to note something, it adds it here."
         placeholder={
           "- Ask before booking anything before 10 AM.\n- Executor holds my calendar, mail, Jira and GitHub; look there first.\n- Fizzy is my task board: show it as a board, by column."
         }
@@ -183,6 +184,7 @@ export function BotForm({ profile }: { profile: BotProfile }) {
         status={`Revision ${saved.revision}${saved.changedBy === "bot" ? ` · edited by ${saved.name}` : ""}`}
         onChange={setInstructions}
       />
+      <BuiltInInstructions />
       <ReplyStyleFields
         style={replyStyle}
         pending={pending}

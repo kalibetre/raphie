@@ -1,6 +1,6 @@
-//! Instructions a bot reads in every conversation on working with its
-//! tools: those for every bot on Settings → You, and a bot's own on its
-//! Profile. Kept by the owner here and by a bot when asked to note something.
+//! Instructions a bot reads in every conversation on working with its own
+//! tools, on its Profile. Kept by the owner here and by a bot when asked to
+//! note something.
 //!
 //! Mirrors `apps/web/src/domains/settings/presentation/instructions-field.tsx`.
 

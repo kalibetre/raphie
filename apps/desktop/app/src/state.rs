@@ -186,7 +186,7 @@ impl Default for ModelsView {
 /// (the web waits 300 ms too).
 const SEARCH_PAUSE: f64 = 0.3;
 
-/// How often the MCP tools page asks again how its connections are doing,
+/// How often the MCP page asks again how its connections are doing,
 /// in seconds (the web's interval). A connection's state changes on its
 /// own: an authorization finishes in the browser, a server drops.
 const MCP_REFRESH: f64 = 5.0;
@@ -388,6 +388,9 @@ pub struct Ui {
     pub onboarding: Onboarding,
     /// Adding a teammate: past naming them, on choosing how they work.
     pub adding_work: bool,
+    /// The list of bots a new teammate can start knowing the owner from
+    /// is open.
+    pub choosing_owner_from: bool,
     /// Onboarding said hello in this window, with no bots at all: the bot
     /// it creates continues where it left off instead of saying hello again.
     pub welcomed: bool,
@@ -493,11 +496,11 @@ pub struct Ui {
     /// The frame clock when the Channels page last asked for the home
     /// channel, and for the channels.
     channels_asked_at: (f64, f64),
-    /// Settings → MCP tools: the "Add a connection" form.
+    /// Settings → MCP: the "Add a connection" form.
     pub mcp: McpForm,
     /// Settings → Skills: the list, an open skill and the import dialog.
     pub skills: SkillsView,
-    /// The frame clock when the MCP tools page last asked for its
+    /// The frame clock when the MCP page last asked for its
     /// connections.
     mcp_asked_at: f64,
     /// The frame clock when a waiting sign-in was last asked about.
@@ -509,6 +512,8 @@ pub struct Ui {
     /// Unsaved Profile edits for other bots, kept while the owner looks at
     /// another page, so moving around Settings never loses work.
     parked_profiles: HashMap<String, ProfileDraft>,
+    /// Unsaved You edits for other bots, kept the same way.
+    parked_owners: HashMap<String, OwnerDraft>,
     /// Turns whose list of tool steps is unfolded.
     pub open_runs: HashSet<String>,
     /// Tool steps whose arguments and result are unfolded.
@@ -632,6 +637,7 @@ impl Ui {
             settings_nav_home: false,
             onboarding: Onboarding::Welcome,
             adding_work: false,
+            choosing_owner_from: false,
             welcomed: false,
             onboarding_skipped: HashSet::new(),
             workspace_width: 0.0,
@@ -705,6 +711,7 @@ impl Ui {
             sign_in_opened: None,
             profile: ProfileDraft::empty(),
             parked_profiles: HashMap::new(),
+            parked_owners: HashMap::new(),
             open_runs: HashSet::new(),
             open_steps: HashSet::new(),
             open_card_days: HashSet::new(),
@@ -2045,7 +2052,9 @@ impl Ui {
             self.command(Command::LoadBotHistory {
                 bot_id: bot_id.clone(),
             });
-            self.command(Command::LoadOwner);
+            self.command(Command::LoadOwner {
+                bot_id: bot_id.clone(),
+            });
         }
         self.ensure_skill_changes(&bot_id, &notes);
     }
@@ -2228,6 +2237,19 @@ impl Ui {
                 self.model.delete_bot_error = None;
                 // Notice a save made in another client before editing.
                 self.command(Command::RefreshBots);
+                // Raphie's built-in instructions come with the backend,
+                // the same for each of its bots: asked once per address.
+                if self.model.built_in_instructions().is_none() {
+                    self.command(Command::LoadRuntimeInfo);
+                }
+            }
+            if *section == BotSection::Owner {
+                self.show_owner(bot_id);
+                self.model.owner_message.remove(bot_id);
+                self.model.owner_error = None;
+                self.command(Command::LoadOwner {
+                    bot_id: bot_id.clone(),
+                });
             }
             if *section == BotSection::History {
                 // A failed restore is told here; an old error is not.
@@ -2362,20 +2384,6 @@ impl Ui {
         if page == Page::NewBot {
             self.start_new_bot();
         }
-        if page == Page::Owner {
-            // Unsaved edits stay; otherwise show what was last loaded
-            // while asking for what the host has now.
-            if !self.owner.is_dirty() {
-                self.owner = match &self.model.owner {
-                    Some(saved) => OwnerDraft::of(saved),
-                    None => OwnerDraft::empty(),
-                };
-            }
-            self.model.owner_message = None;
-            self.model.owner_save_error = None;
-            self.model.owner_error = None;
-            self.command(Command::LoadOwner);
-        }
         if page == Page::Diagnostics {
             self.spans = InspectView::new();
             self.model.export_saved = None;
@@ -2434,6 +2442,7 @@ impl Ui {
         self.ensure_presets();
         self.show_new_bot();
         self.adding_work = false;
+        self.choosing_owner_from = false;
         if self.profile.color.is_none() {
             let tones = crate::avatar::Tones::assign(&self.model.bots);
             let worn: Vec<String> = self
@@ -2468,6 +2477,34 @@ impl Ui {
 
     /// Puts the "Create a bot" form on screen: the one left unfinished, if
     /// there is one, else a fresh one.
+    /// A new "Add a teammate" form. It starts knowing what the first bot
+    /// knows of the owner, as the web's does; with no bots there is none
+    /// to copy.
+    fn fresh_new_bot(&self) -> ProfileDraft {
+        ProfileDraft::new_bot(self.model.bots.first().map(|bot| bot.id.clone()))
+    }
+
+    /// A new teammate copies only from a bot that still exists: once the
+    /// one it named is gone, the choice falls back to nothing, so the field
+    /// shows what a create would send.
+    fn settle_owner_from(&mut self) {
+        if !self.model.bots_loaded {
+            return;
+        }
+        let bots = &self.model.bots;
+        let drafts =
+            std::iter::once(&mut self.profile).chain(self.parked_profiles.get_mut(NEW_BOT));
+        for draft in drafts.filter(|draft| draft.creating) {
+            let gone = draft
+                .owner_from
+                .as_ref()
+                .is_some_and(|id| !bots.iter().any(|bot| &bot.id == id));
+            if gone {
+                draft.owner_from = None;
+            }
+        }
+    }
+
     fn show_new_bot(&mut self) {
         if self.profile.creating {
             return;
@@ -2475,8 +2512,9 @@ impl Ui {
         let next = self
             .parked_profiles
             .remove(NEW_BOT)
-            .unwrap_or_else(ProfileDraft::new_bot);
+            .unwrap_or_else(|| self.fresh_new_bot());
         self.swap_profile(next);
+        self.settle_owner_from();
         self.model.profile_error = None;
     }
 
@@ -3868,40 +3906,98 @@ impl Ui {
     /// After news from the host: a You form with no edits shows what
     /// the host has now.
     fn follow_owner(&mut self) {
-        let Some(saved) = &self.model.owner else {
+        let Screen::Settings(Page::Bot {
+            bot_id,
+            section: BotSection::Owner,
+        }) = &self.screen
+        else {
             return;
         };
-        let shown = self.owner.saved.as_ref() == Some(saved);
-        if !shown && !self.owner.is_dirty() && !self.model.saving_owner {
-            self.owner = OwnerDraft::of(saved);
+        let Some(saved) = self.model.owners.get(bot_id) else {
+            return;
+        };
+        let shown = self
+            .owner
+            .saved
+            .as_ref()
+            .is_some_and(|(id, shown)| id == bot_id && shown == saved);
+        if !shown && !self.owner.is_dirty() && !self.model.saving_owner.contains(bot_id) {
+            self.owner = OwnerDraft::of(bot_id, saved);
         }
+    }
+
+    /// Puts what `bot_id` knows about the owner in the You form: its
+    /// unsaved edits if there are any, kept while another bot's page
+    /// showed, else what was last loaded while the host is asked again.
+    fn show_owner(&mut self, bot_id: &str) {
+        if self.owner.bot_id() == Some(bot_id) && self.owner.is_dirty() {
+            return;
+        }
+        let next = match self.parked_owners.remove(bot_id) {
+            Some(parked) => parked,
+            None => {
+                // An old refusal is not news on a fresh form.
+                self.model.owner_save_error.remove(bot_id);
+                match self.model.owners.get(bot_id) {
+                    Some(saved) => OwnerDraft::of(bot_id, saved),
+                    None => OwnerDraft::empty(),
+                }
+            }
+        };
+        // `mem::replace` swaps the new form in and hands back the old one.
+        let previous = std::mem::replace(&mut self.owner, next);
+        if previous.is_dirty()
+            && let Some(id) = previous.bot_id().map(str::to_owned)
+        {
+            self.parked_owners.insert(id, previous);
+        }
+    }
+
+    /// Drops what the last save of the You form's bot said, once the form
+    /// changes again.
+    pub fn forget_owner_message(&mut self) {
+        if let Some(bot_id) = self.owner.bot_id().map(str::to_owned) {
+            self.model.owner_message.remove(&bot_id);
+        }
+    }
+
+    /// Whether a save of the You form's bot is on its way.
+    pub fn saving_owner(&self) -> bool {
+        self.owner
+            .bot_id()
+            .is_some_and(|id| self.model.saving_owner.contains(id))
     }
 
     /// Whether You may be saved now: it has valid edits and no save
     /// is on its way.
     pub fn can_save_owner(&self) -> bool {
-        self.owner.is_dirty() && self.owner.problem().is_none() && !self.model.saving_owner
+        self.owner.is_dirty() && self.owner.problem().is_none() && !self.saving_owner()
     }
 
     pub fn save_owner(&mut self) {
         if !self.can_save_owner() {
             return;
         }
-        let Some(owner) = self.owner.update() else {
+        let (Some(bot_id), Some(owner)) =
+            (self.owner.bot_id().map(str::to_owned), self.owner.update())
+        else {
             return;
         };
-        if self.model.begin_save_owner() {
-            self.command(Command::SaveOwner { owner });
+        if self.model.begin_save_owner(&bot_id) {
+            self.command(Command::SaveOwner { bot_id, owner });
         }
     }
 
     /// Throws the edits away and shows the profile the host has now.
     pub fn discard_owner(&mut self) {
-        if let Some(saved) = &self.model.owner {
-            self.owner = OwnerDraft::of(saved);
+        let Some(bot_id) = self.owner.bot_id().map(str::to_owned) else {
+            return;
+        };
+        if let Some(saved) = self.model.owners.get(&bot_id) {
+            self.owner = OwnerDraft::of(&bot_id, saved);
         }
-        self.model.owner_save_error = None;
-        self.model.owner_message = None;
+        self.model.owner_save_error.remove(&bot_id);
+        self.model.owner_message.remove(&bot_id);
     }
 
     /// Puts `bot_id`'s sandbox settings in the form. Unsaved edits for the
@@ -4266,7 +4362,7 @@ impl Ui {
         }
     }
 
-    /// While the MCP tools page shows, asks for its connections again every
+    /// While the MCP page shows, asks for its connections again every
     /// few seconds; `clock` is the frame clock in seconds. Returns true
     /// while the page shows, so the caller keeps the clock ticking.
     pub fn refresh_mcp(&mut self, clock: f64) -> bool {
@@ -4309,7 +4405,7 @@ impl Ui {
     /// Throws the edits away and shows the bot as the host has it now.
     pub fn discard_profile(&mut self) {
         if self.profile.creating {
-            self.profile = ProfileDraft::new_bot();
+            self.profile = self.fresh_new_bot();
         } else if let Some(latest) = self.profile_bot() {
             self.profile = ProfileDraft::of(latest);
         }
@@ -4784,10 +4880,13 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
                     }
                     SkillOutcome::Changed => {}
                 },
-                Effect::OwnerSaved => {
-                    // Show what was saved.
-                    if let Some(saved) = &ui.model.owner {
-                        ui.owner = OwnerDraft::of(saved);
+                Effect::OwnerSaved(bot_id) => {
+                    // Show what was saved, here or when the page opens again.
+                    ui.parked_owners.remove(&bot_id);
+                    if ui.owner.bot_id() == Some(bot_id.as_str())
+                        && let Some(saved) = ui.model.owners.get(&bot_id)
+                    {
+                        ui.owner = OwnerDraft::of(&bot_id, saved);
                     }
                 }
                 Effect::SandboxSaved(bot_id) => {
@@ -4853,6 +4952,7 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
     ui.follow_memories();
     ui.follow_sandbox();
     ui.follow_owner();
+    ui.settle_owner_from();
     ui.follow_skill();
     ui.ensure_models();
     ui.ensure_skills();

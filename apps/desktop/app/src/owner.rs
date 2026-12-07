@@ -1,9 +1,8 @@
-//! The edits in progress on Settings → You: who every bot is talking
-//! to.
+//! The edits in progress on a bot's Settings → You: what that bot knows
+//! about the owner. Each bot keeps its own.
 //!
 //! Mirrors the form state in `apps/web/src/domains/settings/presentation/
-//! owner-settings.tsx`. The profile is shared by every bot, so the form
-//! holds no bot id.
+//! owner-settings.tsx`.
 
 use std::sync::OnceLock;
 
@@ -12,7 +11,7 @@ use rune::TextEdit;
 use rune_kit::ComboboxState;
 
 /// The runtime's limits (`packages/runtime/src/domains/bots/presentation/
-/// http/owner-routes.ts`), checked here so the owner hears before sending.
+/// http/routes.ts`), checked here so the owner hears before sending.
 const NAME_LIMIT: usize = 80;
 const CALL_ME_LIMIT: usize = 40;
 pub const ABOUT_LIMIT: usize = 2_000;
@@ -20,10 +19,11 @@ pub const ABOUT_LIMIT: usize = 2_000;
 /// The time zone choice that clears it, as the list names it.
 pub const NOT_SET: &str = "none";
 
-/// The owner profile as the form shows it.
+/// One bot's owner profile as the form shows it.
 pub struct OwnerDraft {
-    /// The profile these edits started from. `None` until it has arrived.
-    pub saved: Option<OwnerProfile>,
+    /// The bot and the profile these edits started from. `None` until it
+    /// has arrived.
+    pub saved: Option<(String, OwnerProfile)>,
     pub name: TextEdit,
     pub call_me: TextEdit,
     /// An IANA time zone, or empty for none.
@@ -46,10 +46,10 @@ impl OwnerDraft {
         }
     }
 
-    /// A form showing `saved`, with nothing changed.
-    pub fn of(saved: &OwnerProfile) -> OwnerDraft {
+    /// A form showing what `bot_id` knows, with nothing changed.
+    pub fn of(bot_id: &str, saved: &OwnerProfile) -> OwnerDraft {
         OwnerDraft {
-            saved: Some(saved.clone()),
+            saved: Some((bot_id.to_owned(), saved.clone())),
             name: TextEdit::new(saved.name.clone()),
             call_me: TextEdit::new(saved.call_me.clone()),
             time_zone: saved.time_zone.clone(),
@@ -58,9 +58,19 @@ impl OwnerDraft {
         }
     }
 
+    /// The bot this form edits.
+    pub fn bot_id(&self) -> Option<&str> {
+        self.saved.as_ref().map(|(bot_id, _)| bot_id.as_str())
+    }
+
+    /// The profile these edits started from.
+    pub fn saved_profile(&self) -> Option<&OwnerProfile> {
+        self.saved.as_ref().map(|(_, saved)| saved)
+    }
+
     /// Whether anything differs from the saved profile.
     pub fn is_dirty(&self) -> bool {
-        self.saved.as_ref().is_some_and(|saved| {
+        self.saved.as_ref().is_some_and(|(_, saved)| {
             self.name.text != saved.name
                 || self.call_me.text != saved.call_me
                 || self.time_zone != saved.time_zone
@@ -76,7 +86,7 @@ impl OwnerDraft {
         }
         if long(&self.call_me, CALL_ME_LIMIT) {
             return Some(format!(
-                "What bots call you is at most {CALL_ME_LIMIT} characters."
+                "What it calls you is at most {CALL_ME_LIMIT} characters."
             ));
         }
         if long(&self.about, ABOUT_LIMIT) {
@@ -154,7 +164,6 @@ mod tests {
 
     fn saved() -> OwnerProfile {
         OwnerProfile {
-            every_bot_instructions: String::new(),
             name: "Hana Girma".into(),
             call_me: "Hana".into(),
             time_zone: "Africa/Addis_Ababa".into(),
@@ -165,7 +174,7 @@ mod tests {
 
     #[test]
     fn a_fresh_form_is_clean_and_an_edit_makes_it_dirty() {
-        let mut draft = OwnerDraft::of(&saved());
+        let mut draft = OwnerDraft::of("b-research", &saved());
         assert!(!draft.is_dirty());
         draft.time_zone = "Europe/Berlin".into();
         assert!(draft.is_dirty());
@@ -173,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_save_sends_trimmed_text_and_refuses_too_much() {
-        let mut draft = OwnerDraft::of(&saved());
+        let mut draft = OwnerDraft::of("b-research", &saved());
         draft.call_me = TextEdit::new("  Hana  ");
         assert_eq!(
             draft.update().map(|update| update.call_me),

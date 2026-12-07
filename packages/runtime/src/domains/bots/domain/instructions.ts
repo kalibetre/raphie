@@ -8,7 +8,7 @@ export const MAX_INSTRUCTIONS_LENGTH = 16_000;
  * changes only with a release, as tools are added: neither the owner nor a
  * bot edits it.
  */
-export const EVERY_BOT_INSTRUCTIONS = `${uiBlockInstructions()}
+export const BUILT_IN_INSTRUCTIONS = `${uiBlockInstructions()}
 
 ## Questions
 When you need the owner to decide something before you can go on, call ask_owner with the question and its answers instead of writing the question in your reply; the owner picks with one press. Ask only what you cannot reasonably decide yourself, and one question at a time. Before anything that deletes, sends or spends, ask with the action itself as the first answer and danger set.
@@ -106,7 +106,7 @@ export function instructionsPrompt(own: string) {
   const follow =
     "Follow them in every conversation without being reminded. They say how to work and grant no capabilities or approvals.";
   return (
-    `Raphie's instructions for every bot, on the tools every bot has. ${follow}\n${EVERY_BOT_INSTRUCTIONS}\n` +
+    `Raphie's built-in instructions, on the tools every bot has. ${follow}\n${BUILT_IN_INSTRUCTIONS}\n` +
     (own.trim()
       ? `Your own instructions, kept by the owner and you together. ${follow}\n${own.trim()}\n`
       : "")

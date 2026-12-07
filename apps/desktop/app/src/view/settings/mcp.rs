@@ -1,4 +1,4 @@
-//! Settings → MCP tools: the servers a bot can reach for tools, and the
+//! Settings → MCP: the servers a bot can reach for tools, and the
 //! form that adds one.
 //!
 //! Mirrors `mcp-settings.tsx` and the `.automation-*` rules in
@@ -41,7 +41,7 @@ pub fn mcp(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El {
     };
     page(
         "rd-page-mcp",
-        "MCP tools",
+        "MCP",
         &BotSection::Mcp.lede(name),
         Scope::Bot { id: bot_id, name },
         body,
@@ -57,12 +57,12 @@ fn loading(s: &Ui, bot_id: &str, t: &Theme) -> El {
         .as_ref()
         .is_some_and(|(bot, _)| bot == bot_id);
     if !failed {
-        return status(t, "MCP tools", "Loading connections…", None);
+        return status(t, "MCP", "Loading connections…", None);
     }
     let bot_id = bot_id.to_owned();
     status(
         t,
-        "MCP tools",
+        "MCP",
         "Could not load MCP connections.",
         Some(pressable(
             button(t, Kind::Outline, Size::Regular, None, "Retry").key("rd-mcp-retry"),
@@ -90,7 +90,7 @@ fn servers(s: &Ui, bot_id: &str, connections: &[McpConnection], t: &Theme) -> El
     let busy = s.model.changing_mcp;
     let mut rows = Vec::new();
     for connection in connections {
-        rows.push(server(bot_id, connection, busy, t));
+        rows.push(server(bot_id, connection, busy, s.narrow(), t));
     }
     if connections.is_empty() {
         rows.push(setting(
@@ -109,8 +109,9 @@ fn servers(s: &Ui, bot_id: &str, connections: &[McpConnection], t: &Theme) -> El
     )
 }
 
-/// One connection: its name and state, then what can be done to it.
-fn server(bot_id: &str, connection: &McpConnection, busy: bool, t: &Theme) -> El {
+/// One connection: its name and state, then what can be done to it, beside
+/// it or, in a narrow window, under it (the web's wrapping `.settings-row`).
+fn server(bot_id: &str, connection: &McpConnection, busy: bool, narrow: bool, t: &Theme) -> El {
     let key = |part: &str| format!("rd-mcp-{}-{part}", connection.id);
     // A closure that makes the handler for one action on this connection.
     // Each handler owns its own copies of the ids, because Rune keeps it
@@ -170,11 +171,12 @@ fn server(bot_id: &str, connection: &McpConnection, busy: bool, t: &Theme) -> El
                 .color(t.foreground),
         )
         .child(
+            // Addresses break anywhere, so a long one never runs out of the row.
             text(summary(connection))
                 .key(key("summary"))
                 .font(font(12.5, 400.0))
                 .color(t.muted_foreground)
-                .wrap(),
+                .wrap_anywhere(),
         );
     // What it holds, under its address (the web's `.mcp-summary`).
     let copy = match &connection.summary {
@@ -187,13 +189,17 @@ fn server(bot_id: &str, connection: &McpConnection, busy: bool, t: &Theme) -> El
         ),
         None => copy,
     };
-    let line = row()
-        .key(format!("rd-mcp-{}", connection.id))
+    let line = if narrow {
+        col().gap(12.0)
+    } else {
+        row().center_y().gap(16.0)
+    };
+    line.key(format!("rd-mcp-{}", connection.id))
         .w_full()
         .px(18.0)
         .py(14.0)
-        .gap(16.0);
-    line.center_y().child(copy).child(actions)
+        .child(copy)
+        .child(actions)
 }
 
 /// "Add a connection": a name, how to reach the server, and its secrets.

@@ -3,6 +3,7 @@
 //!
 //! Mirrors `bot-profile-form.tsx`, `bot-profile-fields.tsx`,
 //! `bot-color-picker.tsx`, `personality-presets.tsx`,
+//! `built-in-instructions.tsx`,
 //! `reply-style-fields.tsx`, `self-update-fields.tsx` and `save-bar.tsx`, and
 //! the `.bot-editor-*`, `.bot-color-*`, `.personality-*`, `.reply-style-*`,
 //! `.self-update*` and `.save-bar` rules in
@@ -12,7 +13,9 @@ use raphie_core::contracts::{
     BotProfile, ReplyFormatting, ReplyLength, ReplyStyle, ReplyWarmth, SelfUpdates,
 };
 use rune::color::hex;
-use rune::{Color, Cursor, Drag, El, Key, KeyEvent, Tx, col, el, icon, row, text, text_input};
+use rune::{
+    Color, Cursor, Drag, El, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text, text_input,
+};
 use rune_kit::Dialog;
 
 use super::instructions::{Instructions, instructions_field};
@@ -66,7 +69,9 @@ pub fn profile(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El 
         )
         .self_start()
     };
-    let mut groups = vec![identity, personality, own_instructions(s, t), replies(s, t)];
+    let mut groups = vec![identity, personality, own_instructions(s, t)];
+    groups.extend(built_in_instructions(s, t));
+    groups.push(replies(s, t));
     groups.extend(self_updates(s, t));
     groups.push(history);
     // Any bot can be deleted, the last one too: onboarding then makes the
@@ -226,7 +231,7 @@ fn own_instructions(s: &Ui, t: &Theme) -> El {
         Instructions {
             key: "rd-profile-instructions",
             title: "Instructions",
-            note: "How this bot works: what you want it to do every time, and how to use its own tools and services. It follows them in every conversation, after the instructions for every bot on the You page. When you tell it “always”, “from now on” or to note something, it adds it here.",
+            note: "How this bot works: what you want it to do every time, and how to use its own tools and services. It follows them in every conversation, after Raphie’s built-in instructions, below. When you tell it “always”, “from now on” or to note something, it adds it here.",
             placeholder: "- Ask before booking anything before 10 AM.\n- Executor holds my calendar, mail, Jira and GitHub; look there first.\n- Fizzy is my task board: show it as a board, by column.",
             edit: &s.profile.instructions,
             busy: s.model.saving_profile || s.model.creating_bot,
@@ -234,6 +239,65 @@ fn own_instructions(s: &Ui, t: &Theme) -> El {
         },
         |s: &mut Ui| &mut s.profile.instructions,
     )
+}
+
+/// "Built-in instructions": Raphie's, as the backend's runtime ships
+/// them, the same for each of its bots, read-only in the frame of the personality's editor. Left
+/// out until they arrive, and for a runtime that sends none.
+fn built_in_instructions(s: &Ui, t: &Theme) -> Option<El> {
+    let shipped = s
+        .model
+        .built_in_instructions()
+        .filter(|text| !text.is_empty())?;
+    Some(section(
+        t,
+        "Built-in instructions",
+        "How every bot works with the tools Raphie gives them all, such as UI blocks and questions. This bot follows these in every conversation, before its own instructions. They come with the Raphie it runs on and change as tools are added.",
+        col()
+            .key("rd-built-in-instructions")
+            .w_full()
+            .radius(8.0)
+            .border(1.0, t.border)
+            .border_layout()
+            .clip_rounded(7.0)
+            .child(
+                row()
+                    .w_full()
+                    .px(14.0)
+                    .py(11.0)
+                    .justify_end()
+                    .center_y()
+                    .fill(t.muted)
+                    .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+                    .child(
+                        text("Read-only · updated with each release")
+                            .font(font(10.0, 400.0))
+                            .color(t.muted_foreground),
+                    ),
+            )
+            .child(
+                // Scrolling once it is taller than the web's 360 px.
+                col()
+                    .key("rd-built-in-instructions-scroll")
+                    .w_full()
+                    .max_h(360.0)
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .fill(t.card)
+                    .child(
+                        text(shipped.to_owned())
+                            .key("rd-built-in-instructions-text")
+                            .label("Raphie’s built-in instructions")
+                            .font(font(13.0, 400.0).lh(22.0))
+                            .color(t.muted_foreground)
+                            .selectable(true)
+                            .selection_color(t.selection())
+                            .wrap_anywhere()
+                            .padding(16.0),
+                    ),
+            ),
+    ))
 }
 
 /// "Self-updates": what the bot may change by itself, as three switches.
@@ -288,7 +352,7 @@ fn self_updates(s: &Ui, t: &Theme) -> Option<El> {
     let owner = line(
         "owner",
         "Update “You”",
-        "Your name, time zone and a few lines about you. Every bot reads them.",
+        "What it knows about you: your name, time zone and a few lines about you. Other bots keep their own.",
         value.owner,
         |value, on| value.owner = on,
     )

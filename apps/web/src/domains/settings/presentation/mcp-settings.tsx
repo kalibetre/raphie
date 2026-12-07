@@ -106,7 +106,7 @@ export function McpSettings() {
   if (!data.data)
     return (
       <SettingsStatus
-        title="MCP tools"
+        title="MCP"
         message={
           data.error
             ? "Could not load MCP connections."

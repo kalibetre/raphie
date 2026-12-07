@@ -40,7 +40,7 @@ use crate::contracts::{ApprovalMode, ApprovalModeBody};
 use crate::contracts::{BotHistory, BotRevision, DeleteBotBody, NewBot};
 use crate::contracts::{JobActionBody, JobList, JobRun, SaveJobBody, ScheduledJob};
 use crate::contracts::{OpenWorkBody, WorkChange, WorkItem, WorkList, WorkStatus};
-use crate::contracts::{OwnerProfile, SaveOwnerProfile};
+use crate::contracts::{OwnerProfile, RuntimeInfo, SaveOwnerProfile};
 use crate::contracts::{PersonalityPreset, PersonalityPresetList};
 use crate::contracts::{SaveSkill, SkillDetail, SkillImport, SkillList, SkillSummary};
 use crate::jobs::{JobAction, NewJob};
@@ -404,14 +404,25 @@ impl ApiClient {
         read_json(check(response).await?).await
     }
 
-    /// Who every bot is talking to.
-    pub async fn owner(&self) -> Result<OwnerProfile, ApiError> {
-        self.get_json("/api/owner").await
+    /// What one bot knows about the owner; each bot keeps its own.
+    pub async fn owner(&self, bot_id: &str) -> Result<OwnerProfile, ApiError> {
+        self.get_json(&bot_path(bot_id, "/api/owner")).await
     }
 
-    /// Saves who every bot is talking to and returns it as saved.
-    pub async fn save_owner(&self, owner: &SaveOwnerProfile) -> Result<OwnerProfile, ApiError> {
-        self.put_json("/api/owner", owner).await
+    /// Saves what one bot knows about the owner and returns it as saved.
+    pub async fn save_owner(
+        &self,
+        bot_id: &str,
+        owner: &SaveOwnerProfile,
+    ) -> Result<OwnerProfile, ApiError> {
+        self.put_json(&bot_path(bot_id, "/api/owner"), owner).await
+    }
+
+    /// What the backend's runtime says about itself, such as Raphie's
+    /// built-in instructions: the install's own `/api/runtime`, the
+    /// same for each of its bots.
+    pub async fn runtime_info(&self) -> Result<RuntimeInfo, ApiError> {
+        self.get_json("/api/runtime").await
     }
 
     /// Saves a bot's profile and returns it at its new revision. Fails with

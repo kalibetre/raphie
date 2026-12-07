@@ -45,8 +45,8 @@ export function SelfUpdateFields({
           <span>
             <strong>Update “You”</strong>
             <small>
-              Your name, time zone and a few lines about you. Every bot reads
-              them.
+              What it knows about you: your name, time zone and a few lines
+              about you. Other bots keep their own.
             </small>
           </span>
           <Switch

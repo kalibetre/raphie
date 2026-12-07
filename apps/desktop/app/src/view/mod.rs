@@ -103,7 +103,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
             Screen::Workspace if s.shows_onboarding() => onboarding::onboarding(s, &look),
             Screen::Workspace => workspace(s, &look, &mut overlays),
             // Adding a teammate takes the window, as onboarding does.
-            Screen::Settings(Page::NewBot) => add_teammate::add_teammate(s, &look),
+            Screen::Settings(Page::NewBot) => add_teammate::add_teammate(s, &look, &mut overlays),
             Screen::Settings(page) => settings::settings(s, page, &look, &mut overlays),
         },
         _ => sign_in::sign_in(s, &look),

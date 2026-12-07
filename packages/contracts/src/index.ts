@@ -52,6 +52,7 @@ export type {
   PersonalityPreset,
   ReplyStyle,
   SaveOwnerProfile,
+  CreateBotProfile,
   SaveBotProfile,
   SelfUpdates,
   UpdateBotProfile,

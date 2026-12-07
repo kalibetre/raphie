@@ -19,7 +19,7 @@ import { chatModel } from "./chat-model.ts";
 
 const temporary = () => mkdtemp(join(tmpdir(), "raphie-self-"));
 
-test("the first bot may update the owner's profile, later bots only their personality", async () => {
+test("every bot may update its own personality, owner profile and skills until the owner says otherwise", async () => {
   const directory = await temporary();
   const store = new BotProfileStore(join(directory, "bots.sqlite"));
   try {
@@ -40,7 +40,7 @@ test("the first bot may update the owner's profile, later bots only their person
     );
     expect(other.selfUpdates).toEqual({
       personality: true,
-      owner: false,
+      owner: true,
       skills: true,
     });
     expect(other.preset).toBe("analyst");
@@ -119,12 +119,7 @@ function selfTools(allowed: { personality: boolean; owner: boolean }) {
       return { revision: 2 } as never;
     },
     owner: () => owner,
-    saveOwner: (input) =>
-      (owner = {
-        ...input,
-        everyBotInstructions: owner.everyBotInstructions,
-        updatedAt: 1,
-      }),
+    saveOwner: (input) => (owner = { ...input, updatedAt: 1 }),
   });
   const run = async (name: string, args: Record<string, unknown>) => {
     const tool = extension.tools!.find((t) => t.name === name)!;
@@ -165,14 +160,15 @@ test("the tools change only what the owner allows, and keep what they are not se
   expect(
     (await on.run("update_owner_profile", { timeZone: "Mars/Olympus" })).error,
   ).toBe(true);
-  expect(
-    (
-      await on.run("update_owner_profile", {
-        timeZone: "Africa/Addis_Ababa",
-        callMe: "Hana",
-      })
-    ).error,
-  ).toBe(false);
+  const saved = await on.run("update_owner_profile", {
+    timeZone: "Africa/Addis_Ababa",
+    callMe: "Hana",
+  });
+  expect(saved.error).toBe(false);
+  // The bot is not told its save reaches any other bot.
+  expect(saved.text).toBe(
+    "Saved. You read it from your next message; other bots keep their own.",
+  );
   expect(on.owner()).toMatchObject({
     name: "Hana Girma",
     callMe: "Hana",
@@ -204,7 +200,6 @@ test("a bot is told what it may change, and asks lightly for what it does not kn
       callMe: "",
       timeZone: "Africa/Addis_Ababa",
       about: "Runs a studio.",
-      everyBotInstructions: "",
       updatedAt: 1,
     },
   );

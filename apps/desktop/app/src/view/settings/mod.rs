@@ -42,7 +42,6 @@ use crate::widgets::{icon_button, one_line, pressable};
 pub fn settings(s: &Ui, page: &Page, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
     let content = match page {
-        Page::Owner => owner::owner(s, look, overlays),
         Page::Account => account::account(s, look),
         Page::Appearance => appearance::appearance(s, look),
         Page::About => about::about(s, look),
@@ -53,6 +52,10 @@ pub fn settings(s: &Ui, page: &Page, look: &Look, overlays: &mut Vec<El>) -> El 
             bot_id,
             section: BotSection::Profile,
         } => profile::profile(s, bot_id, look, overlays),
+        Page::Bot {
+            bot_id,
+            section: BotSection::Owner,
+        } => owner::owner(s, bot_id, look, overlays),
         Page::Bot {
             bot_id,
             section: BotSection::History,
@@ -112,7 +115,10 @@ pub fn settings(s: &Ui, page: &Page, look: &Look, overlays: &mut Vec<El>) -> El 
             section: BotSection::Profile,
             ..
         } => profile::save_bar(s, look),
-        Page::Owner => owner::owner_save_bar(s, look),
+        Page::Bot {
+            bot_id,
+            section: BotSection::Owner,
+        } => owner::owner_save_bar(s, bot_id, look),
         Page::Bot {
             section: BotSection::Skills,
             ..
@@ -316,7 +322,6 @@ fn top_bar(s: &Ui, page: &Page, look: &Look) -> El {
 /// The icon the web shows beside each page's name.
 pub fn page_icon(page: &Page) -> &'static Icon {
     match page {
-        Page::Owner => &icons::CIRCLE_USER_ROUND,
         Page::Account => &icons::LOG_OUT,
         Page::Appearance => &icons::PALETTE,
         Page::About => &icons::INFO,
@@ -324,6 +329,7 @@ pub fn page_icon(page: &Page) -> &'static Icon {
         Page::Diagnostics => &icons::RADIO,
         Page::Bot { section, .. } => match section {
             BotSection::Profile => &icons::USER_ROUND,
+            BotSection::Owner => &icons::CIRCLE_USER_ROUND,
             BotSection::History => &icons::HISTORY,
             BotSection::Providers => &icons::KEY_ROUND,
             BotSection::Models => &icons::BRAIN,

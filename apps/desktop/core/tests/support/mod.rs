@@ -133,8 +133,11 @@ pub struct Host {
     pub skills: Vec<Value>,
     /// Bodies of skill imports: the GitHub JSON, or the .zip form as text.
     pub skill_imports: Vec<String>,
-    /// The owner profile, once a test saved one.
-    pub owner: Option<Value>,
+    /// What each bot knows about the owner, by bot id, once a test saved
+    /// it or a new bot copied it.
+    pub owners: HashMap<String, Value>,
+    /// Bodies of `POST /api/bots`, as received.
+    pub bot_creates: Vec<Value>,
     /// The Discord and Telegram settings, as the runtime answers them.
     pub discord: Option<Value>,
     pub telegram: Option<Value>,
@@ -241,8 +244,12 @@ async fn first_bot_routes(
     let path = uri.path();
     let prefix = format!("/api/bots/{FIRST_BOT}/");
     if let Some(rest) = path.strip_prefix(&prefix) {
-        // Its own profile and history are bot routes in the runtime too.
-        if !matches!(rest.split('/').next(), Some("profile" | "history")) {
+        // Its own profile, history, owner profile and runtime are bot
+        // routes in the runtime too.
+        if !matches!(
+            rest.split('/').next(),
+            Some("profile" | "history" | "owner" | "runtime")
+        ) {
             let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
             *request.uri_mut() = format!("/api/{rest}{query}").parse().unwrap();
         }
@@ -252,7 +259,6 @@ async fn first_bot_routes(
         "/api/auth/",
         "/api/runtime",
         "/api/bots",
-        "/api/owner",
         "/api/diagnostics/",
         "/api/install",
     ];
@@ -273,6 +279,8 @@ fn router(fake: Fake) -> Router {
         .route("/api/bots", get(bots).post(create_bot))
         .route("/api/bots/{id}", axum::routing::delete(delete_bot))
         .route("/api/bots/{id}/history", get(bot_history))
+        .route("/api/bots/{id}/owner", get(owner).put(save_owner))
+        .route("/api/bots/{id}/runtime", get(bot_runtime_info))
         .route("/api/bots/personalities", get(personality_presets))
         .route("/api/sessions/events", get(session_list_events))
         .route("/api/bots/{bot}/sessions/events", get(session_list_events))
@@ -316,8 +324,6 @@ fn router(fake: Fake) -> Router {
         .route("/api/skills/{name}/enabled", put(enable_skill))
         .route("/api/skills/changes", get(skill_change))
         .route("/api/skills/changes/{id}/undo", post(undo_skill_change))
-        .route("/api/owner", get(owner))
-        .route("/api/owner", put(save_owner))
         .route("/api/workspace", get(sandbox))
         .route("/api/workspace/settings", post(save_sandbox))
         .route("/api/diagnostics/traces", get(traces))
@@ -1074,22 +1080,29 @@ async fn import_skills(
     (StatusCode::CREATED, Json(json!({ "installed": ["pdf"] }))).into_response()
 }
 
-/// The owner profile: empty until a test saves one.
-async fn owner(State(fake): State<Fake>, uri: axum::http::Uri, headers: HeaderMap) -> Response {
+/// What one bot knows about the owner: empty until a test saves it.
+async fn owner(
+    State(fake): State<Fake>,
+    Path(id): Path<String>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+) -> Response {
     record(&fake, "GET", uri.path().to_owned(), &headers);
     if let Some(denied) = refuse(&fake, &headers) {
         return denied;
     }
-    let saved = fake.host.lock().unwrap().owner.clone();
+    let saved = fake.host.lock().unwrap().owners.get(&id).cloned();
     Json(saved.unwrap_or_else(
         || json!({ "name": "", "callMe": "", "timeZone": "", "about": "", "updatedAt": null }),
     ))
     .into_response()
 }
 
-/// Saves the owner profile, refusing a time zone it does not know.
+/// Saves what one bot knows about the owner, refusing a time zone it does
+/// not know.
 async fn save_owner(
     State(fake): State<Fake>,
+    Path(id): Path<String>,
     uri: axum::http::Uri,
     headers: HeaderMap,
     Json(body): Json<Value>,
@@ -1107,7 +1120,7 @@ async fn save_owner(
     }
     let mut saved = body;
     saved["updatedAt"] = json!(1_794_650_100_000_i64);
-    fake.host.lock().unwrap().owner = Some(saved.clone());
+    fake.host.lock().unwrap().owners.insert(id, saved.clone());
     Json(saved).into_response()
 }
 
@@ -1611,8 +1624,29 @@ async fn runtime_info(State(fake): State<Fake>, headers: HeaderMap) -> Response 
         )
             .into_response();
     }
+    Json(json!({
+        "identity": { "id": "workspace-1" },
+        "builtInInstructions": BUILT_IN_INSTRUCTIONS,
+    }))
+    .into_response()
+}
+
+/// What the runtime says about itself under one bot: no instructions for
+/// every bot, which only the install's `/api/runtime` reports.
+async fn bot_runtime_info(
+    State(fake): State<Fake>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+) -> Response {
+    record(&fake, "GET", uri.path().to_owned(), &headers);
+    if let Some(refused) = refuse(&fake, &headers) {
+        return refused;
+    }
     Json(json!({ "identity": { "id": "workspace-1" } })).into_response()
 }
+
+/// Raphie's built-in instructions, as the fake's runtime ships them.
+pub const BUILT_IN_INSTRUCTIONS: &str = "## Cards\nShow a set of items with show_card.";
 
 /// The release the web host was built from; sign-in required, as on the
 /// real web host.
@@ -1689,8 +1723,16 @@ async fn create_bot(
         )
             .into_response();
     }
+    host.bot_creates.push(body.clone());
+    let id = format!("b-new-{}", host.created_bots.len() + 1);
+    // As the runtime does: a copy of that bot's owner profile, made once.
+    if let Some(from) = body["ownerFrom"].as_str()
+        && let Some(copied) = host.owners.get(from).cloned()
+    {
+        host.owners.insert(id.clone(), copied);
+    }
     let created = json!({
-        "id": format!("b-new-{}", host.created_bots.len() + 1),
+        "id": id,
         "name": body["name"], "description": body["description"], "personality": body["personality"],
         "color": body["color"], "revision": 1, "createdAt": 5, "updatedAt": 5,
     });
@@ -1941,7 +1983,8 @@ async fn save_profile(
     Json(json!({
         "id": id, "name": body["name"], "description": body["description"],
         "personality": body["personality"], "color": body["color"],
-        "selfUpdates": body.get("selfUpdates").cloned().unwrap_or(json!({ "personality": true, "owner": false })),
+        // Every bot starts able to update what it knows of the owner.
+        "selfUpdates": body.get("selfUpdates").cloned().unwrap_or(json!({ "personality": true, "owner": true })),
         "changedBy": "owner",
         "revision": current + 1, "createdAt": 2, "updatedAt": 3
     }))

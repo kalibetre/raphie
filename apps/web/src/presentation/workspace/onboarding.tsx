@@ -2,10 +2,7 @@ import type { BotProfile } from "@raphie/contracts";
 import { ArrowLeft, X } from "lucide-react";
 import { useState } from "react";
 
-import {
-  botColors,
-  botPalette,
-} from "../../domains/settings/application/bot-tone";
+import { botPalette } from "../../domains/settings/application/bot-tone";
 import { runtimePlace } from "../../domains/settings/application/team-presence";
 import {
   useBots,
@@ -15,7 +12,9 @@ import { BotSetup } from "../../domains/settings/presentation/bot-setup";
 import brandMark from "../../shared/favicon.svg?inline";
 import { Button } from "../../shared/ui/button";
 import {
+  createRequest,
   MeetStep,
+  newTeammate,
   startingPersonality,
   type TeammateDraft,
   WorkStep,
@@ -85,16 +84,7 @@ export function TeammateFlow({
           color: bot.color ?? botPalette[0].color,
           personality: bot.personality,
         }
-      : {
-          name: "",
-          description: "",
-          // A colour no teammate wears yet.
-          color:
-            botColors([...(bots.data?.items ?? []), { id: "new-bot" }]).get(
-              "new-bot",
-            ) ?? botPalette[1].color,
-          personality: starterPersonality,
-        },
+      : newTeammate(bots.data?.items ?? [], starterPersonality),
   );
   const change = (next: Partial<TeammateDraft>) =>
     setDraft((current) => ({ ...current, ...next }));
@@ -104,14 +94,9 @@ export function TeammateFlow({
 
   /** Leaving "how they work": creates the new bot, or saves what changed. */
   async function finishWork() {
-    const input = {
-      name: draft.name.trim(),
-      description: draft.description.trim(),
-      personality: draft.personality.trim(),
-      color: draft.color,
-    };
+    const { ownerFrom: _, ...input } = createRequest(draft);
     if (!bot) {
-      const created = await bots.create.mutateAsync(input);
+      const created = await bots.create.mutateAsync(createRequest(draft));
       onCreated(created.id);
       return;
     }
@@ -190,6 +175,7 @@ export function TeammateFlow({
             botId={botId}
             draft={draft}
             presets={presets}
+            knows={bot ? undefined : bots.data?.items}
             onChange={change}
             error={error}
             actions={

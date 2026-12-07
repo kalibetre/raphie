@@ -1,4 +1,4 @@
-//! The "Add a connection" form on Settings → MCP tools.
+//! The "Add a connection" form on Settings → MCP.
 //!
 //! Mirrors the form state in `apps/web/src/domains/settings/presentation/
 //! mcp-settings.tsx`. The checks on what was typed live in the core
