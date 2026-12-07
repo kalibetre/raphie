@@ -101,7 +101,7 @@ Only a fixed list of fields reaches the trace store. Anything else a span carrie
 
 ## Turning traces off
 
-Open **Settings → Diagnostics** and switch off **Collect diagnostic traces**. Tracing is on by default.
+Open **Settings → Diagnostics** and switch off **Collect diagnostic traces**. Tracing is on by default. The switch covers the whole install, whichever bot you are on, and is also at `GET` and `POST /api/install` as `telemetryEnabled`.
 
 - The change takes effect immediately, without a restart.
 - No new spans start. Spans already running may still finish and be stored.

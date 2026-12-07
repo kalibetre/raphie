@@ -19,7 +19,6 @@ export function settingsRoutes(settings: SettingsService) {
       jsonInput(
         z
           .object({
-            telemetryEnabled: z.boolean().optional(),
             provider: z.string().max(80).optional(),
             providerEnabled: z.boolean().optional(),
             modelId: z.string().max(256).optional(),

@@ -30,9 +30,8 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
     });
     return { gateway, close: () => gateway.close() };
   };
-  let original = await open("default", directory);
-  let host = await BotHost.open(directory, original, open);
-  let server = await startServer(original.gateway, { port: 0, bots: host });
+  let host = await BotHost.open(directory, open);
+  let server = await startServer(host, { port: 0 });
   const call = (method: string, body?: unknown) =>
     fetch(`${server.url}/api/owner`, {
       method,
@@ -75,10 +74,8 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
 
     await server.close();
     await host.close();
-    await original.close();
-    original = await open("default", directory);
-    host = await BotHost.open(directory, original, open);
-    server = await startServer(original.gateway, { port: 0, bots: host });
+    host = await BotHost.open(directory, open);
+    server = await startServer(host, { port: 0 });
     expect(await (await call("GET")).json()).toMatchObject(owner);
 
     // A second bot reads the same owner.
@@ -88,7 +85,7 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
       personality: "Cite sources.",
       instructions: "My calendar is in Executor.\n- Link every source.",
     });
-    for (const id of ["default", second.id]) {
+    for (const id of [host.list()[0]!.id, second.id]) {
       const { gateway } = host.runtime(id);
       const turn = await gateway.chats.send({
         source: "web",
@@ -128,7 +125,6 @@ test("the owner's profile is shared by every bot, survives a restart and reaches
   } finally {
     await server.close();
     await host.close();
-    await original.close();
     await rm(directory, { recursive: true, force: true });
   }
 }, 20_000);

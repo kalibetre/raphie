@@ -18,28 +18,38 @@ Everything Raphie knows lives in one **data directory**: sessions, bots, memory,
 | User install, macOS | `~/Library/Application Support/Raphie`                                                   |
 | System service      | `/var/lib/raphie/data`, or the `--data-dir` chosen at install                            |
 
-`--data-dir PATH` on `raphie start` and `raphie auth`, or the `DATA_DIRECTORY` variable, picks another location. `raphie status` prints the directory the running runtime uses. Raphie never moves, merges or adopts data on its own.
+`--data-dir PATH` on `raphie start` and `raphie auth`, or the `DATA_DIRECTORY` variable, picks another location. `raphie status` prints the directory the running runtime uses. Raphie never moves data between data directories, or merges or adopts another directory's data, on its own.
 
-Inside, the default bot's stores sit at the top level and every other bot has the same set under `bots/`:
+Inside, the top level holds the install's own stores, and each bot has its own folder under `bots/`:
 
 <FileTree>
 
 - data/
   - auth.sqlite administrator account and sign-in sessions
   - auth.secret signing secret for sign-in sessions
-  - gateway.sqlite sessions, messages, turns and approvals
-  - bots.sqlite bot profiles and personality revisions
+  - bots.sqlite bot profiles, personality revisions and the You page
+  - install.sqlite the install's settings, such as the trace switch
   - traces.sqlite Diagnostics traces
-  - settings.sqlite provider connections (encrypted keys) and defaults
-  - memory.sqlite memory evidence
-  - mcp.sqlite MCP tool connections
-  - channels.sqlite channel bindings
-  - telegram.sqlite Telegram state
-  - workspace/ the default bot's workspace
+  - workspace-identity.json the installation ID
   - bots/
-    - bot-id/ the same stores and workspace for each other bot
+    - bot-id/ one folder for each bot
+      - gateway.sqlite sessions, messages, turns and approvals
+      - settings.sqlite provider connections (encrypted keys) and defaults
+      - memory.sqlite memory evidence
+      - mcp.sqlite MCP tool connections
+      - channels.sqlite, slack.sqlite, telegram.sqlite channel settings
+      - files/ attachments
+      - workspace/ the bot's workspace
 
 </FileTree>
+
+### Upgrading an install with a top-level bot
+
+When you upgrade an install whose first bot keeps its stores at the top of the data directory, the next start moves that bot into its own folder before any bot opens. It gets an ID like every other bot, and its stores, attachments and workspace move to `bots/<id>/`. Its containers are stopped first; its credentials and memories move unchanged, and its trace switch becomes the install's. If the move is interrupted, it finishes on the next start.
+
+:::caution
+Close any open [handoff](/guides/handoffs/) between that bot and another before you upgrade. An open one stops working after the move.
+:::
 
 ## What to back up
 

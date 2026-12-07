@@ -104,11 +104,23 @@ const PALETTE: [&str; 8] = [
     "#b5c99b", "#b5b4dc", "#e3b477", "#83bcb4", "#dda6b5", "#91b7df", "#d2ca86", "#d5aa91",
 ];
 
+/// Sage: the brand's colour, and the first bot's unless its owner chose
+/// another.
+pub const SAGE: &str = PALETTE[0];
+
+/// The seed of the raphie mark's face, the shape the web's favicon and the
+/// app icon draw. It is the brand, not a bot: no bot has this id.
+pub const MARK_FACE: &str = "default";
+
+/// The seed of a face that stands for Raphie rather than for one bot, worn
+/// in [`SAGE`] (the web's `<BotAvatar id="raphie" color="#b5c99b" />`).
+pub const RAPHIE_FACE: &str = "raphie";
+
 /// Which colour each bot wears. One assignment for the whole roster, because
 /// a bot's colour depends on the bots created before it (two bots avoid
 /// sharing a colour while unused ones remain).
 pub struct Tones {
-    /// `(bot id, "#rrggbb")`, in roster order with `default` first.
+    /// `(bot id, "#rrggbb")`, in roster order, which is creation order.
     assigned: Vec<(String, String)>,
 }
 
@@ -117,11 +129,12 @@ impl Tones {
         let mut assigned: Vec<(String, String)> = Vec::new();
         // How many bots wear each palette colour so far.
         let mut usage = [0u32; 8];
-        let ids = std::iter::once("default").chain(bots.iter().map(|bot| bot.id.as_str()));
-        for id in ids {
+        for (index, id) in bots.iter().map(|bot| bot.id.as_str()).enumerate() {
             if assigned.iter().any(|(seen, _)| seen == id) {
                 continue;
             }
+            // The first bot is Sage, and is never moved off it.
+            let first = index == 0;
             // A colour the owner chose in Settings wins.
             let chosen = bots
                 .iter()
@@ -137,9 +150,9 @@ impl Tones {
             }
             // Otherwise start from the id's preferred colour and move to a
             // less used one if there is any.
-            let preferred = preferred_tone(id);
+            let preferred = preferred_tone(id, first);
             let mut tone = preferred;
-            if id != "default" {
+            if !first {
                 for offset in 1..PALETTE.len() {
                     let candidate = (preferred + offset) % PALETTE.len();
                     if usage[candidate] < usage[tone] {
@@ -153,12 +166,14 @@ impl Tones {
         Tones { assigned }
     }
 
-    /// The colour of bot `id` as `#rrggbb`.
+    /// The colour of bot `id` as `#rrggbb`. A bot not in the roster is
+    /// coloured as a roster of its own would be, so Sage, as the web's
+    /// `botTone(id)` does.
     pub fn hex_of(&self, id: &str) -> &str {
         self.assigned
             .iter()
             .find(|(seen, _)| seen == id)
-            .map_or(PALETTE[preferred_tone(id)], |(_, color)| color.as_str())
+            .map_or(SAGE, |(_, color)| color.as_str())
     }
 
     pub fn of(&self, id: &str) -> Tone {
@@ -182,6 +197,14 @@ pub fn tone_of(color: &str) -> Option<Tone> {
     })
 }
 
+/// The tone of [`SAGE`], the brand's colour.
+pub fn sage_tone() -> Tone {
+    tone_of(SAGE).unwrap_or(Tone {
+        body: Color::WHITE,
+        eye: Color::BLACK,
+    })
+}
+
 /// The web's avatar colours with their names, for the colour picker.
 pub const PALETTE_NAMES: [(&str, &str); 8] = [
     ("Sage", PALETTE[0]),
@@ -194,9 +217,10 @@ pub const PALETTE_NAMES: [(&str, &str); 8] = [
     ("Clay", PALETTE[7]),
 ];
 
-/// The original four colour families, picked by the id's characters.
-fn preferred_tone(id: &str) -> usize {
-    if id == "default" {
+/// The original four colour families, picked by the id's characters; the
+/// first bot in the roster prefers Sage.
+fn preferred_tone(id: &str, first: bool) -> usize {
+    if first {
         return 0;
     }
     let sum: u32 = id.encode_utf16().map(u32::from).sum();
@@ -301,7 +325,8 @@ mod tests {
     // Expected values printed by `glance()` in bot-glance.ts.
     #[test]
     fn faces_match_the_web_workspace() {
-        let default = glance("default");
+        // The raphie mark: the same face the web's favicon.svg draws.
+        let default = glance(MARK_FACE);
         assert_eq!(
             svg_path(&default),
             "M74.8 69.7Q59.2 86.7 38.8 78.3Q18.4 69.8 18.5 46.8Q18.6 23.7 43.2 14.7Q67.8 5.6 79.1 29.2Q90.4 52.7 74.8 69.7Z"
@@ -343,7 +368,7 @@ mod tests {
     #[test]
     fn colours_match_the_web_workspace() {
         let tones = Tones::assign(&[
-            bot("default", None),
+            bot("first", None),
             bot("research", None),
             bot("ops", None),
             bot("writer", Some("#91B7DF")),
@@ -351,7 +376,7 @@ mod tests {
             bot("custom", Some("#123456")),
         ]);
         let expected = [
-            ("default", "#b5c99b"),
+            ("first", "#b5c99b"),
             ("research", "#b5b4dc"),
             ("ops", "#e3b477"),
             ("writer", "#91b7df"),
@@ -361,17 +386,22 @@ mod tests {
         for (id, color) in expected {
             assert_eq!(tones.hex_of(id), color, "{id}");
         }
-        assert_eq!(tones.of("default").eye, hex("#273329").unwrap());
+        assert_eq!(tones.of("first").eye, hex("#273329").unwrap());
         assert_eq!(tones.of("custom").eye, Color::WHITE);
+    }
+
+    // `botTones()` in bot-tone.ts: the first bot is Sage wherever it would
+    // prefer to be, and the next one avoids it.
+    #[test]
+    fn the_first_bot_is_sage() {
+        let tones = Tones::assign(&[bot("research", None), bot("first", None)]);
+        assert_eq!(tones.hex_of("research"), SAGE);
+        assert_ne!(tones.hex_of("first"), SAGE);
     }
 
     #[test]
     fn an_unknown_bot_still_has_a_colour() {
         let tones = Tones::assign(&[]);
-        assert_eq!(tones.hex_of("default"), "#b5c99b");
-        assert_eq!(
-            tones.hex_of("research"),
-            PALETTE[preferred_tone("research")]
-        );
+        assert_eq!(tones.hex_of("research"), SAGE);
     }
 }

@@ -36,7 +36,6 @@ import {
 
 type Stored = {
   version: 3;
-  telemetryEnabled: boolean;
   modelId: string;
   connectionId: string;
   connections: StoredConnection[];
@@ -175,7 +174,6 @@ export class BackendSettings implements SettingsService {
       const connections = BackendSettings.decodeConnections(saved, cipher);
       const state: Stored = {
         version: 3,
-        telemetryEnabled: saved?.telemetryEnabled ?? true,
         modelId: saved?.modelId ?? options.defaultModel,
         connectionId:
           saved && "version" in saved ? saved.connectionId : "openrouter",
@@ -396,10 +394,6 @@ export class BackendSettings implements SettingsService {
     return run;
   }
 
-  get telemetryEnabled() {
-    return this.state.telemetryEnabled;
-  }
-
   async read(): Promise<RuntimeSettings> {
     const active = this.state.connections.filter(
       (c) => c.enabled && connectionReady(c),
@@ -425,7 +419,6 @@ export class BackendSettings implements SettingsService {
           a.connectionName.localeCompare(b.connectionName),
       );
     return {
-      telemetryEnabled: this.state.telemetryEnabled,
       provider: this.state.connectionId,
       providerEnabled: this.selectedConnection?.enabled ?? false,
       credentialSource:
@@ -522,8 +515,6 @@ export class BackendSettings implements SettingsService {
         {
           ...this.state,
           connectionId,
-          telemetryEnabled:
-            input.telemetryEnabled ?? this.state.telemetryEnabled,
           modelId: input.modelId ?? this.state.modelId,
           connections: connections.map((c) =>
             c.id !== connectionId

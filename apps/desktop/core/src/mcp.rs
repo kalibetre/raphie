@@ -47,8 +47,6 @@ pub enum McpAction {
     /// Pause, or give up on an authorization that is waiting.
     Disable,
     Remove,
-    /// Save an encrypted copy of a connection the host's environment set.
-    Import,
 }
 
 /// The command's arguments from what was typed: a JSON array of strings,

@@ -9,7 +9,7 @@ import { Steps } from "@astrojs/starlight/components";
 
 import { Arrow, Box, Flow, Row } from "~/components/diagram";
 
-A bot is a persistent assistant with its own personality, model connections, sessions, memory and workspace. Raphie starts with one, the **default** bot named Raphie; add more when you want assistants that keep separate context, credentials or tools.
+A bot is a persistent assistant with its own personality, model connections, sessions, memory and workspace. Raphie starts with one, named Raphie; add more when you want assistants that keep separate context, credentials or tools. Every bot is equal: the first one can be renamed and deleted like any other.
 
 All bots run in the same runtime and answer to you. Separation between them is logical, not an operating-system boundary.
 
@@ -42,9 +42,13 @@ All bots run in the same runtime and answer to you. Separation between them is l
 
 A session belongs to exactly one bot and cannot be opened through another.
 
-## The default bot
+## Your first bot
 
-The first start creates the default bot. It cannot be deleted. On a fresh install, onboarding introduces it before anything else, through the same steps as [creating a bot](#create-a-bot): its name, what it handles, its colour and how it works; it then asks for a model (see [first run](/start/first-run/)). Onboarding shows only while it is the only bot, has no model and has no conversations, and **Skip for now** leaves it until the next visit. Its data lives at the top of the data directory, while each other bot gets its own folder under `bots/<id>/`; see [backup and recovery](/operate/backup-and-recovery/).
+A fresh install's first start creates your first bot, named Raphie, the same way you create any other. On a fresh install, onboarding introduces it before anything else, through the same steps as [creating a bot](#create-a-bot): its name, what it handles, its colour and how it works; it then asks for a model (see [first run](/start/first-run/)). Onboarding shows only while it is the only bot, has no model and has no conversations, and **Skip for now** leaves it until the next visit.
+
+Two defaults differ from bots you add later: the first bot is Sage-coloured, and it may [update "You"](#self-updates) until you turn that off. Like every bot, it has its own folder under `bots/<id>/` in the data directory; see [backup and recovery](/operate/backup-and-recovery/).
+
+When no bot is chosen, the web workspace and the desktop app open the first bot in the list, in the order the bots were created.
 
 ## Create a bot
 
@@ -87,7 +91,7 @@ Above the editor, six starting points fill it with a ready-made personality. The
 
 | Personality      | What it is like                                    |
 | ---------------- | -------------------------------------------------- |
-| Candid           | Concise, honest and warm. The default bot's own.   |
+| Candid           | Concise, honest and warm. Your first bot's own.    |
 | Chief of staff   | Organised and proactive; keeps your week on track. |
 | Warm companion   | Friendly and patient; remembers the small things.  |
 | Coach            | Asks good questions and holds you to your goals.   |
@@ -140,11 +144,11 @@ Like a personality, instructions say how to work and grant nothing: no tools, ac
 
 Under **Self-updates**, three switches say what the bot may change by itself, without asking:
 
-| Switch                 | What the bot may do                                                                                                                | Default                                  |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| Update its personality | Save a new personality when you ask for a different manner, or it learns what works. Add to its own [instructions](#instructions). | On                                       |
-| Update "You"           | Save your name, what to call you, your time zone and notes on the [You](#you) page.                                                | On for the default bot, off for new bots |
-| Write its own skills   | Write a [skill](/guides/skills/#skills-the-bot-writes) or improve any existing one.                                                | On                                       |
+| Switch                 | What the bot may do                                                                                                                | Default                                   |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Update its personality | Save a new personality when you ask for a different manner, or it learns what works. Add to its own [instructions](#instructions). | On                                        |
+| Update "You"           | Save your name, what to call you, your time zone and notes on the [You](#you) page.                                                | On for your first bot, off for later bots |
+| Write its own skills   | Write a [skill](/guides/skills/#skills-the-bot-writes) or improve any existing one.                                                | On                                        |
 
 The bot makes these changes only in its [chat](/guides/conversations/) with you, in a reply that stays private: a group or a task from another bot can never change how it works. A change is saved at once and applies from the bot's next reply. The reply that made it shows a note: **Updated its personality**, with **See change** and **Undo**, **Updated what it knows about you**, with **Review**, or **New skill** or **Updated skill**, with **Open** and **Undo**. A change to instructions shows as a step, **Updated my instructions**, with no note; change or remove it in Settings. Undo restores the personality from before the change, as long as nothing newer was saved. Each personality change is also a revision marked as the bot's, so you can restore any earlier one later.
 
@@ -175,7 +179,9 @@ Like a personality, this describes you and grants nothing: no tools, access or p
 
 </Steps>
 
-Deletion needs the bot to be idle: no turn in progress, no running workspace command and no pending approval. It stops the bot's channels, scheduled jobs, MCP connections and containers, then removes its profile history, sessions, attachments, local memory, saved connections and workspace files. The web workspace returns to the default bot.
+Deletion needs the bot to be idle: no turn in progress, no running workspace command and no pending approval. It stops the bot's channels, scheduled jobs, MCP connections and containers, then removes its profile history, sessions, attachments, local memory, saved connections and workspace files. If you deleted the bot you were on, the workspace opens the first remaining bot.
+
+You can delete your last bot too. The web workspace and the desktop app then start onboarding again: it welcomes you and creates a new bot through the same steps as [creating a bot](#create-a-bot). Raphie creates a bot by itself only on a fresh install's first start, so a restart doesn't bring a deleted bot back.
 
 :::danger
 Deleting a bot cannot be undone. Memories held in an external service, messages already sent to channels and your backups are not touched, and provider keys are not revoked at the provider.

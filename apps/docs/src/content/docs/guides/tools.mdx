@@ -9,7 +9,7 @@ import { Steps, TabItem, Tabs } from "@astrojs/starlight/components";
 
 import { Sequence } from "~/components/diagram";
 
-A bot reaches outside services through MCP servers that you connect to that bot alone. Raphie encrypts each connection's configuration on disk, and every tool call waits for you to approve its exact arguments before anything is sent (one documentation-lookup exception is noted [below](#environment-configuration)).
+A bot reaches outside services through MCP servers that you connect to that bot alone. Raphie encrypts each connection's configuration on disk, and every tool call waits for you to approve its exact arguments before anything is sent (one documentation-lookup exception is noted [below](#where-secrets-live)).
 
 Connections are per bot: another bot never sees them, their tools or their sign-ins.
 
@@ -124,11 +124,7 @@ Raphie itself reads from one more kind of connection without asking: an agent ap
 
 Tokens, command arguments, environment values and sign-in grants are encrypted in that bot's `mcp.sqlite`, using the same credential key store as model provider keys. The database is readable only by Raphie's user account. Raphie never returns saved secrets through its API or shows them again in Settings. See [credentials](/operate/credentials/) for how the key is stored and recovered.
 
-### Environment configuration
-
-The default bot can also take one connection from the `MCP_TRANSPORT`, `MCP_URL`, `MCP_BEARER_TOKEN`, `MCP_COMMAND` and `MCP_ARGS` variables. Settings marks it **Environment configuration · default bot only**. To manage it like any other connection, choose **Import encrypted copy**; after that Raphie ignores the variables, even if you later remove the saved connection.
-
-One exception to per-call approval: when this environment connection (or its imported copy) is an Executor server, its `skills` documentation tool runs without approval.
+Raphie reads no MCP connection from environment variables; add every connection in Settings. A connection imported from the `MCP_*` variables by an older release keeps working as a saved connection, and when it is an Executor server, its `skills` documentation tool runs without approval.
 
 ## When something fails
 

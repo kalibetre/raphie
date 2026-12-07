@@ -51,12 +51,15 @@ type Entry = {
   name: string;
   enabled: boolean;
   config: McpConnection;
+  /**
+   * Imported from the environment configuration Raphie once read: its tools
+   * keep their names without a connection prefix.
+   */
   legacy?: boolean;
   oauth?: SavedMcpOAuth;
 };
 
 type Options = {
-  legacy?: McpConnection;
   gate: ModelConnectionGate;
   busy: () => Promise<boolean>;
   publish: (tools: McpTools[]) => void;
@@ -70,7 +73,6 @@ export class BotMcp {
   private cipher: CredentialCipher;
   private options: Options;
   private entries: Entry[] = [];
-  private environmentEntry = false;
   private clients = new Map<string, McpClient>();
   private oauth = new Map<string, McpOAuth>();
   private closed = false;
@@ -115,19 +117,6 @@ export class BotMcp {
           ) as (Entry & { purpose?: string })[]
         ).map(({ purpose: _, ...entry }) => entry);
       else service.persist();
-      db.exec(
-        "CREATE TABLE IF NOT EXISTS legacy_mcp (id INTEGER PRIMARY KEY CHECK(id=1))",
-      );
-      if (options.legacy && !db.query("SELECT id FROM legacy_mcp").get()) {
-        service.environmentEntry = true;
-        service.entries.push({
-          id: "legacy-environment",
-          name: "Legacy environment MCP",
-          enabled: true,
-          config: options.legacy,
-          legacy: true,
-        });
-      }
       for (const entry of service.entries) {
         service.redact(entry.config);
         if (entry.enabled) {
@@ -160,7 +149,6 @@ export class BotMcp {
   read(): BotMcpConnection[] {
     return this.entries.map((e) => ({
       id: e.id,
-      source: this.environmentEntry && e.legacy ? "environment" : "saved",
       name: e.name,
       summary: this.summary(this.clients.get(e.id)),
       enabled: e.enabled,
@@ -406,9 +394,7 @@ export class BotMcp {
         this.cipher.keyId,
         JSON.stringify(
           this.cipher.encrypt(
-            JSON.stringify(
-              this.entries.filter((e) => !(this.environmentEntry && e.legacy)),
-            ),
+            JSON.stringify(this.entries),
             "connections",
             "mcp",
           ),
@@ -469,37 +455,11 @@ export class BotMcp {
     });
   }
 
-  async change(id: string, action: "enable" | "disable" | "remove" | "import") {
+  async change(id: string, action: "enable" | "disable" | "remove") {
     return this.options.gate.run(async () => {
       await this.idle();
       const entry = this.entries.find((e) => e.id === id);
       if (!entry) throw new InputError("MCP connection not found.", 404);
-      if (action === "import") {
-        if (!entry.legacy || !this.environmentEntry)
-          throw new InputError(
-            "Only environment configuration can be imported.",
-          );
-        if (this.entries.length > 16)
-          throw new InputError("Remove a saved connection before importing.");
-        this.environmentEntry = false;
-        try {
-          this.db.transaction(() => {
-            this.persist();
-            this.db
-              .query("INSERT OR IGNORE INTO legacy_mcp(id) VALUES(1)")
-              .run();
-          })();
-        } catch (error) {
-          this.environmentEntry = true;
-          throw error;
-        }
-        return this.read();
-      }
-      if (entry.legacy && this.environmentEntry && action !== "enable") {
-        throw new InputError(
-          "Import the environment connection before pausing or removing it, or remove its host environment configuration and restart.",
-        );
-      }
       if (action === "enable" && !this.clients.has(id)) {
         try {
           this.clients.set(id, await this.connect(entry));

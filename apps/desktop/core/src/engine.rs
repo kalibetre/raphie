@@ -343,9 +343,9 @@ pub enum Command {
         bot_id: String,
         update: SandboxUpdate,
     },
-    /// Load exported traces from a bot's last `hours` hours (1, 6 or 24).
+    /// Load the install's exported traces from the last `hours` hours (1,
+    /// 6 or 24).
     LoadTraces {
-        bot_id: String,
         hours: u8,
     },
     /// Load a bot's most recent durable events, or with `run`, only that
@@ -354,9 +354,10 @@ pub enum Command {
         bot_id: String,
         run: Option<String>,
     },
-    /// Switch the runtime's trace collection on or off.
+    /// Load the install's own settings, which belong to no bot.
+    LoadInstall,
+    /// Switch the install's trace collection on or off.
     SetTelemetry {
-        bot_id: String,
         enabled: bool,
     },
     /// Write an export to this machine's Downloads folder. `name` is what
@@ -456,7 +457,7 @@ pub enum Command {
         bot_id: String,
         connection: NewMcpConnection,
     },
-    /// Enable, pause, remove or import one MCP connection.
+    /// Enable, pause or remove one MCP connection.
     ChangeMcp {
         bot_id: String,
         id: String,
@@ -633,6 +634,10 @@ enum Input {
         bot_id: String,
         session_id: String,
     },
+    /// A bot was deleted: stop following it if it is the one open.
+    BotDeleted {
+        bot_id: String,
+    },
     /// A request came back 401: the token is no longer valid.
     Expired,
 }
@@ -721,6 +726,15 @@ impl Engine {
                         self.open_session(Some(session_id.clone()));
                         self.emit.emit(Event::SessionCreated { bot_id, session_id });
                     }
+                }
+                Input::BotDeleted { bot_id } => {
+                    if self.bot_id.as_deref() == Some(bot_id.as_str()) {
+                        self.bot_id = None;
+                        self.session_id = None;
+                        self.sessions_stream = None;
+                        self.session_stream = None;
+                    }
+                    self.emit.emit(Event::BotDeleted { bot_id });
                 }
                 Input::Expired => {
                     if let Some(api) = self.api.take() {
@@ -881,9 +895,10 @@ impl Engine {
             Command::SaveOwner { owner } => self.save_owner(owner),
             Command::LoadSandbox { bot_id } => self.load_sandbox(bot_id),
             Command::SaveSandbox { bot_id, update } => self.save_sandbox(bot_id, update),
-            Command::LoadTraces { bot_id, hours } => self.load_traces(bot_id, hours),
+            Command::LoadTraces { hours } => self.load_traces(hours),
             Command::LoadBotActivity { bot_id, run } => self.load_bot_activity(bot_id, run),
-            Command::SetTelemetry { bot_id, enabled } => self.set_telemetry(bot_id, enabled),
+            Command::LoadInstall => self.load_install(),
+            Command::SetTelemetry { enabled } => self.set_telemetry(enabled),
             Command::SaveExport { name, contents } => self.save_export(name, contents),
             Command::LoadHandoffs { bot_id } => self.load_handoffs(bot_id),
             Command::CancelHandoff { bot_id, id } => self.cancel_handoff(bot_id, id),
@@ -1017,12 +1032,12 @@ impl Engine {
         });
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
-        // Load the bots, then select the default one through the inbox so the
+        // Load the bots, then select the first one through the inbox so the
         // selection happens on the engine loop like any other.
         tokio::spawn(async move {
             match api.bots().await {
                 Ok(bots) => {
-                    let first = default_bot(&bots);
+                    let first = first_bot(&bots);
                     emit.emit(Event::Bots(bots));
                     if let Some(bot_id) = first {
                         let _ = inbox.send(Input::Command(Command::SelectBot { bot_id }));
@@ -1819,7 +1834,11 @@ impl Engine {
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
             match api.delete_bot(&bot_id, &name, revision).await {
-                Ok(()) => emit.emit(Event::BotDeleted { bot_id }),
+                // Through the engine loop, which stops following the bot
+                // before the app hears it is gone.
+                Ok(()) => {
+                    let _ = inbox.send(Input::BotDeleted { bot_id });
+                }
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }
@@ -2081,16 +2100,15 @@ impl Engine {
         });
     }
 
-    fn load_traces(&mut self, bot_id: String, hours: u8) {
+    fn load_traces(&mut self, hours: u8) {
         let Some(api) = self.api.clone() else {
             return;
         };
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
-            match api.traces(&bot_id, hours).await {
+            match api.traces(hours).await {
                 Ok(data) => emit.emit(Event::Traces {
-                    bot_id,
                     hours,
                     data: Box::new(data),
                 }),
@@ -2099,7 +2117,7 @@ impl Engine {
                 }
                 // The page says the trace backend is unavailable; the
                 // reason is not shown, so it is not carried.
-                Err(_) => emit.emit(Event::TracesFailed { bot_id, hours }),
+                Err(_) => emit.emit(Event::TracesFailed { hours }),
             }
         });
     }
@@ -2121,18 +2139,32 @@ impl Engine {
         });
     }
 
-    fn set_telemetry(&mut self, bot_id: String, enabled: bool) {
+    fn load_install(&mut self) {
         let Some(api) = self.api.clone() else {
             return;
         };
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
-            match api.set_telemetry(&bot_id, enabled).await {
-                Ok(settings) => emit.emit(Event::TelemetrySet {
-                    bot_id,
-                    settings: Box::new(settings),
-                }),
+            match api.install_settings().await {
+                Ok(settings) => emit.emit(Event::Install(settings)),
+                Err(ApiError::Unauthenticated) => {
+                    let _ = inbox.send(Input::Expired);
+                }
+                Err(_) => emit.emit(Event::InstallFailed),
+            }
+        });
+    }
+
+    fn set_telemetry(&mut self, enabled: bool) {
+        let Some(api) = self.api.clone() else {
+            return;
+        };
+        let emit = self.emit.clone();
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            match api.set_telemetry(enabled).await {
+                Ok(settings) => emit.emit(Event::TelemetrySet(settings)),
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }
@@ -2935,11 +2967,10 @@ async fn fetch_work(
     }
 }
 
-fn default_bot(bots: &[BotProfile]) -> Option<String> {
-    bots.iter()
-        .find(|b| b.id == "default")
-        .or(bots.first())
-        .map(|b| b.id.clone())
+/// The bot that opens first: the first in the list, which the runtime
+/// keeps in creation order. No bot is special.
+fn first_bot(bots: &[BotProfile]) -> Option<String> {
+    bots.first().map(|b| b.id.clone())
 }
 
 fn decision_outcome(asked: Decision, status: ApprovalStatus) -> DecisionOutcome {
@@ -3138,7 +3169,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_bot_wins_else_the_first() {
+    fn the_first_bot_opens_first() {
         let bot = |id: &str| BotProfile {
             instructions: String::new(),
             id: id.into(),
@@ -3151,11 +3182,7 @@ mod tests {
             changed_by: None,
             revision: 1,
         };
-        assert_eq!(
-            default_bot(&[bot("a"), bot("default")]).as_deref(),
-            Some("default")
-        );
-        assert_eq!(default_bot(&[bot("a"), bot("b")]).as_deref(), Some("a"));
-        assert_eq!(default_bot(&[]), None);
+        assert_eq!(first_bot(&[bot("b"), bot("a")]).as_deref(), Some("b"));
+        assert_eq!(first_bot(&[]), None);
     }
 }

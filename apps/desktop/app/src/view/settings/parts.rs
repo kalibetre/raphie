@@ -8,7 +8,7 @@
 use raphie_core::engine::Command;
 use rune::{Color, El, Icon, Shadow, col, el, icon, row, text};
 
-use crate::avatar::{Tone, bot_avatar};
+use crate::avatar::{RAPHIE_FACE, Tone, bot_avatar};
 use crate::icons;
 use crate::state::Ui;
 use crate::theme::{Theme, font};
@@ -95,7 +95,7 @@ fn hero(title: &str, lede: &str, scope: Scope, back: Option<El>, look: &Look) ->
                 body: t.accent,
                 eye: t.accent,
             },
-            "default",
+            RAPHIE_FACE,
             "App-wide".to_owned(),
         ),
     };

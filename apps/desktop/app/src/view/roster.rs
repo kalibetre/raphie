@@ -11,7 +11,7 @@ use rune::color::hex;
 use rune::{Color, El, LiveRegion, ScrollSpec, TextCase, col, el, icon, row, text};
 
 use super::Look;
-use crate::avatar::{bot_avatar, tone_of};
+use crate::avatar::{MARK_FACE, bot_avatar, sage_tone};
 use crate::icons;
 use crate::sections::Page;
 use crate::state::Ui;
@@ -227,7 +227,7 @@ pub fn rail(s: &Ui, look: &Look) -> El {
             stick_bottom: false,
         })
         .child(list);
-    let brand = tone_of("#b5c99b").unwrap_or_else(|| look.tones.of("default"));
+    let brand = sage_tone();
     col()
         .key("rd-rail")
         .w(RAIL)
@@ -251,7 +251,7 @@ pub fn rail(s: &Ui, look: &Look) -> El {
                 .mt(12.0)
                 .gap(10.0)
                 .items_center()
-                .child(bot_avatar("default", brand, MARK))
+                .child(bot_avatar(MARK_FACE, brand, MARK))
                 .child(
                     icon_button(t, &icons::SETTINGS, GEAR, "Settings (⌘,)")
                         .key("rd-settings")
@@ -518,7 +518,7 @@ fn footer(s: &Ui, look: &Look) -> El {
         _ => "This Mac".to_owned(),
     };
     let wordmark = font(13.0, 650.0).tracking(-0.1);
-    let brand = tone_of("#b5c99b").unwrap_or_else(|| look.tones.of("default"));
+    let brand = sage_tone();
     row()
         .key("rd-account")
         .w_full()
@@ -527,7 +527,7 @@ fn footer(s: &Ui, look: &Look) -> El {
         .pr(10.0)
         .gap(8.0)
         .center_y()
-        .child(bot_avatar("default", brand, MARK))
+        .child(bot_avatar(MARK_FACE, brand, MARK))
         .child(text("raphie").font(wordmark).color(t.foreground))
         .child(
             row()

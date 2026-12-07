@@ -15,29 +15,32 @@ test("owner APIs isolate MCP inventories and scheduled prompt results between bo
   const directory = await mkdtemp(join(tmpdir(), "raphie-automation-http-"));
   const offered: string[][] = [];
   const prompts: string[] = [];
-  const original = await Gateway.open({
-    deferResume: true,
-    directory,
-    ...chatModel({
-      offeredTools: (names) => offered.push(names),
-      systemPrompt: (text) => prompts.push(text),
-    }),
-  });
+  let first: string | undefined;
   const host = await BotHost.open(
     directory,
-    { gateway: original },
     async (botId, path) => {
+      // The first bot, opened before any other, records what it is offered.
+      first ??= botId;
       const gateway = await Gateway.open({
         deferResume: true,
         botId,
         directory: path,
-        ...chatModel(),
+        ...chatModel(
+          botId === first
+            ? {
+                offeredTools: (names) => offered.push(names),
+                systemPrompt: (text) => prompts.push(text),
+              }
+            : {},
+        ),
       });
       return { gateway, close: () => gateway.close() };
     },
     { keyStore: memoryCredentialKeyStore() },
   );
-  const server = await startServer(original, { bots: host, port: 0 });
+  const original = host.runtime(first!).gateway;
+  const base = `/api/bots/${first}`;
+  const server = await startServer(host, { port: 0 });
   const mcp = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -67,7 +70,7 @@ test("owner APIs isolate MCP inventories and scheduled prompt results between bo
       description: "Independent",
       personality: "Be precise.",
     });
-    const connected = await post("/api/mcp", {
+    const connected = await post(`${base}/mcp`, {
       name: "Tools",
       transport: "http",
       url: `http://127.0.0.1:${mcp.port}/mcp`,
@@ -96,7 +99,7 @@ test("owner APIs isolate MCP inventories and scheduled prompt results between bo
     ).toBe(404);
     expect(original.mcpConnections).toHaveLength(1);
     expect(host.runtime(other.id).gateway.mcpConnections).toHaveLength(0);
-    const added = await post("/api/jobs", {
+    const added = await post(`${base}/jobs`, {
       name: "Brief",
       prompt: "Give me a brief",
       everyMinutes: 60,
@@ -108,9 +111,9 @@ test("owner APIs isolate MCP inventories and scheduled prompt results between bo
       (await post(`/api/bots/${other.id}/jobs/${job.id}`, { action: "run" }))
         .status,
     ).toBe(404);
-    expect((await post(`/api/jobs/${job.id}`, { action: "run" })).status).toBe(
-      200,
-    );
+    expect(
+      (await post(`${base}/jobs/${job.id}`, { action: "run" })).status,
+    ).toBe(200);
     for (
       let n = 0;
       n < 200 &&
@@ -135,7 +138,6 @@ test("owner APIs isolate MCP inventories and scheduled prompt results between bo
   } finally {
     await server.close();
     await host.close();
-    await original.close();
     await mcp.stop(true);
     await rm(directory, { recursive: true, force: true });
   }

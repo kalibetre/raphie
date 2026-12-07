@@ -818,3 +818,70 @@ test("outside the owner's chat, memory can be recalled but not changed", async (
     await f.close();
   }
 });
+
+test("memory kept by the first bot before it had an id stays under its plain scope", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-memory-plain-"));
+  const requests: string[][] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      requests.push(((await request.json()) as { tags: string[] }).tags);
+      return Response.json({ results: [] });
+    },
+  });
+  const secrets = { sealMemoryKey: () => null, openMemoryKey: () => null };
+  const kept = join(directory, "kept.sqlite");
+  try {
+    // As the first bot kept it, with no id.
+    const before = new RuntimeMemory(kept, secrets);
+    await before.retain(evidence);
+    before.close();
+    RuntimeMemory.keepPlainScope(kept);
+    const first = new RuntimeMemory(kept, secrets, undefined, "first");
+    const other = new RuntimeMemory(
+      join(directory, "other.sqlite"),
+      secrets,
+      undefined,
+      "other",
+    );
+    try {
+      expect((await first.recall("jasmine")).evidence[0]?.content).toBe(
+        evidence.content,
+      );
+      expect(first.read().configuration).not.toHaveProperty("plainScope");
+      // A bot without the flag keeps its memory under its own id.
+      await other.retain(evidence);
+      expect((await other.recall("jasmine")).evidence).toHaveLength(1);
+      const unscoped = new RuntimeMemory(
+        join(directory, "other.sqlite"),
+        secrets,
+      );
+      try {
+        expect((await unscoped.recall("jasmine")).evidence).toEqual([]);
+      } finally {
+        unscoped.close();
+      }
+      // The flag survives a change of backend, and reaches Hindsight too.
+      const hindsight = {
+        enabled: true,
+        provider: "hindsight" as const,
+        scope: "owner",
+        endpoint: `http://127.0.0.1:${server.port}`,
+        bankId: "shared",
+      };
+      await first.configure(hindsight);
+      await other.configure(hindsight);
+      await first.recall("tea");
+      await other.recall("tea");
+      expect(requests).toEqual([["raphie:owner"], ["raphie:bot_other_owner"]]);
+      expect(first.read().configuration).not.toHaveProperty("plainScope");
+    } finally {
+      first.close();
+      other.close();
+    }
+  } finally {
+    await server.stop(true);
+    await rm(directory, { recursive: true, force: true });
+  }
+});

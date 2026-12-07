@@ -9,29 +9,29 @@ import { startServer } from "../src/bootstrap/http-server.ts";
 
 test("workspace browsing and downloads expose only the selected bot's committed virtual files", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-workspace-http-"));
-  const gateway = await Gateway.open({ directory, deferResume: true });
-  const host = await BotHost.open(
-    directory,
-    { gateway },
-    async (botId, path) => {
-      const bot = await Gateway.open({
-        directory: path,
-        botId,
-        deferResume: true,
-      });
-      return { gateway: bot, close: () => bot.close() };
-    },
-  );
-  const server = await startServer(gateway, { port: 0, bots: host });
+  const host = await BotHost.open(directory, async (botId, path) => {
+    const bot = await Gateway.open({
+      directory: path,
+      botId,
+      deferResume: true,
+    });
+    return { gateway: bot, close: () => bot.close() };
+  });
+  const first = host.list()[0]!.id;
+  const { gateway } = host.runtime(first);
+  const base = `/api/bots/${first}/workspace`;
+  const server = await startServer(host, { port: 0 });
   const get = (path: string) => fetch(server.url + path);
   const files = (path = "/workspace") =>
-    get(`/api/workspace/files?path=${encodeURIComponent(path)}`);
+    get(`${base}/files?path=${encodeURIComponent(path)}`);
   const download = (path: string, revision: number) =>
     get(
-      `/api/workspace/download?path=${encodeURIComponent(path)}&revision=${revision}`,
+      `${base}/download?path=${encodeURIComponent(path)}&revision=${revision}`,
     );
   try {
-    const info = await get("/api/workspace").then((r) => r.json());
+    // Every bot is addressed by its id; there is no unprefixed bot.
+    expect((await get("/api/workspace")).status).toBe(404);
+    const info = await get(base).then((r) => r.json());
     expect(info.provider).toEqual({
       id: "just-bash",
       name: "just-bash",
@@ -89,12 +89,12 @@ test("workspace browsing and downloads expose only the selected bot's committed 
     expect((await download("/workspace/unknown", root.revision)).status).toBe(
       404,
     );
-    expect(
-      (await get("/api/workspace/download?path=/workspace/binary")).status,
-    ).toBe(400);
+    expect((await get(`${base}/download?path=/workspace/binary`)).status).toBe(
+      400,
+    );
     expect(
       (
-        await fetch(server.url + "/api/workspace", {
+        await fetch(server.url + base, {
           headers: { origin: "https://foreign.example" },
         })
       ).status,
@@ -147,7 +147,6 @@ test("workspace browsing and downloads expose only the selected bot's committed 
   } finally {
     await server.close();
     await host.close();
-    await gateway.close();
     await rm(directory, { recursive: true, force: true });
   }
 });

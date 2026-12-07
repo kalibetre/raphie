@@ -33,14 +33,18 @@ const starterPersonality =
  * then give them a way to think. A fresh install says hello first.
  *
  * - `first`: a fresh install's one bot, edited in place.
+ * - `start`: no bots at all, as after the last one is deleted; says hello,
+ *   then creates the bot like `new`.
  * - `new`: a bot being added; finishing "how they work" creates it, and it
  *   then opens in `setup`.
- * - `setup`: a bot with no model and nothing said yet, on the last step.
+ * - `setup`: a bot with no model and nothing said yet, on the last step;
+ *   `welcomed` when it continues `start`.
  */
 export type TeammateFlowMode =
   | { kind: "first"; bot: BotProfile }
+  | { kind: "start" }
   | { kind: "new" }
-  | { kind: "setup"; bot: BotProfile };
+  | { kind: "setup"; bot: BotProfile; welcomed?: boolean };
 
 export function TeammateFlow({
   mode,
@@ -51,24 +55,27 @@ export function TeammateFlow({
   mode: TeammateFlowMode;
   /** Opens the bot's provider settings, for a connection that needs care. */
   onProviders: () => void;
-  /** Leaves the flow: skips setting the bot up, or cancels adding one. */
-  onClose: () => void;
+  /** Leaves the flow: skips setting the bot up, or cancels adding one. Not offered on `start`, which has nothing to go back to. */
+  onClose?: () => void;
   onCreated: (botId: string) => void;
 }) {
   const bots = useBots();
   const presets = usePersonalityPresets().data?.items;
-  const bot = mode.kind === "new" ? undefined : mode.bot;
+  const bot = "bot" in mode ? mode.bot : undefined;
   const botId = bot?.id ?? "new-bot";
-  const steps: Step[] =
-    mode.kind === "first"
-      ? ["welcome", "meet", "work", "provider"]
-      : ["meet", "work", "provider"];
+  const welcomes =
+    mode.kind === "first" ||
+    mode.kind === "start" ||
+    (mode.kind === "setup" && !!mode.welcomed);
+  const steps: Step[] = welcomes
+    ? ["welcome", "meet", "work", "provider"]
+    : ["meet", "work", "provider"];
   const [step, setStep] = useState<Step>(
-    mode.kind === "first"
-      ? "welcome"
-      : mode.kind === "setup"
-        ? "provider"
-        : "meet",
+    mode.kind === "setup"
+      ? "provider"
+      : mode.kind === "new"
+        ? "meet"
+        : "welcome",
   );
   const [draft, setDraft] = useState<TeammateDraft>(() =>
     bot
@@ -128,16 +135,18 @@ export function TeammateFlow({
           <li key={s} data-done={i <= at || undefined} />
         ))}
       </ol>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="onboarding-close"
-        aria-label="Close"
-        title="Close"
-        onClick={onClose}
-      >
-        <X />
-      </Button>
+      {onClose && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="onboarding-close"
+          aria-label="Close"
+          title="Close"
+          onClick={onClose}
+        >
+          <X />
+        </Button>
+      )}
       <section className="onboarding-step">
         {step === "welcome" && <Welcome onNext={() => setStep("meet")} />}
         {step === "meet" && (
@@ -155,7 +164,7 @@ export function TeammateFlow({
             }}
             actions={
               <div className="onboarding-actions">
-                {mode.kind === "first" ? (
+                {welcomes ? (
                   <Button
                     type="button"
                     variant="ghost"

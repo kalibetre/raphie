@@ -7,7 +7,7 @@ use raphie_core::model::{AuthState, DecisionOutcome, Effect, Event, Model};
 use raphie_core::origin::Origin;
 use raphie_core::updates::UpdateStatus;
 use serde_json::json;
-use support::{observation_json, turn_json};
+use support::{FIRST_BOT, observation_json, turn_json};
 
 fn observation(turns: &[serde_json::Value], live: Option<&str>) -> Box<SessionObservation> {
     Box::new(serde_json::from_str(&observation_json(turns, live, "idle")).unwrap())
@@ -18,7 +18,7 @@ fn turn(id: &str, at: i64) -> serde_json::Value {
 }
 
 fn open(model: &mut Model, session: &str) {
-    model.select_bot("default".into());
+    model.select_bot(FIRST_BOT.into());
     model.select_session(Some(session.into()));
 }
 
@@ -114,9 +114,9 @@ fn news_for_another_session_or_bot_is_ignored() {
 #[test]
 fn a_new_session_opens_only_if_the_owner_is_still_waiting_for_it() {
     let mut model = Model::new();
-    model.select_bot("default".into());
+    model.select_bot(FIRST_BOT.into());
     model.apply(Event::SessionCreated {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         session_id: "s-new".into(),
     });
     assert_eq!(
@@ -126,7 +126,7 @@ fn a_new_session_opens_only_if_the_owner_is_still_waiting_for_it() {
     // Created after the owner had moved to another session: stay there.
     model.select_session(Some("s-1".into()));
     model.apply(Event::SessionCreated {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         session_id: "s-other".into(),
     });
     assert_eq!(
@@ -221,7 +221,7 @@ fn a_running_turn_keeps_what_it_wrote_until_its_next_step() {
 #[test]
 fn a_finished_sign_in_is_not_brought_back_by_a_late_poll() {
     let sign_in = |status: &str| Event::ProviderSignIn {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         sign_in: serde_json::from_value(json!({
             "id": "sign-in-1", "provider": "openai", "name": "OpenAI 1",
             "status": status, "events": []
@@ -232,7 +232,7 @@ fn a_finished_sign_in_is_not_brought_back_by_a_late_poll() {
     assert!(model.apply(sign_in("waiting")).is_empty());
     assert_eq!(
         model.apply(sign_in("connected")),
-        [Effect::SignedIn("default".into())]
+        [Effect::SignedIn(FIRST_BOT.into())]
     );
     // A poll answered before the answer landed arrives after it.
     assert!(model.apply(sign_in("waiting")).is_empty());

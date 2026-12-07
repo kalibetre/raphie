@@ -202,8 +202,7 @@ export function BotForm({ profile }: { profile: BotProfile }) {
             void navigate({
               to: "/",
               search: {
-                bot:
-                  workspace.botId === "default" ? undefined : workspace.botId,
+                bot: workspace.botId,
                 view: "settings",
                 section: "bot-history",
               },
@@ -213,7 +212,7 @@ export function BotForm({ profile }: { profile: BotProfile }) {
           View revision history ↗
         </Button>
       )}
-      {saved && saved.id !== "default" && (
+      {saved && (
         <DeleteBot
           profile={saved}
           disabled={dirty || pending || changedElsewhere}

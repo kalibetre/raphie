@@ -89,15 +89,6 @@ fn note(t: &Theme, content: &str) -> El {
 fn servers(s: &Ui, bot_id: &str, connections: &[McpConnection], t: &Theme) -> El {
     let busy = s.model.changing_mcp;
     let mut rows = Vec::new();
-    if connections.iter().any(|c| c.from_environment) {
-        rows.push(
-            // In a column the text gets the card's width to wrap in.
-            col().w_full().px(18.0).py(14.0).child(note(
-                t,
-                "Import saves an encrypted copy for this bot. After import, host environment edits are ignored, even if you remove the saved connection. Your environment files stay unchanged.",
-            )),
-        );
-    }
     for connection in connections {
         rows.push(server(bot_id, connection, busy, t));
     }
@@ -147,49 +138,28 @@ fn server(bot_id: &str, connection: &McpConnection, busy: bool, t: &Theme) -> El
                 .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.authorize_mcp(&url, tx)),
         );
     }
-    if connection.from_environment {
-        actions = actions
-            .child(
-                text("Environment configuration · default bot only")
-                    .font(font(12.0, 400.0))
-                    .color(t.muted_foreground),
-            )
-            .child(pressable(
-                button(
-                    t,
-                    Kind::Primary,
-                    Size::Regular,
-                    None,
-                    "Import encrypted copy",
-                )
-                .key(key("import")),
-                !busy,
-                act(McpAction::Import),
-            ));
+    // What the first button does depends on how the connection is doing.
+    let waiting = connection.authorization_url.is_some();
+    let (label, action) = if connection.connected {
+        ("Pause", McpAction::Disable)
+    } else if waiting {
+        ("Cancel authorization", McpAction::Disable)
+    } else if connection.enabled {
+        ("Reconnect", McpAction::Enable)
     } else {
-        // What the first button does depends on how the connection is doing.
-        let waiting = connection.authorization_url.is_some();
-        let (label, action) = if connection.connected {
-            ("Pause", McpAction::Disable)
-        } else if waiting {
-            ("Cancel authorization", McpAction::Disable)
-        } else if connection.enabled {
-            ("Reconnect", McpAction::Enable)
-        } else {
-            ("Enable", McpAction::Enable)
-        };
-        actions = actions
-            .child(pressable(
-                button(t, Kind::Outline, Size::Small, None, label).key(key("toggle")),
-                !busy,
-                act(action),
-            ))
-            .child(pressable(
-                button(t, Kind::Ghost, Size::Small, None, "Remove").key(key("remove")),
-                !busy,
-                act(McpAction::Remove),
-            ));
-    }
+        ("Enable", McpAction::Enable)
+    };
+    actions = actions
+        .child(pressable(
+            button(t, Kind::Outline, Size::Small, None, label).key(key("toggle")),
+            !busy,
+            act(action),
+        ))
+        .child(pressable(
+            button(t, Kind::Ghost, Size::Small, None, "Remove").key(key("remove")),
+            !busy,
+            act(McpAction::Remove),
+        ));
     let copy = col()
         .grow(1.0)
         .min_w(0.0)
@@ -223,12 +193,7 @@ fn server(bot_id: &str, connection: &McpConnection, busy: bool, t: &Theme) -> El
         .px(18.0)
         .py(14.0)
         .gap(16.0);
-    if connection.from_environment {
-        // Its note and button are too wide to sit beside the name.
-        line.child(copy.gap(10.0).child(actions))
-    } else {
-        line.center_y().child(copy).child(actions)
-    }
+    line.center_y().child(copy).child(actions)
 }
 
 /// "Add a connection": a name, how to reach the server, and its secrets.

@@ -72,15 +72,7 @@ pub fn add_teammate(s: &Ui, look: &Look) -> El {
                 return;
             }
             s.adding_work = true;
-            // Start from the first built-in personality, as the web does,
-            // unless one is already chosen.
-            let presets = s.model.personality_presets.as_deref().unwrap_or_default();
-            let current = s.profile.personality.text.trim();
-            if !presets.iter().any(|preset| preset.personality == current)
-                && let Some(first) = presets.first()
-            {
-                s.profile.personality = rune::TextEdit::new(first.personality.clone());
-            }
+            s.start_from_first_preset();
         };
         let copy = MeetCopy {
             bot_id: "new-bot",

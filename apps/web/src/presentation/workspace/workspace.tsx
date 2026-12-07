@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import {
   type CSSProperties,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -60,7 +61,7 @@ import { useIsMobile } from "../../shared/ui/use-mobile";
 import { notificationItems } from "./notification-items";
 import { Notifications, useJobNotifications } from "./notifications";
 import { TeammateFlow, type TeammateFlowMode } from "./onboarding";
-import { showsOnboarding } from "./onboarding-gate";
+import { showsOnboarding, WelcomedContext } from "./onboarding-gate";
 import { PanelResizeHandle } from "./panel-resize-handle";
 import { useBotInbox } from "./use-bot-inbox";
 import { useWorkspaceLayout } from "./use-workspace-layout";
@@ -97,7 +98,7 @@ export function Workspace({
   const { workspace } = useBackend();
   const api = workspace.api;
   const queries = useQueryClient();
-  const bot = workspace.botId === "default" ? undefined : workspace.botId;
+  const bot = workspace.botId;
   const navigate = useNavigate();
   const {
     data,
@@ -207,6 +208,7 @@ export function Workspace({
   // A fresh install, one bot without a model and nothing said yet, starts
   // with onboarding; skipping it shows the bot's own setup instead.
   const [skippedOnboarding, setSkippedOnboarding] = useState(false);
+  const welcomed = useContext(WelcomedContext);
   const mobile = useIsMobile();
   // A phone opens on your team; this is the chosen bot's chat, open before
   // its first message gives it an address.
@@ -354,7 +356,7 @@ export function Workspace({
       void navigate({
         to: "/",
         search: {
-          bot: id === "default" ? undefined : id,
+          bot: id,
           view: "settings",
           section: next,
         },
@@ -407,7 +409,7 @@ export function Workspace({
         void navigate({
           to: "/sessions/$sessionId",
           params: { sessionId: id },
-          search: { bot: botId === "default" ? undefined : botId },
+          search: { bot: botId },
         })
       }
       onSelect={(id) => {
@@ -415,7 +417,7 @@ export function Workspace({
         setComposing(mobile);
         void navigate({
           to: "/",
-          search: { bot: id === "default" ? undefined : id },
+          search: { bot: id },
         });
       }}
       onSettings={() => {
@@ -564,7 +566,7 @@ export function Workspace({
                       to: "/sessions/$sessionId",
                       params: { sessionId: id },
                       search: {
-                        bot: botId === "default" ? undefined : botId,
+                        bot: botId,
                         message: turnId,
                       },
                     })
@@ -758,7 +760,9 @@ export function Workspace({
             settingsOpen: !!view,
             skipped: skippedOnboarding,
           })
-        ? { kind: teamSize === 1 ? "first" : "setup", bot: botProfile }
+        ? teamSize === 1 && !welcomed
+          ? { kind: "first", bot: botProfile }
+          : { kind: "setup", bot: botProfile, welcomed }
         : undefined;
   // A teammate joins through one flow, the first or any later one; it takes
   // the window until the bot can reply or the owner leaves it.

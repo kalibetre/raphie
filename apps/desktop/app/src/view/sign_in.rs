@@ -12,14 +12,14 @@ use rune::{Color, El, LiveRegion, Shadow, TextEdit, Tx, col, el, row, text};
 use rune_kit::Loader;
 
 use super::Look;
-use crate::avatar::bot_avatar;
+use crate::avatar::{RAPHIE_FACE, bot_avatar, sage_tone};
 use crate::state::Ui;
 use crate::theme::{Theme, font, mono};
 use crate::widgets::{Field, Kind, Size, build_badge, button, labelled, pressable, text_field};
 
 pub fn sign_in(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
-    let tone = look.tones.of("default");
+    let tone = sage_tone();
     // The brand starts right of the window's own buttons when there are any.
     let brand_inset = (look.lights + 12.0).max(35.0);
     col()
@@ -50,7 +50,7 @@ pub fn sign_in(s: &Ui, look: &Look) -> El {
                 .gap(8.75)
                 .center_y()
                 .window_drag()
-                .child(bot_avatar("default", tone, 32.0))
+                .child(bot_avatar(RAPHIE_FACE, tone, 32.0))
                 .child(
                     text("raphie")
                         .font(font(15.75, 600.0).tracking(-0.4))
@@ -71,7 +71,7 @@ pub fn sign_in(s: &Ui, look: &Look) -> El {
         )
 }
 
-/// The sage of the default bot, which tints this page.
+/// The brand's sage, which tints this page.
 fn sage() -> Color {
     hex("#b5c99b").unwrap_or(Color::WHITE)
 }
@@ -148,7 +148,7 @@ fn welcome_section(look: &Look) -> El {
                 .radius(14.0)
                 .fill(sage().alpha(0.15))
                 .border(1.0, sage().alpha(0.25))
-                .child(bot_avatar("default", look.tones.of("default"), 32.0)),
+                .child(bot_avatar(RAPHIE_FACE, sage_tone(), 32.0)),
         )
         .child(
             text("Welcome to Raphie")

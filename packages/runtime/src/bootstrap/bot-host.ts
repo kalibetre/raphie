@@ -11,6 +11,7 @@ import type {
 
 import type { BotProfiles } from "../domains/bots/application/ports.ts";
 import { BotProfileStore } from "../domains/bots/infrastructure/bot-profiles.ts";
+import { moveDefaultBot } from "../domains/bots/infrastructure/default-bot-move.ts";
 import { createSelfTools } from "../domains/bots/infrastructure/self-tools.ts";
 import {
   BotChannels,
@@ -37,10 +38,10 @@ import { createScheduleTools } from "../domains/schedules/infrastructure/schedul
 import type { SettingsService } from "../domains/settings/application/ports.ts";
 import { BotMcp } from "../domains/settings/infrastructure/bot-mcp.ts";
 import type { CredentialKeyStore } from "../domains/settings/infrastructure/credential-cipher.ts";
+import type { InstallSettingsStore } from "../domains/settings/infrastructure/install-settings.ts";
 import { BackendSettings } from "../domains/settings/infrastructure/runtime-settings.ts";
 import { webSearchRoute } from "../domains/web/infrastructure/web-search-tools.ts";
 import { ContainerWorkspace } from "../domains/workspaces/infrastructure/container-workspace.ts";
-import type { McpConnection } from "../infrastructure/mcp/client.ts";
 import { InputError } from "../shared/application/input-error.ts";
 import {
   botTelemetry,
@@ -65,12 +66,20 @@ type OpenBot = (id: string, directory: string) => Promise<BotRuntime>;
 
 type Automation = {
   keyStore?: CredentialKeyStore;
-  legacyMcp?: McpConnection;
   telegram?: TelegramOptions;
   /** The process's tracer. Each bot opened here records under its own id. */
   telemetry?: Telemetry;
+  /** The model a new bot starts on. */
+  defaultModel?: string;
   /** How often a handoff checks the other bot's turn; tests shorten it. */
   handoffPollMs?: number;
+};
+
+type Install = {
+  /** The install's identity, which every bot's runtime reports. */
+  identity?: { id: string; directory: string; kind?: "fixture" };
+  /** Takes on the telemetry switch the first bot's settings kept. */
+  settings?: Pick<InstallSettingsStore, "adoptTelemetry">;
 };
 
 /** One process, separate storage and authorities. Only bootstrap holds every bot. */
@@ -84,43 +93,50 @@ export class BotHost implements BotProfiles {
   private readonly directory: string;
   private readonly openBot: OpenBot;
   private automation?: Automation;
+  private install: Install;
 
   private constructor(
     directory: string,
     openBot: OpenBot,
-    automation?: Automation,
+    automation: Automation | undefined,
+    install: Install,
   ) {
     this.directory = directory;
     this.openBot = openBot;
     this.automation = automation;
+    this.install = install;
     this.profiles = new BotProfileStore(join(directory, "bots.sqlite"));
   }
 
   static async open(
     directory: string,
-    existing: Omit<BotRuntime, "close">,
-    openBot: OpenBot = (id, botDirectory) =>
-      openIsolatedBot(id, botDirectory, automation?.telemetry),
+    openBot?: OpenBot,
     automation?: Automation,
+    install: Install = {},
   ) {
-    const host = new BotHost(directory, openBot, automation);
+    const host = new BotHost(
+      directory,
+      openBot ??
+        ((id, botDirectory) => openIsolatedBot(id, botDirectory, automation)),
+      automation,
+      install,
+    );
     try {
       for (const id of host.profiles.deletions()) await host.finishDeletion(id);
-      host.runtimes.set(
-        "default",
-        await host.attach({ ...existing, close: async () => {} }, directory),
+      await moveDefaultBot(directory, host.profiles, (enabled) =>
+        install.settings?.adoptTelemetry(enabled),
       );
-      await mkdir(join(directory, "workspace"), {
-        recursive: true,
-        mode: 0o700,
-      });
-      host.bind(existing.gateway, "default");
+      host.profiles.seedFirst();
       for (const profile of host.profiles.list()) {
-        if (profile.id === "default") continue;
+        const botDirectory = join(directory, "bots", profile.id);
         const runtime = await host.attach(
-          await openBot(profile.id, join(directory, "bots", profile.id)),
-          join(directory, "bots", profile.id),
+          await host.openBot(profile.id, botDirectory),
+          botDirectory,
         );
+        await mkdir(join(botDirectory, "workspace"), {
+          recursive: true,
+          mode: 0o700,
+        });
         host.bind(runtime.gateway, profile.id);
         host.runtimes.set(profile.id, runtime);
       }
@@ -210,8 +226,6 @@ export class BotHost implements BotProfiles {
   }
 
   async delete(id: string, input: { name: string; revision: number }) {
-    if (id === "default")
-      throw new InputError("The default bot cannot be deleted.", 409);
     const runtime = this.runtime(id);
     await runtime.gateway.configurationGate.run(async () => {
       const profile = this.read(id);
@@ -404,8 +418,7 @@ export class BotHost implements BotProfiles {
     const { gateway } = runtime;
     gateway.setOwner(() => this.profiles.owner());
     gateway.options.identity =
-      this.runtimes.get("default")?.gateway.options.identity ??
-      gateway.options.identity;
+      this.install.identity ?? gateway.options.identity;
     if (!this.automation) return runtime;
     let mcp: BotMcp | undefined;
     let channels: BotChannels | undefined;
@@ -416,8 +429,6 @@ export class BotHost implements BotProfiles {
         (await gateway.chats.state()).turns.some((t) => t.status === "pending");
       mcp = await BotMcp.open(join(directory, "mcp.sqlite"), {
         keyStore: this.automation.keyStore,
-        legacy:
-          directory === this.directory ? this.automation.legacyMcp : undefined,
         gate: gateway.configurationGate,
         busy,
         publish: (tools) => gateway.setMcp(tools),
@@ -476,7 +487,7 @@ export class BotHost implements BotProfiles {
         install: (extension) => gateway.install(extension),
         uninstall: (extension) => gateway.uninstall(extension),
         tools: createHandoffTools,
-        peers: this.peers(gateway.options.botId ?? "default"),
+        peers: this.peers(gateway.options.botId!),
         report: (input) => gateway.sessions.submitHandoff(actor, input),
         pollMs: this.automation.handoffPollMs,
       });
@@ -520,18 +531,22 @@ export class BotHost implements BotProfiles {
   }
 }
 
+/** The model a new bot starts on when the install names none. */
+const DEFAULT_MODEL = "anthropic/claude-haiku-5.5";
+
 async function openIsolatedBot(
   botId: string,
   directory: string,
-  telemetry?: Telemetry,
+  automation?: Automation,
 ): Promise<BotRuntime> {
+  const telemetry = automation?.telemetry;
   const models = createModels();
   models.setProvider(openrouterProvider());
   const settings = await BackendSettings.open(
     join(directory, "settings.sqlite"),
     {
       models,
-      defaultModel: "anthropic/claude-haiku-5.5",
+      defaultModel: automation?.defaultModel ?? DEFAULT_MODEL,
     },
   );
   let memory: RuntimeMemory | undefined;

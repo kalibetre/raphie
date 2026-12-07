@@ -324,8 +324,15 @@ pub struct RuntimeSettings {
     pub connections: Vec<ProviderConnection>,
     #[serde(default)]
     pub models: Vec<LibraryModel>,
+}
+
+/// `InstallSettings` in `packages/contracts/src/settings/views.ts`: the
+/// install's own settings, which belong to no bot. `GET /api/install`
+/// answers them, as does `POST /api/install` after a change.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallSettings {
     /// Whether the runtime records diagnostic traces.
-    #[serde(default)]
     pub telemetry_enabled: bool,
 }
 
@@ -1529,10 +1536,6 @@ pub(crate) struct SaveMemoryBody<'a> {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct McpConnection {
-    /// Set by the host's environment rather than saved for this bot. Such
-    /// a connection can only be imported.
-    #[serde(default, deserialize_with = "from_environment", rename = "source")]
-    pub from_environment: bool,
     pub id: String,
     pub name: String,
     /// One line the service says about itself, when it says anything.
@@ -1549,12 +1552,6 @@ pub struct McpConnection {
     pub authorization_url: Option<String>,
     #[serde(default)]
     pub authorization_failed: bool,
-}
-
-/// Reads `source`: `"environment"` or `"saved"`.
-fn from_environment<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
-    let source = Option::<String>::deserialize(deserializer)?;
-    Ok(source.as_deref() == Some("environment"))
 }
 
 /// What every `/api/mcp` route answers: the bot's connections as they are
@@ -2325,8 +2322,8 @@ pub struct ActivityEvent {
     pub details_json: String,
 }
 
-/// The body of `POST /api/settings` that switches trace collection
-/// (`UpdateRuntimeSettings`).
+/// The body of `POST /api/install` that switches trace collection
+/// (`UpdateInstallSettings`).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TelemetryBody {

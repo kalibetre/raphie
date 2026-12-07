@@ -50,7 +50,6 @@ test("backend settings persist model, credentials and telemetry without exposing
       provider: "openrouter",
       modelId: ids[1],
       apiKey: "PRIVATE_SAVED_KEY",
-      telemetryEnabled: false,
     });
     assert.equal(response.status, 200);
     const wire = await response.text();
@@ -79,7 +78,6 @@ test("backend settings persist model, credentials and telemetry without exposing
     assert.equal((await post("/models/refresh", {})).status, 404);
     assert.equal(verified, 1);
     assert.equal(settings.key, "PRIVATE_SAVED_KEY");
-    assert.equal(settings.telemetryEnabled, false);
     assert.equal(settings.model?.modelId, ids[1]);
     assert.equal((await stat(path)).mode & 0o777, 0o600);
     assert.equal(
@@ -94,7 +92,10 @@ test("backend settings persist model, credentials and telemetry without exposing
     assert.equal(settings.key, "PRIVATE_SAVED_KEY");
     settings.isBusy = async () => true;
     assert.equal((await post("", { providerEnabled: false })).status, 409);
-    assert.equal((await post("", { telemetryEnabled: true })).status, 200);
+    // A change that leaves the connection alone still saves while busy.
+    assert.equal((await post("", { modelId: ids[1] })).status, 200);
+    // The telemetry switch is the install's, not a bot's.
+    assert.equal((await post("", { telemetryEnabled: true })).status, 400);
     settings.isBusy = async () => false;
     assert.equal((await post("/provider/test", {})).status, 200);
     assert.equal((await post("", { providerEnabled: false })).status, 200);

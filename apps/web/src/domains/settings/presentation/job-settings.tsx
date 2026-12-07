@@ -54,7 +54,7 @@ export function JobSettings() {
       to: "/sessions/$sessionId",
       params: { sessionId },
       search: {
-        bot: workspace.botId === "default" ? undefined : workspace.botId,
+        bot: workspace.botId,
         message: turnId ?? undefined,
       },
     });

@@ -78,7 +78,7 @@ export function SignIn({ next }: { next?: string }) {
         className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_50%_0%,color-mix(in_srgb,#b5c99b_12%,transparent),transparent_70%)]"
       />
       <header className="relative flex items-center gap-2.5 px-6 py-6 sm:px-10">
-        <BotAvatar id="default" />
+        <BotAvatar id="raphie" color="#b5c99b" />
         <span className="text-lg font-semibold tracking-tight">raphie</span>
       </header>
       <div className="relative flex flex-1 items-center justify-center px-5 pb-20 pt-6 sm:px-8">
@@ -90,7 +90,7 @@ export function SignIn({ next }: { next?: string }) {
             />
             <div className="relative">
               <div className="mb-5 inline-flex size-12 items-center justify-center rounded-2xl bg-[#b5c99b]/15 ring-1 ring-[#b5c99b]/25">
-                <BotAvatar id="default" />
+                <BotAvatar id="raphie" color="#b5c99b" />
               </div>
               <h1 className="text-2xl font-semibold tracking-tight">
                 Welcome to Raphie

@@ -100,7 +100,7 @@ export function DeviceApproval({ initialCode = "" }: { initialCode?: string }) {
   return (
     <main className="flex min-h-svh flex-col bg-background text-foreground">
       <header className="flex items-center gap-2.5 px-6 py-6 sm:px-10">
-        <BotAvatar id="default" />
+        <BotAvatar id="raphie" color="#b5c99b" />
         <span className="text-lg font-semibold tracking-tight">raphie</span>
       </header>
       <div className="flex flex-1 items-center justify-center px-5 pb-20 pt-6">

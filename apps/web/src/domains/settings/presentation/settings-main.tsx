@@ -38,9 +38,7 @@ export function SettingsMain({
       : ChevronsRight;
   const app = isAppSection(section);
   const Icon = sectionOf(section === "personality" ? "bot" : section).icon;
-  const name =
-    bots.data?.items.find((b) => b.id === botId)?.name ??
-    (botId === "default" ? "Raphie" : botId);
+  const name = bots.data?.items.find((b) => b.id === botId)?.name ?? "";
   return (
     <>
       <header className="settings-topbar">

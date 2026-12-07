@@ -11,7 +11,6 @@ import {
 } from "../src/domains/conversations/application/model-catalog.ts";
 
 const settings: RuntimeSettings = {
-  telemetryEnabled: true,
   provider: "openrouter",
   providerEnabled: true,
   credentialSource: "saved",

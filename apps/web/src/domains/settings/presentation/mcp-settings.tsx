@@ -92,10 +92,7 @@ export function McpSettings() {
     }
   }
 
-  async function change(
-    id: string,
-    action: "enable" | "disable" | "remove" | "import",
-  ) {
+  async function change(id: string, action: "enable" | "disable" | "remove") {
     setError("");
     try {
       await data.mutation.mutateAsync({ id, input: { action } });
@@ -124,15 +121,6 @@ export function McpSettings() {
         title="Connected servers"
         note="The bot is told each server's name and what it says about itself, and finds its tools as needed. Tell the bot what to use each one for, and it keeps that in its instructions. Tool actions require your approval; connections are not shared with other bots."
       >
-        {data.data.items.some(
-          (connection) => connection.source === "environment",
-        ) && (
-          <p className="automation-note">
-            Import saves an encrypted copy for this bot. After import, host
-            environment edits are ignored, even if you remove the saved
-            connection. Your environment files stay unchanged.
-          </p>
-        )}
         {data.data.items.length ? (
           data.data.items.map((connection) => (
             <div key={connection.id} className="mcp-connection">
@@ -159,49 +147,35 @@ export function McpSettings() {
                       Authorize
                     </a>
                   )}
-                  {connection.source === "environment" ? (
-                    <>
-                      <span>Environment configuration · default bot only</span>
-                      <Button
-                        disabled={pending}
-                        onClick={() => void change(connection.id, "import")}
-                      >
-                        Import encrypted copy
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={pending}
-                        onClick={() =>
-                          void change(
-                            connection.id,
-                            connection.connected || connection.authorizationUrl
-                              ? "disable"
-                              : "enable",
-                          )
-                        }
-                      >
-                        {connection.connected
-                          ? "Pause"
-                          : connection.authorizationUrl
-                            ? "Cancel authorization"
-                            : connection.enabled
-                              ? "Reconnect"
-                              : "Enable"}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={pending}
-                        onClick={() => void change(connection.id, "remove")}
-                      >
-                        Remove
-                      </Button>
-                    </>
-                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pending}
+                    onClick={() =>
+                      void change(
+                        connection.id,
+                        connection.connected || connection.authorizationUrl
+                          ? "disable"
+                          : "enable",
+                      )
+                    }
+                  >
+                    {connection.connected
+                      ? "Pause"
+                      : connection.authorizationUrl
+                        ? "Cancel authorization"
+                        : connection.enabled
+                          ? "Reconnect"
+                          : "Enable"}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={pending}
+                    onClick={() => void change(connection.id, "remove")}
+                  >
+                    Remove
+                  </Button>
                 </div>
               </Row>
             </div>

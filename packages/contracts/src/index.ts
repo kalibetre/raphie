@@ -306,6 +306,8 @@ export type {
 } from "./sessions/ui-blocks.ts";
 
 export type {
+  InstallSettings,
+  UpdateInstallSettings,
   RuntimeSettings,
   UpdateRuntimeSettings,
   ProviderConnection,

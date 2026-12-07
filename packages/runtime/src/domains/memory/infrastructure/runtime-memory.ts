@@ -47,7 +47,25 @@ type Saved = Omit<MemoryConfiguration, "hasCredential"> & {
   // The Hindsight destination the key was saved for. A key is only ever sent
   // there, so no configuration sequence can redirect it to another host.
   credentialFor?: Destination;
+  /**
+   * The scope is used as saved, not under the bot's id: memory kept by the
+   * first bot before every bot had a UUID.
+   */
+  plainScope?: true;
 };
+
+/** What a bot's memory starts as until the owner changes it. */
+const DEFAULT_SAVED: Saved = {
+  enabled: true,
+  provider: "builtin",
+  scope: "owner",
+  endpoint: "",
+  bankId: "",
+  credential: null,
+};
+
+const SETTINGS_TABLE =
+  "CREATE TABLE IF NOT EXISTS memory_settings (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)";
 
 const sameDestination = (a: Destination, b: Destination | undefined) =>
   !!b && a.endpoint === b.endpoint && a.bankId === b.bankId;
@@ -58,7 +76,7 @@ export class RuntimeMemory implements MemoryService {
   private saved: Saved;
   private secrets: MemoryCredentials;
   private gate: ModelConnectionGate;
-  private readonly botId: string;
+  private readonly botId?: string;
   private keyError: string | null = null;
   isBusy: () => Promise<boolean> = async () => false;
 
@@ -66,13 +84,13 @@ export class RuntimeMemory implements MemoryService {
     path: string,
     secrets: MemoryCredentials,
     gate = new ModelConnectionGate(),
-    botId = "default",
+    botId?: string,
   ) {
     this.botId = botId;
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.db = new Database(path, { create: true });
     this.db.exec(
-      "PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS memory_settings (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)",
+      `PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON; ${SETTINGS_TABLE}`,
     );
     this.secrets = secrets;
     this.gate = gate;
@@ -82,16 +100,7 @@ export class RuntimeMemory implements MemoryService {
         "SELECT value FROM memory_settings WHERE id=1",
       )
       .get();
-    this.saved = row
-      ? (JSON.parse(row.value) as Saved)
-      : {
-          enabled: true,
-          provider: "builtin",
-          scope: "owner",
-          endpoint: "",
-          bankId: "",
-          credential: null,
-        };
+    this.saved = row ? (JSON.parse(row.value) as Saved) : DEFAULT_SAVED;
     // Keys saved before destinations were recorded belong to the saved one.
     if (this.saved.credential && !this.saved.credentialFor)
       this.saved.credentialFor = {
@@ -109,8 +118,30 @@ export class RuntimeMemory implements MemoryService {
     }
   }
 
+  /**
+   * Keeps the memory at `path` under its scope as saved once its bot has an
+   * id, as it was for the first bot before every bot had a UUID.
+   */
+  static keepPlainScope(path: string) {
+    const db = new Database(path, { create: true });
+    try {
+      db.exec(SETTINGS_TABLE);
+      const row = db
+        .query<{ value: string }, []>(
+          "SELECT value FROM memory_settings WHERE id=1",
+        )
+        .get();
+      const saved = row ? (JSON.parse(row.value) as Saved) : DEFAULT_SAVED;
+      db.query(
+        "INSERT INTO memory_settings(id,value) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
+      ).run(JSON.stringify({ ...saved, plainScope: true }));
+    } finally {
+      db.close();
+    }
+  }
+
   read(): MemoryStatus {
-    const { credential, ...configuration } = this.saved;
+    const { credential, plainScope: _, ...configuration } = this.saved;
     const external = configuration.provider === "hindsight";
     return {
       configuration: { ...configuration, hasCredential: credential !== null },
@@ -190,6 +221,7 @@ export class RuntimeMemory implements MemoryService {
         credential,
         credentialFor:
           apiKey === undefined ? this.saved.credentialFor : destination,
+        ...(this.saved.plainScope ? { plainScope: true as const } : {}),
       };
       if (apiKey !== undefined) this.keyError = null;
       this.db
@@ -237,7 +269,7 @@ export class RuntimeMemory implements MemoryService {
       async () =>
         [
           this.backend(),
-          this.botId === "default"
+          this.saved.plainScope || !this.botId
             ? this.saved.scope
             : `bot_${this.botId}_${this.saved.scope}`,
         ] as const,

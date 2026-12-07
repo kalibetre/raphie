@@ -213,10 +213,6 @@ pub const MENTION_SCHEME: &str = "raphie-bot:";
 /// interval).
 const INSPECT_REFRESH: f64 = 5.0;
 
-/// The bot whose routes carry what belongs to the whole backend: the
-/// runtime serves trace collection and traces on the default bot's routes.
-pub const BACKEND: &str = "default";
-
 /// One run's events on Settings → Activity, from a reply's link.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActivityFocus {
@@ -392,6 +388,9 @@ pub struct Ui {
     pub onboarding: Onboarding,
     /// Adding a teammate: past naming them, on choosing how they work.
     pub adding_work: bool,
+    /// Onboarding said hello in this window, with no bots at all: the bot
+    /// it creates continues where it left off instead of saying hello again.
+    pub welcomed: bool,
     /// Bots whose setup the owner skipped, by id, until the app restarts.
     pub onboarding_skipped: HashSet<String>,
     /// The workspace's size in points, as last laid out; 0 before the
@@ -633,6 +632,7 @@ impl Ui {
             settings_nav_home: false,
             onboarding: Onboarding::Welcome,
             adding_work: false,
+            welcomed: false,
             onboarding_skipped: HashSet::new(),
             workspace_width: 0.0,
             workspace_height: 0.0,
@@ -1637,13 +1637,19 @@ impl Ui {
 
     /// Brings the message an inbox entry led to into view, once the open
     /// session has loaded the turn it belongs to.
-    /// Opens the selected bot's Work page at one item.
-    pub fn open_work_item(&mut self, item_id: &str) {
-        let bot_id = self
-            .model
+    /// The selected bot, or the first while none is, as the web opens it.
+    fn shown_bot_id(&self) -> Option<String> {
+        self.model
             .bot_id
             .clone()
-            .unwrap_or_else(|| "default".into());
+            .or_else(|| self.model.bots.first().map(|bot| bot.id.clone()))
+    }
+
+    /// Opens the selected bot's Work page at one item.
+    pub fn open_work_item(&mut self, item_id: &str) {
+        let Some(bot_id) = self.shown_bot_id() else {
+            return;
+        };
         self.open_settings(Some(Page::Bot {
             bot_id,
             section: BotSection::Work,
@@ -2202,13 +2208,13 @@ impl Ui {
         // In a narrow window, the gear opens on the navigation; a link to
         // one page opens that page.
         self.settings_nav_home = page.is_none();
-        let page = page.unwrap_or_else(|| Page::Bot {
-            bot_id: self
-                .model
-                .bot_id
-                .clone()
-                .unwrap_or_else(|| "default".into()),
-            section: BotSection::Profile,
+        // No bot until the list arrives: Account is there either way.
+        let page = page.unwrap_or_else(|| match self.shown_bot_id() {
+            Some(bot_id) => Page::Bot {
+                bot_id,
+                section: BotSection::Profile,
+            },
+            None => Page::Account,
         });
         // The bot whose page this is starts unfolded in the navigation.
         if let Page::Bot { bot_id, section } = &page {
@@ -2354,24 +2360,7 @@ impl Ui {
             }
         }
         if page == Page::NewBot {
-            self.ensure_presets();
-            self.show_new_bot();
-            self.adding_work = false;
-            // A colour no teammate wears yet, as the web picks.
-            if self.profile.color.is_none() {
-                let tones = crate::avatar::Tones::assign(&self.model.bots);
-                let worn: Vec<String> = self
-                    .model
-                    .bots
-                    .iter()
-                    .map(|bot| tones.hex_of(&bot.id).to_lowercase())
-                    .collect();
-                self.profile.color = crate::avatar::PALETTE_NAMES
-                    .iter()
-                    .map(|(_, hex)| hex.to_string())
-                    .find(|hex| !worn.contains(hex))
-                    .or_else(|| Some(crate::avatar::PALETTE_NAMES[1].1.to_owned()));
-            }
+            self.start_new_bot();
         }
         if page == Page::Owner {
             // Unsaved edits stay; otherwise show what was last loaded
@@ -2392,13 +2381,11 @@ impl Ui {
             self.model.export_saved = None;
             self.model.export_error = None;
             self.model.telemetry_error = None;
-            // The runtime's settings hold the telemetry switch.
-            self.command(Command::LoadSettings {
-                bot_id: BACKEND.to_owned(),
-            });
-            self.model.traces.open(BACKEND, self.trace_hours);
+            // The install's own settings hold the telemetry switch; no bot
+            // does.
+            self.command(Command::LoadInstall);
+            self.model.traces.open(self.trace_hours);
             self.command(Command::LoadTraces {
-                bot_id: BACKEND.to_owned(),
                 hours: self.trace_hours,
             });
         }
@@ -2439,6 +2426,44 @@ impl Ui {
             },
         };
         self.swap_profile(next);
+    }
+
+    /// Starts meeting a new teammate: the unfinished draft or a fresh one,
+    /// in a colour no teammate wears yet, as the web picks.
+    fn start_new_bot(&mut self) {
+        self.ensure_presets();
+        self.show_new_bot();
+        self.adding_work = false;
+        if self.profile.color.is_none() {
+            let tones = crate::avatar::Tones::assign(&self.model.bots);
+            let worn: Vec<String> = self
+                .model
+                .bots
+                .iter()
+                .map(|bot| tones.hex_of(&bot.id).to_lowercase())
+                .collect();
+            self.profile.color = crate::avatar::PALETTE_NAMES
+                .iter()
+                .map(|(_, hex)| hex.to_string())
+                .find(|hex| !worn.contains(hex))
+                .or_else(|| Some(crate::avatar::PALETTE_NAMES[1].1.to_owned()));
+        }
+    }
+
+    /// A new teammate starts from the first built-in personality, as the
+    /// web does, unless one is already chosen.
+    pub fn start_from_first_preset(&mut self) {
+        let presets = self
+            .model
+            .personality_presets
+            .as_deref()
+            .unwrap_or_default();
+        let current = self.profile.personality.text.trim();
+        if !presets.iter().any(|preset| preset.personality == current)
+            && let Some(first) = presets.first()
+        {
+            self.profile.personality = TextEdit::new(first.personality.clone());
+        }
     }
 
     /// Puts the "Create a bot" form on screen: the one left unfinished, if
@@ -2511,11 +2536,22 @@ impl Ui {
         }
     }
 
-    /// The teammate flow shows for a bot that cannot start yet: it has no
-    /// model to reply with, nothing has been said to it, no settings page is
-    /// open, and the owner has not skipped it. On a fresh install that is
-    /// the one bot; later, a teammate just added.
+    /// Signed in, the host's bot list in, and no bots at all, as after the
+    /// last one is deleted: onboarding creates one, with nothing to go back to.
+    pub fn empty_roster(&self) -> bool {
+        self.model.auth == AuthState::SignedIn
+            && self.model.bots_loaded
+            && self.model.bots.is_empty()
+    }
+
+    /// The teammate flow shows with no bots at all, or for a bot that cannot
+    /// start yet: it has no model to reply with, nothing has been said to
+    /// it, no settings page is open, and the owner has not skipped it. On a
+    /// fresh install that is the one bot; later, a teammate just added.
     pub fn shows_onboarding(&self) -> bool {
+        if self.empty_roster() {
+            return true;
+        }
         self.model.auth == AuthState::SignedIn
             && self.screen == Screen::Workspace
             && self.model.sessions_loaded
@@ -2530,11 +2566,14 @@ impl Ui {
 
     /// The next onboarding step. Leaving "how they work" saves the first
     /// bot's name, description, colour and personality, as Settings →
-    /// Profile would.
+    /// Profile would; with no bots at all it creates the bot instead, which
+    /// then continues on its provider step.
     pub fn onboarding_next(&mut self) {
         self.onboarding = match self.onboarding {
             Onboarding::Welcome => {
-                if let Some(bot_id) = self.model.bot_id.clone() {
+                if self.empty_roster() {
+                    self.start_new_bot();
+                } else if let Some(bot_id) = self.model.bot_id.clone() {
                     self.show_profile(&bot_id);
                 }
                 // Asked now, so "how they work" has them when it opens.
@@ -2546,6 +2585,16 @@ impl Ui {
                     return;
                 }
                 self.ensure_presets();
+                if self.profile.creating {
+                    self.start_from_first_preset();
+                }
+                Onboarding::Work
+            }
+            Onboarding::Work if self.empty_roster() => {
+                // Stays here until the bot arrives; a refusal shows on
+                // this step.
+                self.welcomed = true;
+                self.save_profile();
                 Onboarding::Work
             }
             Onboarding::Work => {
@@ -2559,14 +2608,21 @@ impl Ui {
     }
 
     /// Whether this is a fresh install's one bot, met from the welcome on.
+    /// Not the bot onboarding just created: it was welcomed already.
     pub fn first_run(&self) -> bool {
-        self.model.bots.len() == 1
+        self.model.bots.len() == 1 && !self.welcomed
+    }
+
+    /// Whether the flow counts the welcome among its steps: a fresh
+    /// install, no bots at all, or the bot that onboarding created.
+    pub fn onboarding_welcomes(&self) -> bool {
+        self.empty_roster() || self.first_run() || self.welcomed
     }
 
     /// The step on screen: a later teammate is met while it is added, so
     /// it joins the flow on its last step.
     pub fn onboarding_step(&self) -> Onboarding {
-        if self.first_run() {
+        if self.empty_roster() || self.first_run() {
             self.onboarding
         } else {
             Onboarding::Provider
@@ -3140,27 +3196,30 @@ impl Ui {
         }
     }
 
-    /// Whose list is on screen: the backend's for Diagnostics (`traces`),
-    /// or the bot whose Activity page shows.
-    fn inspected_bot(&self, traces: bool) -> Option<String> {
+    /// The bot whose Activity page shows, if one does.
+    fn inspected_bot(&self) -> Option<String> {
         match &self.screen {
-            Screen::Settings(Page::Diagnostics) if traces => Some(BACKEND.to_owned()),
             Screen::Settings(Page::Bot {
                 bot_id,
                 section: BotSection::Activity,
-            }) if !traces => Some(bot_id.clone()),
+            }) => Some(bot_id.clone()),
             _ => None,
         }
     }
 
+    /// Whether Diagnostics, the install's traces, shows.
+    fn on_diagnostics(&self) -> bool {
+        matches!(self.screen, Screen::Settings(Page::Diagnostics))
+    }
+
     /// Asks for the traces of the window on screen, again.
     pub fn load_traces(&mut self) {
-        let Some(bot_id) = self.inspected_bot(true) else {
+        if !self.on_diagnostics() {
             return;
-        };
+        }
         let hours = self.trace_hours;
-        self.model.traces.open(&bot_id, hours);
-        self.command(Command::LoadTraces { bot_id, hours });
+        self.model.traces.open(hours);
+        self.command(Command::LoadTraces { hours });
     }
 
     /// Chooses the time window Diagnostics shows: the last 1, 6 or 24 hours.
@@ -3171,13 +3230,13 @@ impl Ui {
         }
     }
 
-    /// Flips the runtime's trace collection.
+    /// Flips the install's trace collection.
     pub fn set_telemetry(&mut self, enabled: bool) {
-        let Some(bot_id) = self.inspected_bot(true) else {
+        if !self.on_diagnostics() {
             return;
-        };
+        }
         if self.model.begin_set_telemetry() {
-            self.command(Command::SetTelemetry { bot_id, enabled });
+            self.command(Command::SetTelemetry { enabled });
         }
     }
 
@@ -3196,7 +3255,7 @@ impl Ui {
 
     /// Saves the bot's events on screen to the Downloads folder as JSON.
     pub fn export_activity(&mut self) {
-        let Some(bot_id) = self.inspected_bot(false) else {
+        let Some(bot_id) = self.inspected_bot() else {
             return;
         };
         let Some(events) = self.model.activity.get(&bot_id) else {
@@ -3223,9 +3282,9 @@ impl Ui {
     /// few seconds; `clock` is the frame clock in seconds. Returns true
     /// while either page shows.
     pub fn refresh_inspection(&mut self, clock: f64) -> bool {
-        let traces = self.inspected_bot(true);
-        let activity = self.inspected_bot(false);
-        if traces.is_none() && activity.is_none() {
+        let traces = self.on_diagnostics();
+        let activity = self.inspected_bot();
+        if !traces && activity.is_none() {
             return false;
         }
         if clock - self.inspect_asked_at < INSPECT_REFRESH {
@@ -3233,7 +3292,7 @@ impl Ui {
         }
         self.inspect_asked_at = clock;
         // Not while a load is on its way.
-        if traces.is_some() && !self.model.traces.loading {
+        if traces && !self.model.traces.loading {
             self.load_traces();
         }
         if let Some(bot_id) = activity {
@@ -3246,11 +3305,9 @@ impl Ui {
     /// Opens Settings → Activity on one run's events, from a reply's steps,
     /// with `step` (the id its events carry) unfolded.
     pub fn open_run_activity(&mut self, run: &str, step: Option<String>) {
-        let bot_id = self
-            .model
-            .bot_id
-            .clone()
-            .unwrap_or_else(|| "default".into());
+        let Some(bot_id) = self.shown_bot_id() else {
+            return;
+        };
         self.next_activity_focus = Some(ActivityFocus {
             run: run.to_owned(),
             step,
@@ -3263,7 +3320,7 @@ impl Ui {
 
     /// Leaves one run's events for all of the bot's recent activity.
     pub fn show_all_activity(&mut self) {
-        let Some(bot_id) = self.inspected_bot(false) else {
+        let Some(bot_id) = self.inspected_bot() else {
             return;
         };
         self.activity_focus = None;
@@ -4663,6 +4720,11 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
                     ui.adding_work = false;
                     ui.close_settings();
                     ui.choose_bot(&bot_id);
+                    // Created by onboarding with no bots at all: it goes
+                    // on to a way to think, not back to the welcome.
+                    if ui.welcomed {
+                        ui.onboarding = Onboarding::Provider;
+                    }
                 }
                 Effect::BotDeleted(bot_id) => {
                     ui.deleting_bot = false;
@@ -4672,8 +4734,8 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
                     if ui.profile.bot_id() == Some(bot_id.as_str()) {
                         ui.profile = ProfileDraft::empty();
                     }
-                    // Its pages and conversations are gone: go back to the
-                    // default bot's conversations, as the web does.
+                    // Its pages and conversations are gone: go to the first
+                    // bot left's conversations, as the web does.
                     let on_its_page = matches!(
                         &ui.screen,
                         Screen::Settings(Page::Bot { bot_id: shown, .. }) if *shown == bot_id
@@ -4681,8 +4743,19 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
                     if on_its_page {
                         ui.close_settings();
                     }
-                    if ui.model.bot_id.as_deref() == Some(bot_id.as_str()) {
-                        ui.select_bot("default");
+                    if ui.model.bot_id.as_deref() == Some(bot_id.as_str())
+                        && let Some(first) = ui.model.bots.first().map(|bot| bot.id.clone())
+                    {
+                        ui.select_bot(&first);
+                    }
+                    // The last one gone: onboarding makes the next, from
+                    // the welcome.
+                    if ui.model.bots.is_empty() {
+                        ui.close_settings();
+                        ui.inbox_open = false;
+                        ui.onboarding = Onboarding::Welcome;
+                        ui.welcomed = false;
+                        ui.profile = ProfileDraft::empty();
                     }
                 }
                 Effect::WorkSaved => {

@@ -12,21 +12,18 @@ import type {
 } from "@raphie/contracts";
 
 import { InputError } from "../../../shared/application/input-error.ts";
-import {
-  DEFAULT_REPLY_STYLE,
-  replyStyleOf,
-} from "../../conversations/domain/reply-style.ts";
+import { replyStyleOf } from "../../conversations/domain/reply-style.ts";
 import { cleanInstructions, withRules } from "../domain/instructions.ts";
 import { EMPTY_OWNER } from "../domain/owner.ts";
 import { PERSONALITY_PRESETS, presetOf } from "../domain/personalities.ts";
 
 /**
  * What a bot may change by itself until the owner says otherwise: every bot
- * its own personality and skills, and only the default bot the owner's
+ * its own personality and skills, and only the first bot the owner's
  * profile.
  */
-export function defaultSelfUpdates(id: string): SelfUpdates {
-  return { personality: true, owner: id === "default", skills: true };
+export function defaultSelfUpdates(first: boolean): SelfUpdates {
+  return { personality: true, owner: first, skills: true };
 }
 
 /**
@@ -42,7 +39,7 @@ function parse(value: string): BotProfile {
     ...profile,
     replyStyle: replyStyleOf(profile.replyStyle),
     selfUpdates: {
-      ...defaultSelfUpdates(profile.id),
+      ...defaultSelfUpdates(false),
       ...profile.selfUpdates,
     },
     instructions: withRules(profile.instructions ?? "", rules ?? []),
@@ -58,8 +55,8 @@ type StoredOwner = Omit<OwnerProfile, "everyBotInstructions"> & {
   instructions?: string | null;
 };
 
-export const defaultBot = {
-  id: "default",
+/** The bot the first start creates, the same way the owner creates any other. */
+export const firstBot = {
   name: "Raphie",
   description: "Your personal assistant.",
   personality: PERSONALITY_PRESETS[0]!.personality,
@@ -88,29 +85,42 @@ export class BotProfileStore {
       this.db.exec(
         `UPDATE ${table} SET value=json_remove(json_set(value,'$.personality',json_extract(value,'$.soul')),'$.soul') WHERE json_type(value,'$.soul') IS NOT NULL`,
       );
+    this.db.exec(
+      "CREATE TABLE IF NOT EXISTS bot_moves (from_id TEXT PRIMARY KEY, to_id TEXT NOT NULL)",
+    );
+    this.db.exec(
+      "CREATE TABLE IF NOT EXISTS first_bot (id INTEGER PRIMARY KEY CHECK (id = 1))",
+    );
     this.moveRulesIntoInstructions();
-    if (
-      !this.db.query("SELECT id FROM bot_profiles WHERE id='default'").get()
-    ) {
-      const at = Date.now();
-      this.insert({
-        ...defaultBot,
-        replyStyle: DEFAULT_REPLY_STYLE,
-        selfUpdates: defaultSelfUpdates("default"),
-        instructions: "",
-        changedBy: "owner",
-        preset: presetOf(defaultBot.personality),
-        revision: 1,
-        createdAt: at,
-        updatedAt: at,
-      });
-    }
+  }
+
+  /** Whether bot `id` is kept, even while it is being deleted. */
+  has(id: string) {
+    return !!this.db.query("SELECT id FROM bot_profiles WHERE id=?").get(id);
+  }
+
+  /** Whether no bot is kept, counting one still being deleted. */
+  empty() {
+    return !this.db.query("SELECT id FROM bot_profiles LIMIT 1").get();
+  }
+
+  /**
+   * Creates a fresh install's first bot, once: an install whose last bot
+   * was deleted starts again from onboarding instead.
+   */
+  seedFirst() {
+    return this.db.transaction(() => {
+      if (this.db.query("SELECT id FROM first_bot").get()) return undefined;
+      this.db.query("INSERT INTO first_bot(id) VALUES(1)").run();
+      if (!this.empty()) return undefined;
+      return this.insert(this.draft({ ...firstBot, instructions: "" }));
+    })();
   }
 
   list(): BotProfile[] {
     return this.db
       .query<{ value: string }, []>(
-        "SELECT value FROM bot_profiles WHERE id NOT IN (SELECT id FROM bot_deletions) ORDER BY CASE WHEN id='default' THEN 0 ELSE 1 END, rowid",
+        "SELECT value FROM bot_profiles WHERE id NOT IN (SELECT id FROM bot_deletions) ORDER BY rowid",
       )
       .all()
       .map((row) => parse(row.value));
@@ -142,7 +152,10 @@ export class BotProfileStore {
     return {
       ...input,
       replyStyle: replyStyleOf(input.replyStyle),
-      selfUpdates: { ...defaultSelfUpdates(id), ...input.selfUpdates },
+      selfUpdates: {
+        ...defaultSelfUpdates(this.empty()),
+        ...input.selfUpdates,
+      },
       instructions: cleanInstructions(input.instructions ?? ""),
       changedBy: "owner",
       preset: presetOf(input.personality),
@@ -301,6 +314,61 @@ export class BotProfileStore {
 
   markDeleting(id: string) {
     this.db.query("INSERT INTO bot_deletions(id) VALUES(?)").run(id);
+  }
+
+  /**
+   * The new id bot `from` is moving to, once a move is planned. A planned
+   * move keeps its id, so a move interrupted by a crash finishes the same.
+   */
+  plannedMove(from: string): string | undefined {
+    return (
+      this.db
+        .query<{ to_id: string }, [string]>(
+          "SELECT to_id FROM bot_moves WHERE from_id=?",
+        )
+        .get(from)?.to_id ?? undefined
+    );
+  }
+
+  /** Plans to give bot `from` a new UUID, and returns it. */
+  planMove(from: string) {
+    const planned = this.plannedMove(from);
+    if (planned) return planned;
+    const to = crypto.randomUUID();
+    this.db
+      .query("INSERT INTO bot_moves(from_id,to_id) VALUES(?,?)")
+      .run(from, to);
+    return to;
+  }
+
+  /**
+   * Bot `from` becomes `to`: its profile and every revision, with the
+   * self-updates its old id implied kept as saved choices.
+   */
+  finishMove(from: string, to: string) {
+    this.db.transaction(() => {
+      for (const table of ["bot_profiles", "bot_revisions"]) {
+        for (const row of this.db
+          .query<{ rowid: number; value: string }, [string]>(
+            `SELECT rowid,value FROM ${table} WHERE id=?`,
+          )
+          .all(from)) {
+          const stored = JSON.parse(row.value) as BotProfile;
+          const value = JSON.stringify({
+            ...stored,
+            id: to,
+            selfUpdates: {
+              ...defaultSelfUpdates(from === "default"),
+              ...stored.selfUpdates,
+            },
+          });
+          this.db
+            .query(`UPDATE ${table} SET id=?, value=? WHERE rowid=?`)
+            .run(to, value, row.rowid);
+        }
+      }
+      this.db.query("DELETE FROM bot_moves WHERE from_id=?").run(from);
+    })();
   }
 
   finishDeletion(id: string) {

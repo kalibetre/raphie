@@ -19,11 +19,12 @@ import { chatModel } from "./chat-model.ts";
 
 const temporary = () => mkdtemp(join(tmpdir(), "raphie-self-"));
 
-test("the default bot may update the owner's profile, new bots only their personality", async () => {
+test("the first bot may update the owner's profile, later bots only their personality", async () => {
   const directory = await temporary();
   const store = new BotProfileStore(join(directory, "bots.sqlite"));
   try {
-    const first = store.read("default");
+    const first = store.seedFirst()!;
+    expect(store.seedFirst()).toBeUndefined();
     expect(first.selfUpdates).toEqual({
       personality: true,
       owner: true,
@@ -54,16 +55,17 @@ test("a bot's own edit is a revision marked as its own, and repeating it adds no
   const directory = await temporary();
   const store = new BotProfileStore(join(directory, "bots.sqlite"));
   try {
-    const edited = store.updatePersonality("default", "Be blunt.");
+    const { id } = store.seedFirst()!;
+    const edited = store.updatePersonality(id, "Be blunt.");
     expect(edited).toMatchObject({
       revision: 2,
       changedBy: "bot",
       personality: "Be blunt.",
     });
     expect(edited.preset).toBeUndefined();
-    expect(store.updatePersonality("default", "Be blunt.").revision).toBe(2);
+    expect(store.updatePersonality(id, "Be blunt.").revision).toBe(2);
     // The owner's restore is theirs again, and the preset is recognised.
-    const restored = store.update("default", {
+    const restored = store.update(id, {
       name: edited.name,
       description: edited.description,
       personality: PERSONALITY_PRESETS[0]!.personality,
@@ -75,7 +77,7 @@ test("a bot's own edit is a revision marked as its own, and repeating it adds no
       preset: "candid",
     });
     expect(restored.selfUpdates).toEqual(edited.selfUpdates);
-    expect(store.history("default").map((r) => r.changedBy)).toEqual([
+    expect(store.history(id).map((r) => r.changedBy)).toEqual([
       "owner",
       "bot",
       "owner",
@@ -237,9 +239,9 @@ test("presets are served, and a bot's self-updates are saved with its profile", 
     });
     return { gateway, close: () => gateway.close() };
   };
-  const original = await open("default", directory);
-  const host = await BotHost.open(directory, original, open);
-  const server = await startServer(original.gateway, { port: 0, bots: host });
+  const host = await BotHost.open(directory, open);
+  const server = await startServer(host, { port: 0 });
+  const first = host.list()[0]!.id;
   const call = (method: string, path: string, body?: unknown) =>
     fetch(`${server.url}/api/bots${path}`, {
       method,
@@ -261,7 +263,7 @@ test("presets are served, and a bot's self-updates are saved with its profile", 
       "analyst",
       "creative",
     ]);
-    const saved = await call("POST", "/default/profile", {
+    const saved = await call("POST", `/${first}/profile`, {
       name: "Raphie",
       description: "",
       personality: "Be kind.",
@@ -270,7 +272,7 @@ test("presets are served, and a bot's self-updates are saved with its profile", 
     });
     expect(saved.status).toBe(200);
     // A client that does not send `skills` keeps it as it was.
-    expect(host.read("default").selfUpdates).toEqual({
+    expect(host.read(first).selfUpdates).toEqual({
       personality: false,
       owner: true,
       skills: true,
@@ -278,7 +280,6 @@ test("presets are served, and a bot's self-updates are saved with its profile", 
   } finally {
     await server.close();
     await host.close();
-    await original.close();
     await rm(directory, { recursive: true, force: true });
   }
 }, 20_000);

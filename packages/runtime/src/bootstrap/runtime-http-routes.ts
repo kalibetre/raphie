@@ -10,9 +10,6 @@ import type { BotTelegram } from "../domains/channels/infrastructure/bot-telegra
 import { homeRoutes } from "../domains/channels/presentation/http/home-routes.ts";
 import { channelRoutes } from "../domains/channels/presentation/http/routes.ts";
 import { conversationRoutes } from "../domains/conversations/presentation/http/routes.ts";
-import type { TraceReader } from "../domains/diagnostics/application/trace-reader.ts";
-import { noTraces } from "../domains/diagnostics/application/trace-reader.ts";
-import { diagnosticsRoutes } from "../domains/diagnostics/presentation/http/routes.ts";
 import type { BotHandoffs } from "../domains/handoffs/infrastructure/bot-handoffs.ts";
 import { handoffRoutes } from "../domains/handoffs/presentation/http/routes.ts";
 import type { MemoryService } from "../domains/memory/application/ports.ts";
@@ -39,7 +36,6 @@ export type RuntimeHttpOptions = {
   jobs?: BotJobs;
   handoffs?: BotHandoffs;
   discordConfigured?: boolean;
-  diagnostics?: TraceReader;
   settings?: SettingsService;
   memory?: MemoryService;
 };
@@ -90,10 +86,6 @@ export function runtimeRoutes(
   app.get("/api/events", (c) => streamSnapshots(c, () => snapshot(runtime)));
   const owner = runtime.actors.establish("web");
   app.route("/api", clientRoutes(runtime.queries, owner));
-  app.route(
-    "/api/diagnostics",
-    diagnosticsRoutes(options.diagnostics ?? noTraces),
-  );
   app.route("/api", conversationRoutes(runtime.sessions, owner));
   app.route(
     "/api",

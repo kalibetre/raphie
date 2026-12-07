@@ -24,7 +24,7 @@ use raphie_core::memory::{KeyChange, MemoryUpdate};
 use raphie_core::model::{AuthState, DecisionOutcome, Event, Reach, StreamStatus};
 use raphie_core::sandbox::{SandboxUpdate, files_summary};
 use raphie_core::updates::UpdateStatus;
-use support::{Driver, FakeHost, TOKEN, observation_json, sessions_json, turn_json};
+use support::{Driver, FIRST_BOT, FakeHost, TOKEN, observation_json, sessions_json, turn_json};
 
 fn signed_in(host: &FakeHost) -> (Driver, MemoryStore) {
     let store = MemoryStore::new();
@@ -48,7 +48,7 @@ fn device_sign_in_stores_the_token_and_opens_the_default_bot() {
             && code.verification_url.starts_with(host.origin.as_str())
     )));
     assert_eq!(driver.model.auth, AuthState::SignedIn);
-    assert_eq!(driver.model.bot_id.as_deref(), Some("default"));
+    assert_eq!(driver.model.bot_id.as_deref(), Some(FIRST_BOT));
     assert_eq!(driver.model.bots.len(), 2);
     assert_eq!(store.load(&host.origin).unwrap().unwrap().expose(), TOKEN);
     // Three polls: two pending, then the token.
@@ -368,7 +368,7 @@ fn a_first_message_creates_and_opens_a_session() {
     });
     driver.until("acceptance", |m, _| !m.sending);
     assert!(driver.seen.contains(&Event::SessionCreated {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         session_id: "s-new".into(),
     }));
     assert_eq!(
@@ -564,7 +564,7 @@ fn connections_are_added_edited_tested_and_removed() {
     let change = |driver: &mut Driver, change: ConnectionChange| {
         assert!(driver.model.begin_change_connection());
         driver.send(Command::ChangeConnection {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             change,
         });
         driver.until("the change", |m, _| !m.changing_connection);
@@ -592,7 +592,7 @@ fn connections_are_added_edited_tested_and_removed() {
     );
     assert_eq!(said, "Connection added.");
     let names = |driver: &Driver| -> Vec<String> {
-        driver.model.settings["default"]
+        driver.model.settings[FIRST_BOT]
             .connections
             .iter()
             .map(|c| c.name.clone())
@@ -653,7 +653,7 @@ fn connections_are_added_edited_tested_and_removed() {
     let printed = format!(
         "{:?}",
         Command::ChangeConnection {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             change: ConnectionChange::Test {
                 id: None,
                 key: Some(key()),
@@ -668,10 +668,10 @@ fn memory_settings_load_save_and_test() {
     let host = FakeHost::start();
     let (mut driver, _) = signed_in(&host);
     driver.send(Command::LoadMemory {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
     });
-    driver.until("memory settings", |m, _| m.memory.contains_key("default"));
-    let loaded = &driver.model.memory["default"];
+    driver.until("memory settings", |m, _| m.memory.contains_key(FIRST_BOT));
+    let loaded = &driver.model.memory[FIRST_BOT];
     assert_eq!(loaded.configuration.provider, MemoryProvider::Builtin);
     assert_eq!(loaded.capabilities.reflect, Reflection::ModelAssisted);
     assert!(loaded.capabilities.revise);
@@ -687,7 +687,7 @@ fn memory_settings_load_save_and_test() {
     let save = |driver: &mut Driver, update: MemoryUpdate| {
         assert!(driver.model.begin_save_memory());
         driver.send(Command::SaveMemory {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             update,
         });
         driver.until("the save", |m, _| !m.saving_memory);
@@ -698,7 +698,7 @@ fn memory_settings_load_save_and_test() {
         &mut driver,
         hindsight(KeyChange::Replace(Secret::new("hs-test-key"))),
     );
-    let saved = driver.model.memory["default"].clone();
+    let saved = driver.model.memory[FIRST_BOT].clone();
     assert!(saved.configuration.has_credential);
     assert_eq!(saved.configuration.endpoint, "http://127.0.0.1:8888");
     assert_eq!(saved.capabilities.reflect, Reflection::Provider);
@@ -710,9 +710,9 @@ fn memory_settings_load_save_and_test() {
 
     // Keeping the key leaves the field out; clearing it sends null.
     save(&mut driver, hindsight(KeyChange::Keep));
-    assert!(driver.model.memory["default"].configuration.has_credential);
+    assert!(driver.model.memory[FIRST_BOT].configuration.has_credential);
     save(&mut driver, hindsight(KeyChange::Clear));
-    assert!(!driver.model.memory["default"].configuration.has_credential);
+    assert!(!driver.model.memory[FIRST_BOT].configuration.has_credential);
     host.with(|h| {
         assert_eq!(h.memory_saves[0]["apiKey"], "hs-test-key");
         assert!(h.memory_saves[1].get("apiKey").is_none());
@@ -731,14 +731,14 @@ fn memory_settings_load_save_and_test() {
     let error = driver.model.memory_save_error.clone().unwrap_or_default();
     assert!(error.contains("valid Hindsight endpoint"), "{error}");
     assert_eq!(
-        driver.model.memory["default"].configuration.endpoint,
+        driver.model.memory[FIRST_BOT].configuration.endpoint,
         "http://127.0.0.1:8888"
     );
 
     let test = |driver: &mut Driver| {
         assert!(driver.model.begin_test_memory());
         driver.send(Command::TestMemory {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
         });
         driver.until("the test", |m, _| !m.testing_memory);
         driver.model.memory_message.clone().unwrap_or_default()
@@ -816,10 +816,6 @@ fn a_bot_is_created_its_history_read_and_it_is_deleted_only_as_confirmed() {
     let error = driver.model.delete_bot_error.clone().unwrap_or_default();
     assert!(error.contains("changed"), "{error}");
     assert_eq!(names(&driver).len(), 3);
-    // The default bot stays, whatever is confirmed.
-    delete(&mut driver, "default", "Raphie", 1);
-    assert!(driver.model.delete_bot_error.is_some());
-
     delete(&mut driver, "b-research", "Research", 3);
     assert_eq!(names(&driver), ["Raphie", "Travel"]);
     assert_eq!(driver.model.delete_bot_error, None);
@@ -832,6 +828,51 @@ fn a_bot_is_created_its_history_read_and_it_is_deleted_only_as_confirmed() {
             serde_json::json!({ "name": "Research", "revision": 3 })
         );
     });
+    // No bot is special: the first goes like any other, and so does the
+    // last, leaving nothing selected.
+    delete(&mut driver, FIRST_BOT, "Raphie", 1);
+    assert_eq!(names(&driver), ["Travel"]);
+    delete(&mut driver, "b-new-1", "Travel", 1);
+    assert_eq!(driver.model.delete_bot_error, None);
+    assert!(names(&driver).is_empty());
+    assert_eq!(driver.model.bot_id, None);
+    assert!(driver.model.bots_loaded);
+}
+
+#[test]
+fn with_no_bots_sign_in_selects_none_and_a_created_bot_can_be_opened() {
+    let host = FakeHost::start();
+    host.with(|h| h.deleted_bots = vec![FIRST_BOT.into(), "b-research".into()]);
+    let store = MemoryStore::new();
+    let mut driver = Driver::new(Arc::new(store.clone()));
+    driver.send(Command::Connect {
+        origin: host.origin.clone(),
+    });
+    driver.until("the bot list", |m, _| m.bots_loaded);
+    assert_eq!(driver.model.auth, AuthState::SignedIn);
+    assert!(driver.model.bots.is_empty());
+    assert_eq!(driver.model.bot_id, None);
+    // No bot's routes were asked for, so no path names an empty id.
+    assert!(host.requests("/api/bots//").is_empty());
+
+    assert!(driver.model.begin_create_bot());
+    driver.send(Command::CreateBot {
+        bot: NewBot {
+            name: "Juniper".into(),
+            description: String::new(),
+            personality: "Be practical.".into(),
+            reply_style: Default::default(),
+            self_updates: None,
+            color: None,
+        },
+    });
+    driver.until("the create", |m, _| !m.creating_bot);
+    assert_eq!(driver.model.bots.len(), 1);
+    driver.send(Command::SelectBot {
+        bot_id: "b-new-1".into(),
+    });
+    driver.until("the bot's sessions", |m, _| m.sessions_loaded);
+    assert_eq!(driver.model.bot_id.as_deref(), Some("b-new-1"));
 }
 
 #[test]
@@ -862,14 +903,11 @@ fn traces_activity_telemetry_and_exports() {
         origin: host.origin.clone(),
     });
     driver.until("the session list", |m, _| !m.sessions.is_empty());
-    let bot_id = || "default".to_owned();
+    let bot_id = || FIRST_BOT.to_owned();
 
     let load_traces = |driver: &mut Driver, hours: u8| {
-        driver.model.traces.open("default", hours);
-        driver.send(Command::LoadTraces {
-            bot_id: "default".into(),
-            hours,
-        });
+        driver.model.traces.open(hours);
+        driver.send(Command::LoadTraces { hours });
         driver.until("the traces", |m, _| !m.traces.loading);
     };
     load_traces(&mut driver, 6);
@@ -880,6 +918,12 @@ fn traces_activity_telemetry_and_exports() {
     host.with(|h| {
         let asked = h.requests.iter().any(|seen| seen.path.ends_with("hours=6"));
         assert!(asked, "the window is part of the request");
+        // Traces belong to the install, so no bot's prefix.
+        let install = h
+            .requests
+            .iter()
+            .any(|seen| seen.path.starts_with("/api/diagnostics/traces"));
+        assert!(install, "traces are asked of the install");
     });
     // A backend that is down keeps the traces and marks them unavailable.
     host.with(|h| h.traces_down = true);
@@ -892,7 +936,7 @@ fn traces_activity_telemetry_and_exports() {
         run: Some("run 1".into()),
     });
     driver.until("one run's activity", |m, _| {
-        m.activity_runs.get("default") == Some(&Some("run 1".into()))
+        m.activity_runs.get(FIRST_BOT) == Some(&Some("run 1".into()))
     });
     host.with(|h| {
         let asked = h
@@ -906,26 +950,24 @@ fn traces_activity_telemetry_and_exports() {
         run: None,
     });
     driver.until("the activity", |m, _| {
-        m.activity_runs.get("default") == Some(&None)
+        m.activity_runs.get(FIRST_BOT) == Some(&None)
     });
-    let event = driver.model.activity["default"][0].clone();
+    let event = driver.model.activity[FIRST_BOT][0].clone();
     assert_eq!(event.kind, "model.completed");
     assert_eq!(
         pretty_json(&event.details_json),
         "{\n  \"stopReason\": \"stop\"\n}"
     );
 
-    // The telemetry switch is a setting of the runtime.
-    driver.send(Command::LoadSettings { bot_id: bot_id() });
-    driver.until("the settings", |m, _| m.settings.contains_key("default"));
-    assert!(driver.model.settings["default"].telemetry_enabled);
+    // The telemetry switch is one of the install's own settings.
+    driver.send(Command::LoadInstall);
+    driver.until("the install's settings", |m, _| m.install.is_some());
+    assert!(driver.model.install.as_ref().unwrap().telemetry_enabled);
     assert!(driver.model.begin_set_telemetry());
-    driver.send(Command::SetTelemetry {
-        bot_id: bot_id(),
-        enabled: false,
-    });
+    driver.send(Command::SetTelemetry { enabled: false });
     driver.until("the switch", |m, _| !m.setting_telemetry);
-    assert!(!driver.model.settings["default"].telemetry_enabled);
+    assert!(!driver.model.install.as_ref().unwrap().telemetry_enabled);
+    assert_eq!(host.requests("/api/install").len(), 2);
     load_traces(&mut driver, 6);
     assert!(!driver.model.traces.data.as_ref().unwrap().export_enabled);
 
@@ -952,15 +994,15 @@ fn traces_activity_telemetry_and_exports() {
 fn jobs_are_scheduled_run_paused_and_their_runs_paged() {
     let host = FakeHost::start();
     let (mut driver, _) = signed_in(&host);
-    let bot_id = || "default".to_owned();
+    let bot_id = || FIRST_BOT.to_owned();
     driver.send(Command::LoadJobs { bot_id: bot_id() });
-    driver.until("the jobs", |m, _| m.jobs.contains_key("default"));
-    assert!(driver.model.jobs["default"].is_empty());
+    driver.until("the jobs", |m, _| m.jobs.contains_key(FIRST_BOT));
+    assert!(driver.model.jobs[FIRST_BOT].is_empty());
 
     let add = |driver: &mut Driver, job: NewJob| {
         assert!(driver.model.begin_change_job());
         driver.send(Command::AddJob {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             job,
         });
         driver.until("the add", |m, _| !m.changing_job);
@@ -975,14 +1017,14 @@ fn jobs_are_scheduled_run_paused_and_their_runs_paged() {
     add(&mut driver, job("Past", Some(60), 5));
     let error = driver.model.job_error.clone().unwrap_or_default();
     assert!(error.contains("in the future"), "{error}");
-    assert!(driver.model.jobs["default"].is_empty());
+    assert!(driver.model.jobs[FIRST_BOT].is_empty());
 
     add(
         &mut driver,
         job("Morning brief", Some(60), 1_800_000_000_000),
     );
     add(&mut driver, job("Reminder", None, 1_800_000_000_000));
-    let jobs = driver.model.jobs["default"].clone();
+    let jobs = driver.model.jobs[FIRST_BOT].clone();
     assert_eq!(job_interval(&jobs[0]), "Every 60 minutes");
     assert_eq!(job_interval(&jobs[1]), "One-time reminder");
     assert_eq!(job_badge(&jobs[0]), "Active");
@@ -1000,14 +1042,14 @@ fn jobs_are_scheduled_run_paused_and_their_runs_paged() {
     let change = |driver: &mut Driver, id: &str, action: JobAction| {
         assert!(driver.model.begin_change_job());
         driver.send(Command::ChangeJob {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: id.into(),
             action,
         });
         driver.until("the change", |m, _| !m.changing_job);
     };
     change(&mut driver, "job-1", JobAction::Disable);
-    assert_eq!(job_badge(&driver.model.jobs["default"][0]), "Paused");
+    assert_eq!(job_badge(&driver.model.jobs[FIRST_BOT][0]), "Paused");
     assert_eq!(driver.model.job_message, None, "pausing says nothing");
     // Three runs of the first job and one of the second.
     for id in ["job-1", "job-1", "job-2", "job-1"] {
@@ -1020,7 +1062,7 @@ fn jobs_are_scheduled_run_paused_and_their_runs_paged() {
         let older = before.is_some();
         let ticket = driver.model.runs.begin_load(older);
         driver.send(Command::LoadJobRuns {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             job_id: job_id.map(str::to_owned),
             before,
             ticket,
@@ -1047,7 +1089,7 @@ fn jobs_are_scheduled_run_paused_and_their_runs_paged() {
     assert_eq!(run_description(&run), "Waiting for prompt admission.");
 
     change(&mut driver, "job-2", JobAction::Remove);
-    assert_eq!(driver.model.jobs["default"].len(), 1);
+    assert_eq!(driver.model.jobs[FIRST_BOT].len(), 1);
 }
 
 #[test]
@@ -1078,9 +1120,9 @@ fn workspace_folders_are_listed_and_a_file_is_saved_without_replacing_one() {
     driver.until("the session list", |m, _| !m.sessions.is_empty());
 
     let open = |driver: &mut Driver, path: &str| {
-        driver.model.files.open("default", path);
+        driver.model.files.open(FIRST_BOT, path);
         driver.send(Command::LoadWorkspaceFiles {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             path: path.into(),
         });
         driver.until("the listing", |m, _| !m.files.loading);
@@ -1110,7 +1152,7 @@ fn workspace_folders_are_listed_and_a_file_is_saved_without_replacing_one() {
     let download = |driver: &mut Driver, revision: u64| {
         assert!(driver.model.files.begin_download(&file.path));
         driver.send(Command::DownloadWorkspaceFile {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             path: file.path.clone(),
             name: file.name.clone(),
             revision,
@@ -1161,7 +1203,7 @@ fn a_skill_the_bot_saved_is_found_by_its_call_and_undone() {
     let (mut driver, _) = signed_in(&host);
     let find = |driver: &mut Driver, call: &str| {
         driver.send(Command::LoadSkillChange {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             note: format!("{call}@10000"),
             call: call.into(),
             from: 10_000,
@@ -1188,20 +1230,20 @@ fn a_skill_the_bot_saved_is_found_by_its_call_and_undone() {
 
     driver.model.undoing_skill_change = true;
     driver.send(Command::UndoSkillChange {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: "c-1".into(),
     });
     driver.until("the undo", |m, _| !m.undoing_skill_change);
     assert_eq!(driver.model.skill_undo_error, None);
     driver.until("the list", |m, _| {
         m.skills
-            .get("default")
+            .get(FIRST_BOT)
             .is_some_and(|items| items.is_empty())
     });
     // Refused the second time, and says why.
     driver.model.undoing_skill_change = true;
     driver.send(Command::UndoSkillChange {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: "c-1".into(),
     });
     driver.until("the refusal", |m, _| !m.undoing_skill_change);
@@ -1219,10 +1261,10 @@ fn skills_load_save_toggle_import_and_delete() {
     let host = FakeHost::start();
     let (mut driver, _) = signed_in(&host);
     driver.send(Command::LoadSkills {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
     });
-    driver.until("the skills", |m, _| m.skills.contains_key("default"));
-    assert!(driver.model.skills["default"].is_empty());
+    driver.until("the skills", |m, _| m.skills.contains_key(FIRST_BOT));
+    assert!(driver.model.skills[FIRST_BOT].is_empty());
 
     let change = |driver: &mut Driver, command: Command| {
         assert!(driver.model.begin_change_skill());
@@ -1230,7 +1272,7 @@ fn skills_load_save_toggle_import_and_delete() {
         driver.until("the change", |m, _| !m.changing_skill);
     };
     let save = |create: bool| Command::SaveSkill {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         name: "notes".into(),
         skill: SaveSkill {
             files: vec![SkillText {
@@ -1245,7 +1287,7 @@ fn skills_load_save_toggle_import_and_delete() {
         driver.model.skill_message.as_deref(),
         Some("Saved. The bot uses it from its next message.")
     );
-    driver.until("the list", |m, _| m.skills["default"].len() == 1);
+    driver.until("the list", |m, _| m.skills[FIRST_BOT].len() == 1);
     // Creating it again is refused and says why.
     change(&mut driver, save(true));
     assert!(
@@ -1261,17 +1303,17 @@ fn skills_load_save_toggle_import_and_delete() {
     change(
         &mut driver,
         Command::EnableSkill {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             name: "notes".into(),
             enabled: false,
         },
     );
-    driver.until("the toggle", |m, _| !m.skills["default"][0].enabled);
+    driver.until("the toggle", |m, _| !m.skills[FIRST_BOT][0].enabled);
 
     change(
         &mut driver,
         Command::ImportSkills {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             source: SkillSource::GitHub {
                 url: "https://github.com/acme/skills".into(),
             },
@@ -1284,7 +1326,7 @@ fn skills_load_save_toggle_import_and_delete() {
     change(
         &mut driver,
         Command::ImportSkills {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             source: SkillSource::Zip { path: zip.clone() },
             replace: false,
         },
@@ -1299,12 +1341,12 @@ fn skills_load_save_toggle_import_and_delete() {
     change(
         &mut driver,
         Command::RemoveSkill {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             name: "notes".into(),
         },
     );
     driver.until("the delete", |m, _| {
-        m.skills["default"].iter().all(|s| s.name != "notes")
+        m.skills[FIRST_BOT].iter().all(|s| s.name != "notes")
     });
 }
 
@@ -1355,10 +1397,10 @@ fn sandbox_settings_load_save_and_notice_a_change_elsewhere() {
     let host = FakeHost::start();
     let (mut driver, _) = signed_in(&host);
     driver.send(Command::LoadSandbox {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
     });
-    driver.until("the sandbox", |m, _| m.sandbox.contains_key("default"));
-    let info = driver.model.sandbox["default"].clone();
+    driver.until("the sandbox", |m, _| m.sandbox.contains_key(FIRST_BOT));
+    let info = driver.model.sandbox[FIRST_BOT].clone();
     assert_eq!(info.settings.provider, SandboxProvider::JustBash);
     assert_eq!(info.settings.disk_quota_mib, None);
     assert_eq!(
@@ -1369,7 +1411,7 @@ fn sandbox_settings_load_save_and_notice_a_change_elsewhere() {
     let save = |driver: &mut Driver, update: SandboxUpdate| {
         assert!(driver.model.begin_save_sandbox());
         driver.send(Command::SaveSandbox {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             update,
         });
         driver.until("the save", |m, _| !m.saving_sandbox);
@@ -1386,10 +1428,10 @@ fn sandbox_settings_load_save_and_notice_a_change_elsewhere() {
     save(&mut driver, container(false, 1));
     let error = driver.model.sandbox_save_error.clone().unwrap_or_default();
     assert!(error.contains("Acknowledge host"), "{error}");
-    assert_eq!(driver.model.sandbox["default"].settings.revision, 1);
+    assert_eq!(driver.model.sandbox[FIRST_BOT].settings.revision, 1);
 
     save(&mut driver, container(true, 1));
-    let saved = driver.model.sandbox["default"].settings.clone();
+    let saved = driver.model.sandbox[FIRST_BOT].settings.clone();
     assert_eq!(saved.provider, SandboxProvider::Container);
     assert_eq!((saved.idle_minutes, saved.disk_quota_mib), (45, Some(2048)));
     assert_eq!(saved.revision, 2);
@@ -1431,9 +1473,9 @@ fn sandbox_settings_load_save_and_notice_a_change_elsewhere() {
     let error = driver.model.sandbox_save_error.clone().unwrap_or_default();
     assert!(error.contains("changed elsewhere"), "{error}");
     driver.until("the reload", |m, _| {
-        m.sandbox["default"].settings.revision == 9
+        m.sandbox[FIRST_BOT].settings.revision == 9
     });
-    assert_eq!(driver.model.sandbox["default"].settings.idle_minutes, 5);
+    assert_eq!(driver.model.sandbox[FIRST_BOT].settings.idle_minutes, 5);
 }
 
 #[test]
@@ -1453,14 +1495,14 @@ fn channels_connect_pair_and_choose_a_home() {
         ];
     });
     let (mut driver, _) = signed_in(&host);
-    let bot_id = || "default".to_owned();
+    let bot_id = || FIRST_BOT.to_owned();
     driver.send(Command::LoadChannels { bot_id: bot_id() });
     driver.send(Command::LoadChannelHome { bot_id: bot_id() });
     driver.until("the channels", |m, _| {
-        m.channels.contains_key("default") && m.channel_home.contains_key("default")
+        m.channels.contains_key(FIRST_BOT) && m.channel_home.contains_key(FIRST_BOT)
     });
-    assert_eq!(driver.model.channels["default"].discord, None);
-    assert_eq!(driver.model.channel_home["default"].selected, None);
+    assert_eq!(driver.model.channels[FIRST_BOT].discord, None);
+    assert_eq!(driver.model.channel_home[FIRST_BOT].selected, None);
 
     let change = |driver: &mut Driver, change: ChannelChange| {
         assert!(
@@ -1469,7 +1511,7 @@ fn channels_connect_pair_and_choose_a_home() {
                 .begin_change_channel(change.outcome().channel())
         );
         driver.send(Command::ChangeChannel {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             change,
         });
         driver.until("the change", |m, _| !m.changing_channel);
@@ -1486,11 +1528,11 @@ fn channels_connect_pair_and_choose_a_home() {
     change(&mut driver, discord(None));
     let error = driver.model.channel_errors[&Channel::Discord].clone();
     assert!(error.contains("Discord bot token"), "{error}");
-    assert_eq!(driver.model.channels["default"].discord, None);
+    assert_eq!(driver.model.channels[FIRST_BOT].discord, None);
 
     // The token is sent once; the settings never carry it back.
     change(&mut driver, discord(Some("discord-test-token")));
-    let saved = driver.model.channels["default"].discord.clone().unwrap();
+    let saved = driver.model.channels[FIRST_BOT].discord.clone().unwrap();
     assert!(saved.connected);
     assert_eq!(saved.allowed_user_ids, ["1001", "1002"]);
     assert_eq!(
@@ -1512,17 +1554,17 @@ fn channels_connect_pair_and_choose_a_home() {
         &mut driver,
         ChannelChange::SaveTelegram(Secret::new("123456:telegram-test-token-xxxx")),
     );
-    let telegram = driver.model.channels["default"].telegram.clone().unwrap();
+    let telegram = driver.model.channels[FIRST_BOT].telegram.clone().unwrap();
     assert_eq!(
         telegram_status(Some(&telegram)).text(),
         "Connected · @raphie_test_bot · 1 verified account"
     );
-    assert!(driver.model.live_pairing("default").is_none());
+    assert!(driver.model.live_pairing(FIRST_BOT).is_none());
     change(&mut driver, ChannelChange::PairTelegram);
-    let code = driver.model.live_pairing("default").cloned().unwrap();
+    let code = driver.model.live_pairing(FIRST_BOT).cloned().unwrap();
     assert_eq!(code.code, "K7Q2-M9XD");
     change(&mut driver, ChannelChange::UnpairTelegram("42".into()));
-    let telegram = driver.model.channels["default"].telegram.clone().unwrap();
+    let telegram = driver.model.channels[FIRST_BOT].telegram.clone().unwrap();
     assert!(telegram.verified_user_ids.is_empty());
     change(&mut driver, ChannelChange::EnableTelegram(false));
     assert_eq!(
@@ -1541,19 +1583,19 @@ fn channels_connect_pair_and_choose_a_home() {
         ChannelChange::SelectHome(Some("telegram:42".into())),
     );
     assert_eq!(
-        driver.model.channel_home["default"].selected.as_deref(),
+        driver.model.channel_home[FIRST_BOT].selected.as_deref(),
         Some("telegram:42")
     );
     change(&mut driver, ChannelChange::SelectHome(None));
-    assert_eq!(driver.model.channel_home["default"].selected, None);
+    assert_eq!(driver.model.channel_home[FIRST_BOT].selected, None);
     host.with(|h| assert!(h.channel_requests.last().unwrap().1["id"].is_null()));
 
     // Removing Telegram also drops the pairing code that was out.
     change(&mut driver, ChannelChange::RemoveTelegram);
-    assert_eq!(driver.model.channels["default"].telegram, None);
+    assert_eq!(driver.model.channels[FIRST_BOT].telegram, None);
     assert!(driver.model.telegram_pairing.is_none());
     change(&mut driver, ChannelChange::RemoveDiscord);
-    assert_eq!(driver.model.channels["default"].discord, None);
+    assert_eq!(driver.model.channels[FIRST_BOT].discord, None);
 }
 
 #[test]
@@ -1561,23 +1603,22 @@ fn mcp_connections_are_listed_added_and_changed() {
     let host = FakeHost::start();
     host.with(|h| {
         h.mcp = vec![serde_json::json!({
-            "source": "environment", "id": "env-1", "name": "Host tools",
+            "id": "saved-1", "name": "Host tools",
             "transport": "stdio", "address": "npx", "enabled": true,
             "connected": true, "toolCount": 5, "credentialConfigured": false,
         })];
     });
     let (mut driver, _) = signed_in(&host);
-    let bot_id = || "default".to_owned();
+    let bot_id = || FIRST_BOT.to_owned();
     driver.send(Command::LoadMcp { bot_id: bot_id() });
-    driver.until("the connections", |m, _| m.mcp.contains_key("default"));
-    let listed = &driver.model.mcp["default"];
-    assert!(listed[0].from_environment);
+    driver.until("the connections", |m, _| m.mcp.contains_key(FIRST_BOT));
+    let listed = &driver.model.mcp[FIRST_BOT];
     assert_eq!(summary(&listed[0]), "5 tools · Local command · npx");
 
     let add = |driver: &mut Driver, connection: NewMcpConnection| {
         assert!(driver.model.begin_change_mcp());
         driver.send(Command::AddMcp {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             connection,
         });
         driver.until("the add", |m, _| !m.changing_mcp);
@@ -1591,7 +1632,7 @@ fn mcp_connections_are_listed_added_and_changed() {
             token: None,
         },
     );
-    let added = &driver.model.mcp["default"][1];
+    let added = &driver.model.mcp[FIRST_BOT][1];
     assert!(added.authorization_url.is_some());
     assert!(summary(added).starts_with("Authorization required · Streamable HTTP"));
     let said = driver.model.mcp_message.clone().unwrap_or_default();
@@ -1613,7 +1654,7 @@ fn mcp_connections_are_listed_added_and_changed() {
         assert_eq!(h.mcp_adds[1]["args"][1], "a-server");
         assert_eq!(h.mcp_adds[1]["env"]["API_TOKEN"], "mcp-test-token");
     });
-    let printed = format!("{:?}", driver.model.mcp["default"]);
+    let printed = format!("{:?}", driver.model.mcp[FIRST_BOT]);
     assert!(!printed.contains("mcp-test-token"), "{printed}");
 
     // What the runtime refuses is reported and adds nothing.
@@ -1627,23 +1668,21 @@ fn mcp_connections_are_listed_added_and_changed() {
     );
     let error = driver.model.mcp_change_error.clone().unwrap_or_default();
     assert!(error.contains("valid server URL"), "{error}");
-    assert_eq!(driver.model.mcp["default"].len(), 3);
+    assert_eq!(driver.model.mcp[FIRST_BOT].len(), 3);
 
     let change = |driver: &mut Driver, id: &str, action: McpAction| {
         assert!(driver.model.begin_change_mcp());
         driver.send(Command::ChangeMcp {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: id.into(),
             action,
         });
         driver.until("the change", |m, _| !m.changing_mcp);
     };
     change(&mut driver, "mcp-3", McpAction::Disable);
-    assert!(summary(&driver.model.mcp["default"][2]).starts_with("Paused"));
-    change(&mut driver, "env-1", McpAction::Import);
-    assert!(!driver.model.mcp["default"][0].from_environment);
+    assert!(summary(&driver.model.mcp[FIRST_BOT][2]).starts_with("Paused"));
     change(&mut driver, "mcp-2", McpAction::Remove);
-    assert_eq!(driver.model.mcp["default"].len(), 2);
+    assert_eq!(driver.model.mcp[FIRST_BOT].len(), 2);
 }
 
 #[test]
@@ -1661,7 +1700,7 @@ fn saved_memories_page_search_correct_and_forget() {
         let shown = driver.model.memories.evidence.clone().unwrap_or_default();
         shown.into_iter().map(|item| item.id).collect()
     };
-    let bot_id = || "default".to_owned();
+    let bot_id = || FIRST_BOT.to_owned();
 
     // The first page, then the one after its cursor.
     let ticket = driver.model.memories.begin_load();
@@ -1853,9 +1892,9 @@ fn files_are_uploaded_sent_with_a_message_and_saved_back() {
     });
     driver.until("the session list", |m, _| !m.sessions.is_empty());
     let attach = |driver: &mut Driver, uploads: Vec<Upload>| {
-        assert!(driver.model.attachments.begin("default", uploads.len()));
+        assert!(driver.model.attachments.begin(FIRST_BOT, uploads.len()));
         driver.send(Command::Attach {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             uploads,
         });
         driver.until("the uploads", |m, _| !m.attachments.uploading);
@@ -1927,7 +1966,7 @@ fn files_are_uploaded_sent_with_a_message_and_saved_back() {
 
     // The message names the files by id, and they leave the composer.
     assert!(driver.model.begin_send());
-    let ids = driver.model.attachments.take_for_send("default");
+    let ids = driver.model.attachments.take_for_send(FIRST_BOT);
     assert_eq!(ids.len(), 2);
     driver.send(Command::Send {
         text: String::new(),
@@ -1950,7 +1989,7 @@ fn files_are_uploaded_sent_with_a_message_and_saved_back() {
         "one at a time"
     );
     driver.send(Command::DownloadAttachment {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: ids[0].clone(),
         name: "notes to send.md".into(),
     });
@@ -1967,7 +2006,7 @@ fn files_are_uploaded_sent_with_a_message_and_saved_back() {
     // A file the runtime no longer has says why.
     assert!(driver.model.begin_save_attachment("gone"));
     driver.send(Command::DownloadAttachment {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: "gone".into(),
         name: "gone.txt".into(),
     });
@@ -2177,7 +2216,7 @@ fn other_bots_conversations_and_job_updates_are_loaded_and_a_job_is_dismissed() 
             })],
         );
         h.job_updates.insert(
-            "default".into(),
+            FIRST_BOT.into(),
             vec![
                 run("r-1", "failed"),
                 run("r-2", "completed"),
@@ -2189,7 +2228,7 @@ fn other_bots_conversations_and_job_updates_are_loaded_and_a_job_is_dismissed() 
     let load = |driver: &mut Driver| {
         driver.send(Command::LoadInbox {
             session_bots: vec!["b-research".into()],
-            job_bots: vec!["default".into(), "b-research".into()],
+            job_bots: vec![FIRST_BOT.into(), "b-research".into()],
         });
     };
     load(&mut driver);
@@ -2201,7 +2240,7 @@ fn other_bots_conversations_and_job_updates_are_loaded_and_a_job_is_dismissed() 
     assert_eq!(papers.reply_count, Some(3));
     assert_eq!(papers.reply_turn_id.as_deref(), Some("t-3"));
     // Two of the default bot's three updates fit a page; the total says so.
-    let updates = driver.model.inbox.jobs["default"].clone();
+    let updates = driver.model.inbox.jobs[FIRST_BOT].clone();
     assert_eq!(updates.runs.len(), 2);
     assert_eq!((updates.total, updates.more), (3, true));
     assert_eq!(updates.runs[0].finished_at, Some(60));
@@ -2216,30 +2255,30 @@ fn other_bots_conversations_and_job_updates_are_loaded_and_a_job_is_dismissed() 
     // Dismissing a run tells the runtime and takes it off the list.
     assert!(driver.model.inbox.begin_acknowledge());
     driver.send(Command::AcknowledgeRun {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         run_id: "r-1".into(),
     });
     driver.until("the dismissal", |m, _| !m.inbox.acknowledging);
-    assert_eq!(driver.model.inbox.jobs["default"].runs.len(), 1);
+    assert_eq!(driver.model.inbox.jobs[FIRST_BOT].runs.len(), 1);
     assert_eq!(host.requests("/api/jobs/runs/r-1/read").len(), 1);
-    host.with(|h| assert_eq!(h.job_updates["default"].len(), 2));
+    host.with(|h| assert_eq!(h.job_updates[FIRST_BOT].len(), 2));
 
     // A refused dismissal says so and keeps the run.
     host.with(|h| h.acknowledge_down = true);
     assert!(driver.model.inbox.begin_acknowledge());
     driver.send(Command::AcknowledgeRun {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         run_id: "r-2".into(),
     });
     driver.until("the refusal", |m, _| !m.inbox.acknowledging);
     assert!(driver.model.inbox.acknowledge_failed);
-    assert_eq!(driver.model.inbox.jobs["default"].runs.len(), 1);
+    assert_eq!(driver.model.inbox.jobs[FIRST_BOT].runs.len(), 1);
 
     // Job updates that cannot be loaded are flagged, and what was known stays.
     host.with(|h| h.job_updates_down = true);
     load(&mut driver);
     driver.until("the failure", |m, _| m.inbox.jobs_failed.len() == 2);
-    assert_eq!(driver.model.inbox.jobs["default"].runs.len(), 1);
+    assert_eq!(driver.model.inbox.jobs[FIRST_BOT].runs.len(), 1);
 }
 
 #[test]
@@ -2325,27 +2364,27 @@ fn an_image_preview_is_fetched_once_and_a_missing_one_fails() {
             .push(("img-1".into(), "photo.png".into(), b"PNG bytes".to_vec()));
     });
     let (mut driver, _store) = signed_in(&host);
-    assert!(driver.model.previews.begin("default", "img-1"));
+    assert!(driver.model.previews.begin(FIRST_BOT, "img-1"));
     driver.send(Command::LoadPreview {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: "img-1".into(),
     });
     driver.until("the preview", |m, _| {
-        matches!(m.previews.get("default", "img-1"), Some(Preview::Ready(_)))
+        matches!(m.previews.get(FIRST_BOT, "img-1"), Some(Preview::Ready(_)))
     });
     assert_eq!(
-        driver.model.previews.get("default", "img-1"),
+        driver.model.previews.get(FIRST_BOT, "img-1"),
         Some(&Preview::Ready(FileBytes::from(b"PNG bytes".to_vec())))
     );
     assert_eq!(host.requests("/api/files/img-1").len(), 1);
 
-    assert!(driver.model.previews.begin("default", "gone"));
+    assert!(driver.model.previews.begin(FIRST_BOT, "gone"));
     driver.send(Command::LoadPreview {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: "gone".into(),
     });
     driver.until("the failure", |m, _| {
-        m.previews.get("default", "gone") == Some(&Preview::Failed)
+        m.previews.get(FIRST_BOT, "gone") == Some(&Preview::Failed)
     });
 }
 
@@ -2354,7 +2393,7 @@ fn a_read_count_is_shared_with_the_runtime_for_any_bot() {
     let host = FakeHost::start();
     let (mut driver, _store) = signed_in(&host);
     driver.send(Command::MarkRead {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         session_id: "s-1".into(),
         reply_count: 2,
     });
@@ -2389,7 +2428,7 @@ fn a_subscription_sign_in_is_started_followed_answered_and_cancelled() {
     let (mut driver, _store) = signed_in(&host);
     let status = |driver: &Driver| driver.model.sign_in.as_ref().map(|(_, s)| s.status);
     driver.send(Command::StartProviderSignIn {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         provider: "openai".into(),
         name: "OpenAI 1".into(),
         connection_id: None,
@@ -2406,11 +2445,11 @@ fn a_subscription_sign_in_is_started_followed_answered_and_cancelled() {
     });
 
     driver.send(Command::PollProviderSignIn {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: "sign-in-1".into(),
     });
     driver.send(Command::AnswerProviderSignIn {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: "sign-in-1".into(),
         prompt_id: "p-1".into(),
         value: Secret::new("http://127.0.0.1:1455/auth/callback?code=c"),
@@ -2431,7 +2470,7 @@ fn a_subscription_sign_in_is_started_followed_answered_and_cancelled() {
     assert_eq!(answer[0].client_marker.as_deref(), Some("web"));
 
     driver.send(Command::CancelProviderSignIn {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: "sign-in-1".into(),
     });
     driver.until("cancelled", |m, _| {
@@ -2463,10 +2502,10 @@ fn handoffs_load_and_a_working_one_is_cancelled_once() {
     });
     let (mut driver, _) = signed_in(&host);
     driver.send(Command::LoadHandoffs {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
     });
-    driver.until("the handoffs", |m, _| m.handoffs.contains_key("default"));
-    let list = driver.model.handoffs["default"].clone();
+    driver.until("the handoffs", |m, _| m.handoffs.contains_key(FIRST_BOT));
+    let list = driver.model.handoffs[FIRST_BOT].clone();
     assert_eq!(list.targets[0].name, "Research");
     assert_eq!(list.items[0].status, HandoffStatus::Working);
     assert!(list.items[0].waiting);
@@ -2477,12 +2516,12 @@ fn handoffs_load_and_a_working_one_is_cancelled_once() {
 
     driver.model.cancelling_handoff = Some("h-1".into());
     driver.send(Command::CancelHandoff {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: "h-1".into(),
     });
     driver.until("the cancel", |m, _| m.cancelling_handoff.is_none());
     assert_eq!(
-        driver.model.handoffs["default"].items[0].status,
+        driver.model.handoffs[FIRST_BOT].items[0].status,
         HandoffStatus::Cancelled
     );
     assert_eq!(host.requests("/api/handoffs/h-1/cancel").len(), 1);
@@ -2490,7 +2529,7 @@ fn handoffs_load_and_a_working_one_is_cancelled_once() {
     // A finished task cannot be cancelled again, and says why.
     driver.model.cancelling_handoff = Some("h-1".into());
     driver.send(Command::CancelHandoff {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: "h-1".into(),
     });
     driver.until("the refusal", |m, _| m.handoff_error.is_some());

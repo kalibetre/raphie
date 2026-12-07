@@ -14,6 +14,7 @@ use crate::channels::{Channel, ChannelOutcome};
 use crate::contracts::ApprovalMode;
 use crate::contracts::AskAnswer;
 use crate::contracts::Attachment;
+use crate::contracts::InstallSettings;
 use crate::contracts::ModelSelection;
 use crate::contracts::OwnerProfile;
 use crate::contracts::WorkItem;
@@ -191,14 +192,12 @@ pub enum Event {
     SandboxSaveFailed {
         message: String,
     },
-    /// Exported traces for a bot and a time window (in hours).
+    /// The install's exported traces for a time window (in hours).
     Traces {
-        bot_id: String,
         hours: u8,
         data: Box<TraceDiagnostics>,
     },
     TracesFailed {
-        bot_id: String,
         hours: u8,
     },
     /// A bot's most recent durable events, or one run's when `run` is set.
@@ -210,11 +209,12 @@ pub enum Event {
     BotActivityFailed {
         bot_id: String,
     },
-    /// Trace collection was switched; these are the settings afterwards.
-    TelemetrySet {
-        bot_id: String,
-        settings: Box<RuntimeSettings>,
-    },
+    /// The install's own settings, as loaded.
+    Install(InstallSettings),
+    InstallFailed,
+    /// Trace collection was switched; these are the install's settings
+    /// afterwards.
+    TelemetrySet(InstallSettings),
     TelemetryFailed {
         message: String,
     },
@@ -354,7 +354,7 @@ pub enum Event {
         bot_id: String,
         items: Vec<McpConnection>,
     },
-    /// A connection was enabled, paused, removed or imported.
+    /// A connection was enabled, paused or removed.
     McpChanged {
         bot_id: String,
         items: Vec<McpConnection>,
@@ -892,6 +892,10 @@ pub struct Model {
     pub activity_runs: HashMap<String, Option<String>>,
     /// The bot whose events could not be loaded. Events loaded before stay.
     pub activity_failed: Option<String>,
+    /// The install's own settings, which belong to no bot, once loaded.
+    pub install: Option<InstallSettings>,
+    /// The install's settings could not be loaded.
+    pub install_failed: bool,
     /// The telemetry switch is being changed.
     pub setting_telemetry: bool,
     /// Why the last change of the telemetry switch failed.
@@ -961,6 +965,9 @@ pub struct Model {
     /// Why the last profile save failed, until the next attempt.
     pub profile_error: Option<String>,
     pub bots: Vec<BotProfile>,
+    /// The host's bot list has arrived, so an empty `bots` means the
+    /// runtime has none rather than that they are on their way.
+    pub bots_loaded: bool,
     pub bot_id: Option<String>,
     /// The live first page of sessions, newest first.
     pub sessions: Vec<SessionSummary>,
@@ -1065,6 +1072,8 @@ impl Default for Model {
             activity: HashMap::new(),
             activity_runs: HashMap::new(),
             activity_failed: None,
+            install: None,
+            install_failed: false,
             setting_telemetry: false,
             telemetry_error: None,
             exporting: false,
@@ -1100,6 +1109,7 @@ impl Default for Model {
             saving_profile: false,
             profile_error: None,
             bots: Vec::new(),
+            bots_loaded: false,
             bot_id: None,
             sessions: Vec::new(),
             sessions_loaded: false,
@@ -1261,6 +1271,15 @@ impl Model {
                 self.bot_history.remove(&bot_id);
                 self.settings.remove(&bot_id);
                 self.memory.remove(&bot_id);
+                // The last bot gone: nothing is selected until one is made.
+                if self.bots.is_empty() {
+                    self.bot_id = None;
+                    self.sessions.clear();
+                    self.sessions_loaded = false;
+                    self.more_sessions.clear();
+                    self.sessions_next = None;
+                    self.conversation = None;
+                }
                 return vec![Effect::BotDeleted(bot_id)];
             }
             Event::BotDeleteFailed { message } => {
@@ -1350,12 +1369,8 @@ impl Model {
                 self.saving_sandbox = false;
                 self.sandbox_save_error = Some(message);
             }
-            Event::Traces {
-                bot_id,
-                hours,
-                data,
-            } => self.traces.loaded(&bot_id, hours, *data),
-            Event::TracesFailed { bot_id, hours } => self.traces.load_failed(&bot_id, hours),
+            Event::Traces { hours, data } => self.traces.loaded(hours, *data),
+            Event::TracesFailed { hours } => self.traces.load_failed(hours),
             Event::BotActivity { bot_id, run, items } => {
                 if self.activity_failed.as_deref() == Some(bot_id.as_str()) {
                     self.activity_failed = None;
@@ -1364,10 +1379,16 @@ impl Model {
                 self.activity.insert(bot_id, items);
             }
             Event::BotActivityFailed { bot_id } => self.activity_failed = Some(bot_id),
-            Event::TelemetrySet { bot_id, settings } => {
+            Event::Install(settings) => {
+                self.install_failed = false;
+                self.install = Some(settings);
+            }
+            Event::InstallFailed => self.install_failed = true,
+            Event::TelemetrySet(settings) => {
                 self.setting_telemetry = false;
                 self.telemetry_error = None;
-                self.settings.insert(bot_id, *settings);
+                self.install_failed = false;
+                self.install = Some(settings);
             }
             Event::TelemetryFailed { message } => {
                 self.setting_telemetry = false;
@@ -1576,7 +1597,10 @@ impl Model {
                 self.saving_profile = false;
                 self.profile_error = Some(message);
             }
-            Event::Bots(bots) => self.bots = bots,
+            Event::Bots(bots) => {
+                self.bots = bots;
+                self.bots_loaded = true;
+            }
             Event::BotSelected { bot_id } => self.select_bot(bot_id),
             Event::Sessions { bot_id, page, more } => {
                 if self.bot_id.as_deref() == Some(bot_id.as_str()) {

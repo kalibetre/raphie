@@ -8,12 +8,9 @@ export function useTraces(hours: 1 | 6 | 24) {
   const api = workspace.api;
   return useQuery({
     queryKey: ["diagnostics", "traces", hours],
+    // One trace store serves the whole install, whichever bot is selected.
     queryFn: () =>
-      // One trace store serves every bot; the runtime reads it on the
-      // default bot's routes, whichever bot is selected.
-      api<TraceDiagnostics>(
-        `/api/bots/default/diagnostics/traces?hours=${hours}`,
-      ),
+      api<TraceDiagnostics>(`/api/diagnostics/traces?hours=${hours}`),
     refetchInterval: 5000,
     retry: false,
   });

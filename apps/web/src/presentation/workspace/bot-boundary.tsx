@@ -1,11 +1,20 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import type { BotProfile } from "@raphie/contracts";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { BotTonesProvider } from "../../domains/settings/presentation/bot-tones";
 import { BackendContext } from "../../infrastructure/http/backend-context";
 import { BackendWorkspace } from "../../infrastructure/http/backend-workspace";
+import { Button } from "../../shared/ui/button";
+import { TeammateFlow } from "./onboarding";
+import { WelcomedContext } from "./onboarding-gate";
 
-/** Bot changes remount every query, observer, composer and configuration form. */
+/**
+ * Opens the bot the address names, or the first bot when it names none or
+ * one that no longer exists. With no bots at all, as after the last one is
+ * deleted, onboarding creates one.
+ */
 export function BotBoundary({
   workspace: backend,
   children,
@@ -15,7 +24,79 @@ export function BotBoundary({
 }) {
   const search = useSearch({ strict: false });
   const navigate = useNavigate();
-  const botId = search.bot ?? "default";
+  const [welcomed, setWelcomed] = useState(false);
+  // The same backend-wide list the settings and sidebar read.
+  const bots = useQuery(
+    {
+      queryKey: ["bots"],
+      queryFn: () => backend.api<{ items: BotProfile[] }>("/api/bots"),
+      retry: false,
+      refetchInterval: 30000,
+    },
+    backend.queries,
+  );
+  const items = bots.data?.items;
+  const botId = items?.some((bot) => bot.id === search.bot)
+    ? search.bot
+    : items?.[0]?.id;
+  if (items?.length === 0)
+    return (
+      <BackendContext.Provider
+        value={{
+          workspace: backend,
+          backend,
+          selectBot: async (id) => {
+            await navigate({ to: "/", search: { bot: id } });
+          },
+        }}
+      >
+        <QueryClientProvider client={backend.queries}>
+          <BotTonesProvider bots={[]}>
+            <TeammateFlow
+              mode={{ kind: "start" }}
+              onProviders={() => {}}
+              onCreated={(id) => {
+                setWelcomed(true);
+                void navigate({ to: "/", search: { bot: id } });
+              }}
+            />
+          </BotTonesProvider>
+        </QueryClientProvider>
+      </BackendContext.Provider>
+    );
+  if (!botId)
+    return (
+      <div role="status" className="loading-state">
+        <p>
+          {bots.isError
+            ? "Could not load your bots."
+            : "Connecting to your workspace…"}
+        </p>
+        {bots.isError && (
+          <Button onClick={() => void bots.refetch()}>Try again</Button>
+        )}
+      </div>
+    );
+  return (
+    <WelcomedContext.Provider value={welcomed}>
+      <BotScope backend={backend} botId={botId}>
+        {children}
+      </BotScope>
+    </WelcomedContext.Provider>
+  );
+}
+
+/** Bot changes remount every query, observer, composer and configuration form. */
+function BotScope({
+  backend,
+  botId,
+  children,
+}: {
+  backend: BackendWorkspace;
+  botId: string;
+  children: ReactNode;
+}) {
+  const navigate = useNavigate();
   // Derived during render (React's pattern for state from props), so a bot
   // change never renders an empty frame; the old scope is disposed after.
   const [scope, setScope] = useState(() => ({
@@ -35,7 +116,7 @@ export function BotBoundary({
     workspace.assertActive();
     await navigate({
       to: "/",
-      search: { bot: id === "default" ? undefined : id },
+      search: { bot: id },
     });
   };
   return (

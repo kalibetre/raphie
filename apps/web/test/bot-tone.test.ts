@@ -9,14 +9,14 @@ import {
 } from "../src/domains/settings/application/bot-tone";
 
 test("a newly created bot avoids colors already used by older bots", () => {
-  const ids = ["default", "bot-b", "bot-f", "bot-j", "bot-n"];
+  const ids = ["first", "bot-b", "bot-f", "bot-j", "bot-n"];
   const tones = ids.map((id) => botTone(id, ids));
   expect(tones[0]).toBe(0);
   expect(new Set(tones).size).toBe(ids.length);
 });
 
 test("every palette color is used before repeats, then reuse stays balanced", () => {
-  const ids = ["default", ...Array.from({ length: 23 }, (_, i) => `bot-${i}`)];
+  const ids = ["first", ...Array.from({ length: 23 }, (_, i) => `bot-${i}`)];
   const initial = botTones(ids.slice(0, botToneCount));
   expect(new Set(initial.values()).size).toBe(botToneCount);
   const tones = botTones(ids);
@@ -26,7 +26,7 @@ test("every palette color is used before repeats, then reuse stays balanced", ()
 });
 
 test("creation and repeated fetches preserve existing bots' assigned colors", () => {
-  const ids = ["default", "bot-b", "bot-f", "bot-j"];
+  const ids = ["first", "bot-b", "bot-f", "bot-j"];
   const before = botTones(ids);
   const after = botTones([...ids, "bot-n", "bot-r"]);
   expect(botTones([...ids])).toEqual(before);
@@ -34,22 +34,23 @@ test("creation and repeated fetches preserve existing bots' assigned colors", ()
   expect(botTones([...ids, "bot-b"])).toEqual(before);
 });
 
-test("default bot always reserves sage, even when omitted or listed last", () => {
-  expect(botTone("default", ["bot-b", "default"])).toBe(0);
-  expect(botTone("bot-b", ["bot-b"])).not.toBe(0);
+test("the first bot in the roster is sage, and later bots avoid it", () => {
+  expect(botTones(["first", "bot-b"]).get("first")).toBe(0);
+  expect(botTones(["first", "bot-b"]).get("bot-b")).not.toBe(0);
+  expect(botTones(["bot-b", "first"]).get("bot-b")).toBe(0);
 });
 
 test("custom colors override automatic allocation and older custom colors reserve their preset", () => {
   const bots = [
-    { id: "default", color: "#123456" },
+    { id: "first", color: "#123456" },
     { id: "bot-b", color: "#b5c99b" },
     { id: "bot-f" },
   ];
   const colors = botColors(bots);
-  expect(colors.get("default")).toBe("#123456");
+  expect(colors.get("first")).toBe("#123456");
   expect(colors.get("bot-b")).toBe("#b5c99b");
   expect(colors.get("bot-f")).not.toBe("#b5c99b");
-  expect(botColors([{ id: "default", color: null }]).get("default")).toBe(
+  expect(botColors([{ id: "first", color: null }]).get("first")).toBe(
     "#b5c99b",
   );
 });
