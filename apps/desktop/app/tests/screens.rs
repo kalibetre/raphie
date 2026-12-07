@@ -6033,6 +6033,38 @@ fn a_board_card_counts_its_columns_and_an_item_card_opens_one_task() {
 }
 
 #[test]
+fn mcp_connections_put_their_buttons_under_them_in_a_narrow_window() {
+    let rt = render_sized(scenes::settings_mcp, false, (390.0, 1600.0));
+    for connection in scenes::mcp_connections() {
+        let key = |part: &str| format!("rd-mcp-{}-{part}", connection.id);
+        // `rect` is [x, y, width, height].
+        let row = element(&rt, &format!("rd-mcp-{}", connection.id)).rect;
+        let summary = element(&rt, &key("summary")).rect;
+        let toggle = element(&rt, &key("toggle")).rect;
+        assert!(
+            summary[2] > row[2] * 0.75,
+            "{}: the details keep the row's width: {summary:?} in {row:?}",
+            connection.id
+        );
+        assert!(
+            toggle[1] >= summary[1] + summary[3],
+            "{}: the buttons sit under the details: {toggle:?} after {summary:?}",
+            connection.id
+        );
+        assert!(
+            toggle[0] + toggle[2] <= row[0] + row[2] + 0.5,
+            "{}: the buttons stay inside the row",
+            connection.id
+        );
+    }
+    // A wide window keeps them beside the details, as the web does.
+    let rt = render_sized(scenes::settings_mcp, false, (1280.0, 1600.0));
+    let summary = element(&rt, "rd-mcp-mcp-calendar-summary").rect;
+    let toggle = element(&rt, "rd-mcp-mcp-calendar-toggle").rect;
+    assert!(toggle[0] > summary[0] + summary[2]);
+}
+
+#[test]
 fn a_card_fits_a_narrow_window() {
     // A timeline is drawn as a day in its own frame; a board in the frame
     // of the reply's components.
