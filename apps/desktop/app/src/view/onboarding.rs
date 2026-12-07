@@ -1,16 +1,18 @@
 //! A fresh install's first steps: the app says hello, the owner meets and
 //! names the first bot, and the bot asks for a model. Connecting one ends it
-//! on the bot's empty desk.
+//! on the bot's empty desk. With no bots at all, as after the last one is
+//! deleted, the same steps create the bot.
 //!
-//! Mirrors `apps/web/src/presentation/workspace/onboarding.tsx` and the
-//! `.onboarding` rules in `bot-workspace.css`.
+//! Mirrors `apps/web/src/presentation/workspace/onboarding.tsx`, the empty
+//! roster in `bot-boundary.tsx`, and the `.onboarding` rules in
+//! `bot-workspace.css`.
 
 use rune::{El, col, el, row, text};
 
 use super::Look;
 use super::add_teammate::{MeetCopy, meet_step, work_step};
 use super::setup;
-use crate::avatar::{bot_avatar, tone_of};
+use crate::avatar::{MARK_FACE, RAPHIE_FACE, bot_avatar, tone_of};
 use crate::icons;
 use crate::state::{Onboarding, Ui};
 use crate::theme::{Theme, font};
@@ -37,9 +39,9 @@ pub fn onboarding(s: &Ui, look: &Look) -> El {
         Onboarding::Work => work(s, look),
         Onboarding::Provider => provider(s, look),
     };
-    // Only a fresh install has the welcome; the rest are a new teammate's
-    // steps, the same ones "Add a teammate" shows.
-    let steps = if s.first_run() {
+    // Only a fresh install, or no bots at all, has the welcome; the rest are
+    // a new teammate's steps, the same ones "Add a teammate" shows.
+    let steps = if s.onboarding_welcomes() {
         &STEPS[..]
     } else {
         &STEPS[1..]
@@ -49,12 +51,15 @@ pub fn onboarding(s: &Ui, look: &Look) -> El {
         .position(|(step, _)| *step == current)
         .unwrap_or(0);
     let labels: Vec<&str> = steps.iter().map(|(_, label)| *label).collect();
-    let close = pressable(
-        icon_button(t, &icons::X, 16.0, "Close").key("rd-onboarding-close"),
-        true,
-        |s: &mut Ui| s.skip_onboarding(),
-    );
-    flow(s, look, &labels, at, Some(close), step)
+    // With no bots there is nothing to go back to.
+    let close = (!s.empty_roster()).then(|| {
+        pressable(
+            icon_button(t, &icons::X, 16.0, "Close").key("rd-onboarding-close"),
+            true,
+            |s: &mut Ui| s.skip_onboarding(),
+        )
+    });
+    flow(s, look, &labels, at, close, step)
 }
 
 /// A full-window flow: a short bar per step above the step, filled up to
@@ -124,7 +129,7 @@ pub(super) fn flow(
 /// The raphie mark: the brand, not a bot.
 fn brand_mark(size: f32) -> El {
     let tone = tone_of(SAGE).expect("a valid colour");
-    bot_avatar("default", tone, size)
+    bot_avatar(MARK_FACE, tone, size)
 }
 
 pub(super) fn card() -> El {
@@ -200,7 +205,7 @@ fn teammate(s: &Ui, look: &Look) -> El {
         |s: &mut Ui| s.onboarding_back(),
     );
     let copy = MeetCopy {
-        bot_id: s.model.bot_id.as_deref().unwrap_or("default"),
+        bot_id: onboarded_bot(s),
         heading: "Meet your new teammate",
         lede: "Give them a name, a colour and something to look after.",
         keys: "rd-onboarding",
@@ -208,10 +213,20 @@ fn teammate(s: &Ui, look: &Look) -> El {
     meet_step(s, look, copy, back, |s: &mut Ui| s.onboarding_next())
 }
 
-/// How the first bot works; leaving it saves what changed.
+/// The face being met: the bot being created when there are none yet.
+fn onboarded_bot(s: &Ui) -> &str {
+    if s.empty_roster() {
+        "new-bot"
+    } else {
+        s.model.bot_id.as_deref().unwrap_or(RAPHIE_FACE)
+    }
+}
+
+/// How the first bot works; leaving it saves what changed, or creates the
+/// bot when there are none.
 fn work(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
-    let saving = s.model.saving_profile;
+    let saving = s.model.saving_profile || s.model.creating_bot;
     let back = pressable(
         button(
             t,
@@ -236,8 +251,7 @@ fn work(s: &Ui, look: &Look) -> El {
         !saving,
         |s: &mut Ui| s.onboarding_next(),
     );
-    let bot_id = s.model.bot_id.as_deref().unwrap_or("default");
-    work_step(s, look, bot_id, back, next)
+    work_step(s, look, onboarded_bot(s), back, next)
 }
 
 /// The bot asks for a model, as it does outside onboarding.

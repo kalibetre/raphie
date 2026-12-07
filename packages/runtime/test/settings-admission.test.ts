@@ -130,7 +130,7 @@ for (const change of [
       );
       // Admission releases its gate, while the persisted-turn guard remains in force.
       await assert.rejects(settings.update(change.input), busy);
-      await settings.update({ telemetryEnabled: false });
+      await settings.update({ modelId: (await settings.read()).modelId });
       generation.resolve();
       for (let n = 0; n < 200 && (await settings.isBusy()); n++)
         await delay(10);

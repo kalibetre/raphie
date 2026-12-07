@@ -27,7 +27,7 @@ use super::self_updates;
 use super::steps::{Run, Working, code_box, connection_names, tool_steps};
 use super::ui_blocks;
 use super::work_tab;
-use crate::avatar::bot_avatar;
+use crate::avatar::{RAPHIE_FACE, bot_avatar};
 use crate::format;
 use crate::icons;
 use crate::state::Ui;
@@ -603,9 +603,12 @@ fn reply(
 /// shows its time under it instead, beside Copy and Reply.
 fn signature(s: &Ui, at: Option<i64>, usage: Option<String>, look: &Look) -> El {
     let t = &look.theme;
-    let (id, name) = s.model.selected_bot().map_or(("default", "Raphie"), |bot| {
-        (bot.id.as_str(), bot.name.as_str())
-    });
+    let (id, name) = s
+        .model
+        .selected_bot()
+        .map_or((RAPHIE_FACE, "Raphie"), |bot| {
+            (bot.id.as_str(), bot.name.as_str())
+        });
     let mut header = row()
         .gap(8.0)
         .mb(4.0)

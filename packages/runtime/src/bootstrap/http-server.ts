@@ -6,21 +6,36 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { webOrigins } from "../../../../shared/web-origins.ts";
 import { ownerRoutes } from "../domains/bots/presentation/http/owner-routes.ts";
 import { botRoutes } from "../domains/bots/presentation/http/routes.ts";
-import type { TraceReader } from "../domains/diagnostics/application/trace-reader.ts";
+import {
+  noTraces,
+  type TraceReader,
+} from "../domains/diagnostics/application/trace-reader.ts";
+import { diagnosticsRoutes } from "../domains/diagnostics/presentation/http/routes.ts";
 import type { MemoryService } from "../domains/memory/application/ports.ts";
 import type { SettingsService } from "../domains/settings/application/ports.ts";
+import type { InstallSettingsStore } from "../domains/settings/infrastructure/install-settings.ts";
+import { installRoutes } from "../domains/settings/presentation/http/install-routes.ts";
 import {
   browserCors,
   localAccess,
 } from "../infrastructure/http/local-origin.ts";
 import { limitBody } from "../infrastructure/http/validation.ts";
 import { InputError } from "../shared/application/input-error.ts";
+import {
+  noTelemetry,
+  type Telemetry,
+} from "../shared/application/telemetry.ts";
 import type { Gateway } from "./agent-runtime.ts";
-import type { BotHost } from "./bot-host.ts";
+import { BotHost } from "./bot-host.ts";
 import { runtimeRoutes } from "./runtime-http-routes.ts";
 
+/**
+ * Serves every bot of `target`, each under `/api/bots/:botId/*`, and the
+ * install's own routes. Given one gateway instead, as tests do, it serves
+ * that gateway's routes at `/api/*`.
+ */
 export async function startServer(
-  runtime: Gateway,
+  target: BotHost | Gateway,
   options: {
     port?: number;
     discordConfigured?: boolean;
@@ -28,20 +43,27 @@ export async function startServer(
     webOrigins?: string[];
     webhook?: (request: Request) => Promise<Response>;
     diagnostics?: TraceReader;
+    /** One gateway's settings and memory, when serving only it. */
     settings?: SettingsService;
     memory?: MemoryService;
-    bots?: BotHost;
+    install?: InstallSettingsStore;
+    telemetry?: Telemetry;
+    /** The install's identity, which `/api/runtime` reports. */
+    identity?: { id: string; directory: string; kind?: "fixture" };
   } = {},
 ) {
+  const bots = target instanceof BotHost ? target : undefined;
+  const runtime = target instanceof BotHost ? undefined : target;
+  const telemetry = options.telemetry ?? runtime?.telemetry ?? noTelemetry;
   const app = new Hono();
   let port = options.port ?? 4315;
   app.use("*", async (c, next) => {
     // Polling telemetry must not create a feedback stream of diagnostic spans,
     // whichever bot's routes the poll goes through.
-    if (/^\/api(\/bots\/[^/]+)?\/diagnostics\//.test(c.req.path)) return next();
+    if (/^\/api\/diagnostics\//.test(c.req.path)) return next();
     // One server fronts every bot: a request belongs to the bot it addresses.
     const addressed = /^\/api\/bots\/([a-z0-9-]{1,64})\//.exec(c.req.path)?.[1];
-    return runtime.telemetry.run(
+    return telemetry.run(
       "http.request",
       {
         "http.method": c.req.method,
@@ -113,9 +135,21 @@ export async function startServer(
       web: options.webOrigin ?? "http://127.0.0.1:4320",
     }),
   );
-  if (options.bots) {
-    app.route("/api/bots", botRoutes(options.bots));
-    app.route("/api/owner", ownerRoutes(options.bots));
+  // One trace store serves the whole install.
+  app.route(
+    "/api/diagnostics",
+    diagnosticsRoutes(options.diagnostics ?? noTraces),
+  );
+  if (options.install)
+    app.route("/api/install", installRoutes(options.install));
+  if (bots) {
+    // Whether the runtime answers, and for which install: `raphie status`,
+    // the service's health check and the desktop app ask it.
+    app.get("/api/runtime", (c) =>
+      c.json(options.identity ? { identity: options.identity } : {}),
+    );
+    app.route("/api/bots", botRoutes(bots));
+    app.route("/api/owner", ownerRoutes(bots));
     // Cached routes must not keep a deleted bot's closed runtime alive.
     const scoped = new WeakMap<
       ReturnType<BotHost["runtime"]>,
@@ -123,13 +157,10 @@ export async function startServer(
     >();
     app.all("/api/bots/:botId/*", async (c) => {
       const id = c.req.param("botId");
-      const bot = options.bots!.runtime(id);
+      const bot = bots.runtime(id);
       let routes = scoped.get(bot);
       if (!routes) {
-        routes = runtimeRoutes(
-          bot.gateway,
-          id === "default" ? { ...options, ...bot } : bot,
-        );
+        routes = runtimeRoutes(bot.gateway, bot);
         scoped.set(bot, routes);
       }
       const url = new URL(c.req.url);
@@ -137,15 +168,7 @@ export async function startServer(
       return routes.fetch(new Request(url, c.req.raw));
     });
   }
-  app.route(
-    "/",
-    runtimeRoutes(
-      runtime,
-      options.bots
-        ? { ...options, ...options.bots.runtime("default") }
-        : options,
-    ),
-  );
+  if (runtime) app.route("/", runtimeRoutes(runtime, options));
   app.notFound((c) => c.json({ error: "Not found." }, 404));
 
   const server = Bun.serve({

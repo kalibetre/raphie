@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { lstat, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, rename, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -14,6 +14,7 @@ import {
   replyInstructions,
 } from "../src/domains/conversations/domain/reply-style.ts";
 import { RuntimeMemory } from "../src/domains/memory/infrastructure/runtime-memory.ts";
+import { InstallSettingsStore } from "../src/domains/settings/infrastructure/install-settings.ts";
 import { BackendSettings } from "../src/domains/settings/infrastructure/runtime-settings.ts";
 import { chatModel } from "./chat-model.ts";
 import { memoryCredentialKeyStore } from "./credential-store.ts";
@@ -43,10 +44,11 @@ test("bot deletion confirms identity, removes only owned data and remains delete
     });
     return { gateway, close: () => gateway.close() };
   };
-  const original = await open("default", directory);
-  let host = await BotHost.open(directory, original, open);
-  const server = await startServer(original.gateway, { port: 0, bots: host });
+  let host = await BotHost.open(directory, open);
+  const server = await startServer(host, { port: 0 });
+  const first = host.list()[0]!;
   try {
+    const original = host.runtime(first.id);
     const bot = await host.create(profile);
     const sibling = await host.create({ ...profile, name: "Keep" });
     const privateDirectory = join(directory, "bots", bot.id);
@@ -79,9 +81,6 @@ test("bot deletion confirms identity, removes only owned data and remains delete
         },
         body: JSON.stringify(input),
       });
-    expect(
-      (await remove("default", { name: "Raphie", revision: 1 })).status,
-    ).toBe(409);
     expect((await remove(bot.id, { name: "wrong", revision: 1 })).status).toBe(
       409,
     );
@@ -132,12 +131,11 @@ test("bot deletion confirms identity, removes only owned data and remains delete
     ).toBe("keep");
     expect(host.read(sibling.id).name).toBe("Keep");
     await host.close();
-    host = await BotHost.open(directory, original, open);
-    expect(host.list().map((item) => item.id)).toEqual(["default", sibling.id]);
+    host = await BotHost.open(directory, open);
+    expect(host.list().map((item) => item.id)).toEqual([first.id, sibling.id]);
   } finally {
     await server.close();
     await host.close();
-    await original.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -155,8 +153,8 @@ test("deletion recovery never reopens a marked bot", async () => {
     });
     return { gateway, close: () => gateway.close() };
   };
-  const original = await open("default", directory);
-  let host = await BotHost.open(directory, original, open);
+  let host = await BotHost.open(directory, open);
+  const first = host.list()[0]!.id;
   try {
     const bot = await host.create(profile);
     await host.close();
@@ -164,9 +162,9 @@ test("deletion recovery never reopens a marked bot", async () => {
     store.markDeleting(bot.id);
     store.close();
     opened.length = 0;
-    host = await BotHost.open(directory, original, open);
-    expect(opened).toEqual([]);
-    expect(host.list().map((item) => item.id)).toEqual(["default"]);
+    host = await BotHost.open(directory, open);
+    expect(opened).toEqual([first]);
+    expect(host.list().map((item) => item.id)).toEqual([first]);
     expect(
       await Bun.file(
         join(directory, "bots", bot.id, "gateway.sqlite"),
@@ -175,7 +173,6 @@ test("deletion recovery never reopens a marked bot", async () => {
     expect(() => host.history(bot.id)).toThrow("not found");
   } finally {
     await host.close();
-    await original.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -184,7 +181,6 @@ test("deletion waits for the entire upload and rejects late writes through retai
   const directory = await mkdtemp(join(tmpdir(), "raphie-delete-upload-"));
   const uploading = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  const original = await Gateway.open({ directory, ...chatModel() });
   const open = async (botId: string, path: string) => {
     const gateway = await Gateway.open({
       directory: path,
@@ -194,7 +190,7 @@ test("deletion waits for the entire upload and rejects late writes through retai
     });
     return { gateway, close: () => gateway.close() };
   };
-  const host = await BotHost.open(directory, { gateway: original }, open);
+  const host = await BotHost.open(directory, open);
   try {
     const bot = await host.create(profile);
     const gateway = host.runtime(bot.id).gateway;
@@ -231,7 +227,6 @@ test("deletion waits for the entire upload and rejects late writes through retai
   } finally {
     release.resolve();
     await host.close();
-    await original.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -239,7 +234,6 @@ test("deletion waits for the entire upload and rejects late writes through retai
 test("failed shutdown preserves the deletion marker and retries cleanup on restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-delete-failure-"));
   let failClose = true;
-  const original = await Gateway.open({ directory, ...chatModel() });
   const open = async (botId: string, path: string) => {
     const gateway = await Gateway.open({
       directory: path,
@@ -258,7 +252,7 @@ test("failed shutdown preserves the deletion marker and retries cleanup on resta
       },
     };
   };
-  let host = await BotHost.open(directory, { gateway: original }, open);
+  let host = await BotHost.open(directory, open);
   try {
     const bot = await host.create(profile);
     const gateway = host.runtime(bot.id).gateway;
@@ -278,7 +272,7 @@ test("failed shutdown preserves the deletion marker and retries cleanup on resta
       ).exists(),
     ).toBe(true);
     await host.close();
-    host = await BotHost.open(directory, { gateway: original }, open);
+    host = await BotHost.open(directory, open);
     expect(host.list()).toHaveLength(1);
     expect(
       await Bun.file(
@@ -288,7 +282,6 @@ test("failed shutdown preserves the deletion marker and retries cleanup on resta
   } finally {
     failClose = false;
     await host.close();
-    await original.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -297,7 +290,6 @@ test("deletion rejects pending turns and approvals and fences queued admission",
   const directory = await mkdtemp(join(tmpdir(), "raphie-delete-busy-"));
   const generation = Promise.withResolvers<void>();
   const started = Promise.withResolvers<void>();
-  const original = await Gateway.open({ directory, ...chatModel() });
   const open = async (botId: string, path: string) => {
     const gateway = await Gateway.open({
       directory: path,
@@ -310,7 +302,7 @@ test("deletion rejects pending turns and approvals and fences queued admission",
     });
     return { gateway, close: () => gateway.close() };
   };
-  const host = await BotHost.open(directory, { gateway: original }, open);
+  const host = await BotHost.open(directory, open);
   try {
     const bot = await host.create(profile);
     const gateway = host.runtime(bot.id).gateway;
@@ -369,12 +361,11 @@ test("deletion rejects pending turns and approvals and fences queued admission",
   } finally {
     generation.resolve();
     await host.close();
-    await original.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
 
-test("bot containers preserve default data and isolate APIs, actors, credentials, memory and personality across restart", async () => {
+test("bot containers isolate APIs, actors, credentials, memory and personality, and keep each bot's data across restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-bots-"));
   const keyStore = memoryCredentialKeyStore();
   const prompts: string[] = [];
@@ -423,29 +414,26 @@ test("bot containers preserve default data and isolate APIs, actors, credentials
       },
     };
   };
-  let original = await open("default", directory);
-  await original.settings!.update({ apiKey: "default-synthetic-key" });
+  let host = await BotHost.open(directory, open);
+  let server = await startServer(host, { port: 0 });
+  const first = host.list()[0]!.id;
+  const own = `/api/bots/${first}`;
+  let original = host.runtime(first);
+  await original.settings!.update({ apiKey: "first-synthetic-key" });
   const receipt = await original.gateway.chats.send({
     source: "web",
     actor: "owner",
     eventId: "legacy",
-    text: "Default private conversation",
+    text: "First bot's private conversation",
   });
   const fact = {
     id: "private-fact",
-    content: "Default private fact",
+    content: "First bot's private fact",
     kind: "fact" as const,
     source: "test",
     eventTime: 1,
   };
   await original.memory!.retain(fact);
-  let host = await BotHost.open(directory, original, open);
-  let server = await startServer(original.gateway, {
-    port: 0,
-    bots: host,
-    settings: original.settings,
-    memory: original.memory,
-  });
   const post = async (path: string, body: unknown) =>
     fetch(`${server.url}${path}`, {
       method: "POST",
@@ -454,7 +442,7 @@ test("bot containers preserve default data and isolate APIs, actors, credentials
     });
   const get = (path: string) => fetch(`${server.url}${path}`);
   try {
-    expect(host.list().map((b) => b.id)).toEqual(["default"]);
+    expect(host.list().map((b) => b.id)).toEqual([first]);
     expect(
       (await original.gateway.chats.state()).conversations[0]?.sessionId,
     ).toBe(receipt.sessionId);
@@ -533,12 +521,12 @@ test("bot containers preserve default data and isolate APIs, actors, credentials
           p.includes("Replies: open with the answer"),
       ),
     ).toBe(true);
-    expect((await get(`/api/sessions/${childReceipt.sessionId}`)).status).toBe(
-      404,
-    );
+    expect(
+      (await get(`${own}/sessions/${childReceipt.sessionId}`)).status,
+    ).toBe(404);
     const privateFile = await original.gateway.files.put(
       "private.txt",
-      new TextEncoder().encode("Default private attachment"),
+      new TextEncoder().encode("First bot's private attachment"),
     );
     const fileApproval = await original.gateway.sessions.copy(
       original.gateway.actors.establish("web"),
@@ -548,7 +536,9 @@ test("bot containers preserve default data and isolate APIs, actors, credentials
         files: [privateFile],
       },
     );
-    expect((await get(`/api/files/${privateFile.id}`)).status).toBe(200);
+    expect((await get(`${own}/files/${privateFile.id}`)).status).toBe(200);
+    // No bot is served without its id.
+    expect((await get(`/api/files/${privateFile.id}`)).status).toBe(404);
     expect((await get(`${base}/files/${privateFile.id}`)).status).toBe(404);
     expect(
       (await get(`${base}/sessions/${receipt.sessionId}/history`)).status,
@@ -588,19 +578,13 @@ test("bot containers preserve default data and isolate APIs, actors, credentials
     ).toBe(fact.content);
     await server.close();
     await host.close();
-    await original.close();
-    original = await open("default", directory);
-    host = await BotHost.open(directory, original, open);
-    server = await startServer(original.gateway, {
-      port: 0,
-      bots: host,
-      settings: original.settings,
-      memory: original.memory,
-    });
+    host = await BotHost.open(directory, open);
+    server = await startServer(host, { port: 0 });
+    original = host.runtime(first);
     expect(host.list()).toHaveLength(2);
     expect(host.read(bot.id).revision).toBe(2);
     expect(host.read(bot.id).color).toBe("#dda6b5");
-    expect(host.read("default").color).toBeUndefined();
+    expect(host.read(first).color).toBeUndefined();
     expect(host.history(bot.id).map((b) => b.color)).toEqual([
       "#dda6b5",
       profile.color,
@@ -642,7 +626,6 @@ test("bot containers preserve default data and isolate APIs, actors, credentials
   } finally {
     await server.close();
     await host.close();
-    await original.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -651,14 +634,20 @@ test("personality edits serialize with admission and cannot change a pending tur
   const directory = await mkdtemp(join(tmpdir(), "raphie-bot-personality-"));
   const generation = Promise.withResolvers<void>();
   const started = Promise.withResolvers<void>();
-  const app = await Gateway.open({
-    directory,
-    ...chatModel({
-      pause: generation.promise,
-      started: () => started.resolve(),
-    }),
+  const host = await BotHost.open(directory, async (botId, path) => {
+    const gateway = await Gateway.open({
+      directory: path,
+      botId,
+      deferResume: true,
+      ...chatModel({
+        pause: generation.promise,
+        started: () => started.resolve(),
+      }),
+    });
+    return { gateway, close: () => gateway.close() };
   });
-  const host = await BotHost.open(directory, { gateway: app });
+  const first = host.list()[0]!.id;
+  const app = host.runtime(first).gateway;
   try {
     const turn = await app.chats.send({
       source: "web",
@@ -667,10 +656,10 @@ test("personality edits serialize with admission and cannot change a pending tur
       text: "Wait",
     });
     await started.promise;
-    expect(host.update("default", { ...profile, revision: 1 })).rejects.toThrow(
+    expect(host.update(first, { ...profile, revision: 1 })).rejects.toThrow(
       "active turns",
     );
-    expect(host.read("default").revision).toBe(1);
+    expect(host.read(first).revision).toBe(1);
     generation.resolve();
     for (
       let n = 0;
@@ -681,12 +670,11 @@ test("personality edits serialize with admission and cannot change a pending tur
     )
       await delay(10);
     expect(
-      (await host.update("default", { ...profile, revision: 1 })).revision,
+      (await host.update(first, { ...profile, revision: 1 })).revision,
     ).toBe(2);
   } finally {
     generation.resolve();
     await host.close();
-    await app.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -800,4 +788,413 @@ test("a bot's reply style changes how it is told to write, and the defaults keep
       formatting: "prose",
     }),
   ).toMatch(/plain and matter-of-fact.*|short plain paragraphs/);
+});
+
+/** Opens each bot with the fixture model and its own memory. */
+const openPlain = async (botId: string, path: string): Promise<BotRuntime> => {
+  const gateway = await Gateway.open({
+    directory: path,
+    botId,
+    deferResume: true,
+    ...chatModel(),
+  });
+  const memory = new RuntimeMemory(
+    join(path, "memory.sqlite"),
+    { sealMemoryKey: () => null, openMemoryKey: () => null },
+    undefined,
+    botId,
+  );
+  return {
+    gateway,
+    memory,
+    close: async () => {
+      await gateway.close();
+      memory.close();
+    },
+  };
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+test("a fresh install starts with one bot, Raphie, which alone may update the owner's profile", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-first-bot-"));
+  let host = await BotHost.open(directory, openPlain);
+  try {
+    const [first, ...rest] = host.list();
+    expect(rest).toEqual([]);
+    expect(first!.id).toMatch(UUID);
+    expect(first!.name).toBe("Raphie");
+    expect(first!.selfUpdates.owner).toBe(true);
+    expect(
+      await Bun.file(
+        join(directory, "bots", first!.id, "gateway.sqlite"),
+      ).exists(),
+    ).toBe(true);
+    const second = await host.create(profile);
+    expect(second.id).toMatch(UUID);
+    expect(second.selfUpdates.owner).toBe(false);
+    await host.close();
+    // A restart seeds nothing more.
+    host = await BotHost.open(directory, openPlain);
+    expect(host.list().map((bot) => bot.id)).toEqual([first!.id, second.id]);
+  } finally {
+    await host.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+/**
+ * The data directory as a runtime that had a `default` bot left it: its
+ * profile with two revisions, and its stores, files and workspace at the top.
+ */
+async function legacyLayout(directory: string) {
+  const store = new BotProfileStore(join(directory, "bots.sqlite"));
+  store.close();
+  const db = new Database(join(directory, "bots.sqlite"), { strict: true });
+  for (const revision of [1, 2]) {
+    const value = JSON.stringify({
+      id: "default",
+      name: "Raphie",
+      description: "",
+      personality: `Be brief. (${revision})`,
+      revision,
+      createdAt: 1,
+      updatedAt: revision,
+    });
+    db.query("INSERT INTO bot_revisions(id,revision,value) VALUES(?,?,?)").run(
+      "default",
+      revision,
+      value,
+    );
+    if (revision === 2)
+      db.query("INSERT INTO bot_profiles(id,value) VALUES(?,?)").run(
+        "default",
+        value,
+      );
+  }
+  db.close();
+  const gateway = await Gateway.open({ directory, ...chatModel() });
+  let sessionId: string;
+  try {
+    const turn = await gateway.chats.send({
+      source: "web",
+      actor: "owner",
+      eventId: "before-move",
+      text: "Remember this conversation",
+    });
+    sessionId = turn.sessionId;
+    for (
+      let n = 0;
+      n < 200 &&
+      (await gateway.chats.state()).turns.some((t) => t.status === "pending");
+      n++
+    )
+      await delay(10);
+    await gateway.files.put("kept.txt", new TextEncoder().encode("kept"));
+  } finally {
+    await gateway.close();
+  }
+  // Memory kept before every bot had an id, under its plain scope.
+  const memory = new RuntimeMemory(join(directory, "memory.sqlite"), {
+    sealMemoryKey: () => null,
+    openMemoryKey: () => null,
+  });
+  await memory.retain({
+    id: "first-fact",
+    content: "The owner drinks jasmine tea",
+    kind: "fact",
+    source: "test",
+    eventTime: 1,
+  });
+  memory.close();
+  // The telemetry switch, as the first bot's settings kept it.
+  const settings = new Database(join(directory, "settings.sqlite"), {
+    create: true,
+  });
+  settings.exec("CREATE TABLE settings (id INTEGER PRIMARY KEY, value TEXT)");
+  settings
+    .query("INSERT INTO settings VALUES (1, ?)")
+    .run(JSON.stringify({ version: 3, telemetryEnabled: false }));
+  settings.close();
+  // Its connections and channels, each with something to keep.
+  for (const name of MARKED_STORES) {
+    const store = new Database(join(directory, name), { create: true });
+    store.exec("CREATE TABLE marker (value TEXT)");
+    store.query("INSERT INTO marker VALUES (?)").run(name);
+    store.close();
+  }
+  await mkdir(join(directory, "backups"));
+  await Bun.write(join(directory, "backups", "gateway.sqlite.bak"), "backup");
+  const identity = join(directory, "workspace-identity.json");
+  if (!(await Bun.file(identity).exists()))
+    await Bun.write(identity, JSON.stringify({ id: crypto.randomUUID() }));
+  return { sessionId, identity: await Bun.file(identity).text() };
+}
+
+/** Stores the first bot kept that no plain test bot opens. */
+const MARKED_STORES = [
+  "mcp.sqlite",
+  "channels.sqlite",
+  "slack.sqlite",
+  "telegram.sqlite",
+];
+
+const LEGACY_STORES = ["gateway.sqlite", "settings.sqlite", "memory.sqlite"];
+
+test("the bot that was called default moves into its own folder with a UUID, once", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-default-move-"));
+  const { sessionId, identity } = await legacyLayout(directory);
+  const install = new InstallSettingsStore(join(directory, "install.sqlite"));
+  const adopted: boolean[] = [];
+  const settings = {
+    adoptTelemetry: (enabled: boolean) => {
+      adopted.push(enabled);
+      install.adoptTelemetry(enabled);
+    },
+  };
+  let host = await BotHost.open(directory, openPlain, undefined, { settings });
+  try {
+    const [bot, ...rest] = host.list();
+    expect(rest).toEqual([]);
+    expect(bot!.id).toMatch(UUID);
+    expect(bot!.selfUpdates.owner).toBe(true);
+    expect(bot!.personality).toBe("Be brief. (2)");
+    expect(host.history(bot!.id).map((r) => r.revision)).toEqual([2, 1]);
+    expect(host.history(bot!.id).every((r) => r.id === bot!.id)).toBe(true);
+    expect(() => host.read("default")).toThrow("not found");
+    const folder = join(directory, "bots", bot!.id);
+    for (const name of LEGACY_STORES) {
+      expect(await Bun.file(join(folder, name)).exists()).toBe(true);
+      expect(await Bun.file(join(directory, name)).exists()).toBe(false);
+    }
+    for (const name of MARKED_STORES) {
+      expect(await Bun.file(join(directory, name)).exists()).toBe(false);
+      const store = new Database(join(folder, name), { readonly: true });
+      expect(store.query("SELECT value FROM marker").get()).toEqual({
+        value: name,
+      });
+      store.close();
+    }
+    expect(
+      await Bun.file(join(folder, "backups", "gateway.sqlite.bak")).text(),
+    ).toBe("backup");
+    for (const name of ["files", "workspace", "backups"])
+      expect(
+        await lstat(join(directory, name)).catch(
+          (error: NodeJS.ErrnoException) => error.code,
+        ),
+      ).toBe("ENOENT");
+    expect(await Bun.file(join(folder, "workspace-identity.json")).text()).toBe(
+      identity,
+    );
+    const runtime = host.runtime(bot!.id);
+    expect(
+      (await runtime.gateway.chats.state()).conversations.map(
+        (c) => c.sessionId,
+      ),
+    ).toEqual([sessionId]);
+    // Its memory is found where it was kept.
+    expect((await runtime.memory!.recall("jasmine")).evidence[0]?.content).toBe(
+      "The owner drinks jasmine tea",
+    );
+    expect(runtime.memory!.read().configuration).not.toHaveProperty(
+      "plainScope",
+    );
+    expect(adopted).toEqual([false]);
+    expect(install.telemetryEnabled).toBe(false);
+    await host.close();
+    host = await BotHost.open(directory, openPlain, undefined, { settings });
+    expect(host.list().map((b) => b.id)).toEqual([bot!.id]);
+    expect(adopted).toEqual([false]);
+    expect(
+      await Bun.file(
+        join(directory, "bots", bot!.id, "gateway.sqlite"),
+      ).exists(),
+    ).toBe(true);
+  } finally {
+    await host.close();
+    install.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the move goes ahead while the container runtime is unavailable", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-default-docker-"));
+  const { identity } = await legacyLayout(directory);
+  // The first bot once leased a container; the daemon is gone now.
+  const lease = new Database(join(directory, "workspace", "container.sqlite"), {
+    create: true,
+  });
+  lease.exec(
+    "CREATE TABLE lease (id INTEGER PRIMARY KEY CHECK(id=1), epoch INTEGER NOT NULL, scope TEXT NOT NULL, workspace_id TEXT NOT NULL, container TEXT)",
+  );
+  lease
+    .query("INSERT INTO lease VALUES (1, 3, ?, ?, NULL)")
+    .run(crypto.randomUUID(), JSON.parse(identity).id);
+  lease.close();
+  const binary = process.env.RAPHIE_CONTAINER_BINARY;
+  process.env.RAPHIE_CONTAINER_BINARY = join(directory, "missing-docker");
+  let host: BotHost | undefined;
+  try {
+    host = await BotHost.open(directory, openPlain);
+    const [bot] = host.list();
+    expect(bot!.id).toMatch(UUID);
+    expect(
+      await Bun.file(
+        join(directory, "bots", bot!.id, "workspace", "container.sqlite"),
+      ).exists(),
+    ).toBe(true);
+    expect(
+      await Bun.file(join(directory, "workspace", "container.sqlite")).exists(),
+    ).toBe(false);
+  } finally {
+    if (binary === undefined) delete process.env.RAPHIE_CONTAINER_BINARY;
+    else process.env.RAPHIE_CONTAINER_BINARY = binary;
+    await host?.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a move cut short finishes on the next start with the same id", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-default-resume-"));
+  const { sessionId } = await legacyLayout(directory);
+  const store = new BotProfileStore(join(directory, "bots.sqlite"));
+  const id = store.planMove("default");
+  store.close();
+  // Only the gateway's store moved before the crash.
+  const folder = join(directory, "bots", id);
+  await mkdir(folder, { recursive: true });
+  for (const suffix of ["", "-wal", "-shm"])
+    if (await Bun.file(join(directory, `gateway.sqlite${suffix}`)).exists())
+      await rename(
+        join(directory, `gateway.sqlite${suffix}`),
+        join(folder, `gateway.sqlite${suffix}`),
+      );
+  const host = await BotHost.open(directory, openPlain);
+  try {
+    expect(host.list().map((bot) => bot.id)).toEqual([id]);
+    for (const name of LEGACY_STORES) {
+      expect(await Bun.file(join(folder, name)).exists()).toBe(true);
+      expect(await Bun.file(join(directory, name)).exists()).toBe(false);
+    }
+    expect(
+      (await host.runtime(id).gateway.chats.state()).conversations.map(
+        (c) => c.sessionId,
+      ),
+    ).toEqual([sessionId]);
+  } finally {
+    await host.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("any bot can be deleted, the last one too, and a restart seeds no other", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-last-bot-"));
+  let host = await BotHost.open(directory, openPlain);
+  let server = await startServer(host, { port: 0 });
+  const remove = (id: string, input: unknown) =>
+    fetch(`${server.url}/api/bots/${id}`, {
+      method: "DELETE",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Raphie-Client": "web",
+      },
+      body: JSON.stringify(input),
+    });
+  try {
+    const first = host.list()[0]!;
+    const second = await host.create(profile);
+    expect(
+      (await remove(first.id, { name: first.name, revision: first.revision }))
+        .status,
+    ).toBe(204);
+    expect(host.list().map((bot) => bot.id)).toEqual([second.id]);
+    expect(
+      (await remove(second.id, { name: second.name, revision: 1 })).status,
+    ).toBe(204);
+    expect(host.list()).toEqual([]);
+    expect(
+      await lstat(join(directory, "bots", second.id)).catch(() => undefined),
+    ).toBeUndefined();
+    await server.close();
+    await host.close();
+    // The install starts again from onboarding, not from a seeded bot.
+    host = await BotHost.open(directory, openPlain);
+    server = await startServer(host, { port: 0 });
+    expect(host.list()).toEqual([]);
+    const items = (await (
+      await fetch(`${server.url}/api/bots`, {
+        headers: { "X-Raphie-Client": "web" },
+      })
+    ).json()) as { items: unknown[] };
+    expect(items.items).toEqual([]);
+    const next = await host.create(profile);
+    expect(host.list().map((bot) => bot.id)).toEqual([next.id]);
+  } finally {
+    await server.close();
+    await host.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the install's own settings are served apart from every bot's", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-install-"));
+  const install = new InstallSettingsStore(join(directory, "install.sqlite"));
+  const host = await BotHost.open(directory, openPlain);
+  const identity = { id: crypto.randomUUID(), directory };
+  const server = await startServer(host, { port: 0, install, identity });
+  const post = (body: unknown) =>
+    fetch(`${server.url}/api/install`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Raphie-Client": "web",
+      },
+      body: JSON.stringify(body),
+    });
+  try {
+    expect(await (await fetch(`${server.url}/api/install`)).json()).toEqual({
+      telemetryEnabled: true,
+    });
+    // Another site, or a request without the client header, changes nothing.
+    const crossSite = await fetch(`${server.url}/api/install`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain", Origin: "https://evil.example" },
+      body: JSON.stringify({ telemetryEnabled: false }),
+    });
+    expect(crossSite.status).toBe(403);
+    const unmarked = await fetch(`${server.url}/api/install`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ telemetryEnabled: false }),
+    });
+    expect(unmarked.status).toBe(403);
+    expect(install.telemetryEnabled).toBe(true);
+    const saved = await post({ telemetryEnabled: false });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ telemetryEnabled: false });
+    expect(install.telemetryEnabled).toBe(false);
+    expect((await post({ telemetryEnabled: "no" })).status).toBe(400);
+    expect((await post({ apiKey: "x" })).status).toBe(400);
+    expect(await (await fetch(`${server.url}/api/install`)).json()).toEqual({
+      telemetryEnabled: false,
+    });
+    // Whether the runtime answers, and for which install, is asked without
+    // naming a bot.
+    const runtime = await fetch(`${server.url}/api/runtime`);
+    expect(runtime.status).toBe(200);
+    expect(await runtime.json()).toEqual({ identity });
+    expect(
+      (await fetch(`${server.url}/api/bots/${host.list()[0]!.id}/runtime`))
+        .status,
+    ).toBe(200);
+    // A switch saved here is not replaced by one found later.
+    install.adoptTelemetry(true);
+    expect(install.telemetryEnabled).toBe(false);
+  } finally {
+    await server.close();
+    await host.close();
+    install.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });

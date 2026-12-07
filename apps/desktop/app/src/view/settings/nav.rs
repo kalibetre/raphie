@@ -8,7 +8,7 @@ use std::f32::consts::FRAC_PI_2;
 use raphie_core::contracts::BotProfile;
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 
-use crate::avatar::bot_avatar;
+use crate::avatar::{RAPHIE_FACE, bot_avatar, sage_tone};
 use crate::icons;
 use crate::sections::{BotSection, Page};
 use crate::state::Ui;
@@ -81,7 +81,7 @@ pub fn nav(s: &Ui, current: &Page, look: &Look) -> El {
         .gap(9.0)
         .center_y()
         .window_drag()
-        .child(bot_avatar("default", look.tones.of("default"), 22.0))
+        .child(bot_avatar(RAPHIE_FACE, sage_tone(), 22.0))
         .child(
             text("Settings")
                 .font(font(15.75, 600.0).tracking(-0.2))
@@ -191,13 +191,6 @@ fn bot_group(s: &Ui, bot: &BotProfile, current: &Page, look: &Look) -> El {
         .focus_ring(2.0, -2.0, t.accent)
         .child(bot_avatar(&bot.id, look.tones.of(&bot.id), 18.0))
         .child(one_line(bot.name.clone(), font(12.25, 400.0), t.foreground).shrink());
-    if bot.id == "default" {
-        trigger = trigger.child(
-            text("default")
-                .font(font(10.5, 400.0))
-                .color(t.muted_foreground),
-        );
-    }
     trigger = trigger
         // Pushes the chevron to the right edge.
         .child(el().grow(1.0))

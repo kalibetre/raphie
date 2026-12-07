@@ -10,6 +10,7 @@ export function BotSettings({ mode = "profile" }: { mode?: Mode }) {
   const { workspace, selectBot } = useBackend();
   const bots = useBots();
   const profile = bots.data?.items.find((b) => b.id === workspace.botId);
+  const first = bots.data?.items[0];
   if (!profile)
     return (
       <SettingsStatus
@@ -22,13 +23,13 @@ export function BotSettings({ mode = "profile" }: { mode?: Mode }) {
               : "Loading bot…"
         }
         onRetry={
-          bots.data
-            ? () => void selectBot("default")
+          first
+            ? () => void selectBot(first.id)
             : bots.error
               ? () => void bots.refetch()
               : undefined
         }
-        action={bots.data ? "Open default bot" : "Retry"}
+        action={first ? `Open ${first.name}` : "Retry"}
       />
     );
   if (mode === "history") return <PersonalityHistory profile={profile} />;

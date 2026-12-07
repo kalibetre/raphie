@@ -76,8 +76,15 @@ export type EditProviderConnection = {
   apiKey?: string;
 };
 
-export type RuntimeSettings = {
+/** Settings for the whole install, which belong to no bot. */
+export type InstallSettings = {
+  /** Whether Raphie keeps traces of its work, for the Diagnostics page. */
   telemetryEnabled: boolean;
+};
+
+export type UpdateInstallSettings = Partial<InstallSettings>;
+
+export type RuntimeSettings = {
   /** Pi connection identity used for the default model. */
   provider: string;
   providerEnabled: boolean;
@@ -103,7 +110,6 @@ export type RuntimeSettings = {
 
 export type UpdateRuntimeSettings = {
   connectionId?: string;
-  telemetryEnabled?: boolean;
   provider?: string;
   providerEnabled?: boolean;
   modelId?: string;

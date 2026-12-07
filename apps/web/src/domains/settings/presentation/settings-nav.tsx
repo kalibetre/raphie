@@ -100,7 +100,7 @@ export function SettingsNav({
   return (
     <>
       <SidebarHeader className="settings-sidebar-header flex-row items-center">
-        <BotAvatar id="default" />
+        <BotAvatar id="raphie" color="#b5c99b" />
         Settings
       </SidebarHeader>
       <SidebarContent>
@@ -130,9 +130,6 @@ export function SettingsNav({
                     >
                       <BotAvatar id={bot.id} />
                       <span>{bot.name}</span>
-                      {bot.id === "default" && (
-                        <small className="settings-default-tag">default</small>
-                      )}
                       <ChevronRight
                         aria-hidden="true"
                         className="settings-chevron"

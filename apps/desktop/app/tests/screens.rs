@@ -12,8 +12,8 @@ use raphie_core::contracts::ApprovalMode;
 use raphie_core::contracts::AskAnswer;
 use raphie_core::contracts::QuoteAuthor;
 use raphie_core::contracts::{
-    BotProfile, ControlAction, Decision, MemoryPage, MemoryProvider, ModelSelection,
-    SandboxProvider, Scope, TelegramPairingCode,
+    BotProfile, ControlAction, Decision, InstallSettings, MemoryPage, MemoryProvider,
+    ModelSelection, SandboxProvider, Scope, TelegramPairingCode,
 };
 use raphie_core::contracts::{
     HandoffOutcome, TurnWork, TurnWorkKind, WorkChange, WorkRun, WorkStatus,
@@ -30,6 +30,7 @@ use raphie_core::model_library::PickerFilter;
 use raphie_core::sandbox::SandboxUpdate;
 use raphie_core::settings::ThemeChoice;
 use raphie_core::updates::{ReleaseChannel, current_version};
+use raphie_desktop::scenes::FIRST_BOT;
 use raphie_desktop::sections::{BotSection, Page};
 use raphie_desktop::state::{self, InboxFilter, Screen};
 use raphie_desktop::{Ui, scenes, view::view};
@@ -196,16 +197,19 @@ fn the_device_code_screen_shows_the_code_and_can_cancel() {
 fn the_roster_lists_bots_and_says_which_need_the_owner() {
     for dark in [false, true] {
         let mut rt = render(scenes::new_conversation, dark);
-        assert!(rt.find("rd-bot-default").is_some() && rt.find("rd-bot-b-research").is_some());
+        assert!(
+            rt.find(&format!("rd-bot-{FIRST_BOT}")).is_some()
+                && rt.find("rd-bot-b-research").is_some()
+        );
         let text = screen_text(&rt);
-        assert_eq!(needs_you(&rt, "default").as_deref(), Some("Needs you"));
+        assert_eq!(needs_you(&rt, FIRST_BOT).as_deref(), Some("Needs you"));
         assert_eq!(needs_you(&rt, "b-research").as_deref(), Some("Available"));
         // What waits on the owner is pinned above the team, and opens.
         assert!(inside(&rt, "rd-requests", "rd-roster"));
         let bots = element(&rt, "rd-bots").rect;
         assert!(element(&rt, "rd-requests").rect[1] < bots[1]);
         // The name over what the bot is doing, 5 points above and below.
-        let row = element(&rt, "rd-bot-default").rect;
+        let row = element(&rt, &format!("rd-bot-{FIRST_BOT}")).rect;
         assert!((row[3] - 50.75).abs() < 0.5, "{row:?}");
         assert!(text.contains("I’m ready when you are."), "the empty desk");
 
@@ -295,7 +299,7 @@ fn a_fresh_install_is_onboarded_then_asks_for_a_model() {
         click(&mut rt, "rd-onboarding-next");
         match rt.state.sent.last() {
             Some(Command::SaveProfile { bot_id, update }) => {
-                assert_eq!(bot_id, "default");
+                assert_eq!(bot_id, FIRST_BOT);
                 assert_eq!(update.name, "Juniper");
                 assert_eq!(update.description, "Keeps my week on track");
                 assert_eq!(update.color.as_deref(), Some("#83bcb4"));
@@ -311,7 +315,7 @@ fn a_fresh_install_is_onboarded_then_asks_for_a_model() {
         assert_eq!(
             rt.state.screen,
             Screen::Settings(Page::Bot {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 section: BotSection::Providers,
             })
         );
@@ -379,7 +383,7 @@ fn a_narrow_window_shows_one_column_at_a_time() {
 
         // Choosing a teammate opens its chat in the roster's place, with a
         // way back.
-        click(&mut rt, "rd-bot-default");
+        click(&mut rt, &format!("rd-bot-{FIRST_BOT}"));
         assert!(!rt.state.narrow_home);
         assert!(rt.find("rd-roster").is_none() && rt.find("rd-main").is_some());
         click(&mut rt, "rd-back-home");
@@ -524,7 +528,7 @@ fn a_bot_opens_on_its_chat_once_its_sessions_arrive() {
     deliver(
         &mut rt,
         Event::BotSettings {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: Box::new(scenes::model_settings()),
         },
     );
@@ -541,7 +545,7 @@ fn a_bot_opens_on_its_chat_once_its_sessions_arrive() {
     deliver(
         &mut rt,
         Event::BotSettings {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: Box::new(scenes::model_settings()),
         },
     );
@@ -767,7 +771,7 @@ fn activity_unfolds_the_step_a_reply_named() {
     deliver(
         &mut rt,
         Event::BotActivity {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             run: Some("run-320".into()),
             items: scenes::bot_events(),
         },
@@ -913,18 +917,18 @@ fn settings_open_in_the_app_and_close_back_to_conversations() {
         assert_eq!(
             rt.state.screen,
             Screen::Settings(Page::Bot {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 section: BotSection::Profile,
             })
         );
-        assert!(rt.find("rd-nav-default-models").is_some());
+        assert!(rt.find(&format!("rd-nav-{FIRST_BOT}-models")).is_some());
         assert!(
             rt.find("rd-roster").is_none(),
             "settings replace the workspace"
         );
         assert!(rt.state.opened.is_empty(), "nothing opens a browser");
 
-        click(&mut rt, "rd-nav-default-models");
+        click(&mut rt, &format!("rd-nav-{FIRST_BOT}-models"));
         assert_eq!(
             element(&rt, "rd-settings-page-name").text.as_deref(),
             Some("Models")
@@ -1320,9 +1324,9 @@ fn a_teammate_is_added_through_a_flow_not_a_settings_page() {
 
 #[test]
 fn a_bot_is_deleted_only_after_its_name_is_typed() {
-    // The default bot cannot be deleted, so it is not offered.
+    // Any bot can be deleted, the first included, and the last one too.
     let rt = render_sized(scenes::settings_profile, false, (1280.0, 1700.0));
-    assert!(rt.find("rd-delete-bot").is_none());
+    assert!(rt.find("rd-delete-bot").is_some());
 
     let mut rt = render_sized(research_profile, false, (1280.0, 2500.0));
     // Unsaved edits block it: the confirmation must name the saved bot.
@@ -1372,7 +1376,7 @@ fn a_bot_is_deleted_only_after_its_name_is_typed() {
     );
     assert!(rt.state.model.bots.iter().any(|bot| bot.id == "b-research"));
 
-    // Once deleted, its pages close and the default bot is selected.
+    // Once deleted, its pages close and the first bot left is selected.
     rt.update(|ui, _| ui.select_bot("b-research"));
     click(&mut rt, "rd-delete-bot-confirm");
     deliver(
@@ -1383,8 +1387,155 @@ fn a_bot_is_deleted_only_after_its_name_is_typed() {
     );
     assert_eq!(rt.state.screen, Screen::Workspace);
     assert!(rt.state.model.bots.iter().all(|bot| bot.id != "b-research"));
-    assert_eq!(rt.state.model.bot_id.as_deref(), Some("default"));
+    assert_eq!(rt.state.model.bot_id.as_deref(), Some(FIRST_BOT));
     assert!(rt.state.delete_confirmation.text.is_empty());
+}
+
+#[test]
+fn the_last_bot_can_be_deleted_and_onboarding_makes_the_next() {
+    for dark in [false, true] {
+        // One bot left: Delete is still offered.
+        let mut rt = render_sized(scenes::settings_profile, dark, (1280.0, 3000.0));
+        let others: Vec<String> = rt
+            .state
+            .model
+            .bots
+            .iter()
+            .filter(|bot| bot.id != FIRST_BOT)
+            .map(|bot| bot.id.clone())
+            .collect();
+        for bot_id in others {
+            deliver(&mut rt, Event::BotDeleted { bot_id });
+        }
+        assert_eq!(rt.state.model.bots.len(), 1);
+        rt.update(|ui, _| {
+            ui.open_settings(Some(Page::Bot {
+                bot_id: FIRST_BOT.into(),
+                section: BotSection::Profile,
+            }))
+        });
+        settle(&mut rt);
+        assert!(rt.find("rd-delete-bot").is_some());
+        click(&mut rt, "rd-delete-bot-open");
+        let name = rt.state.model.bots[0].name.clone();
+        rt.update(|ui, _| ui.delete_confirmation = TextEdit::new(&name));
+        settle(&mut rt);
+        click(&mut rt, "rd-delete-bot-confirm");
+        assert!(matches!(
+            rt.state.sent.last(),
+            Some(Command::DeleteBot { bot_id, .. }) if bot_id == FIRST_BOT
+        ));
+
+        // Gone: nothing is selected, and the window is onboarding's, from
+        // the welcome, with nothing to close back to.
+        deliver(
+            &mut rt,
+            Event::BotDeleted {
+                bot_id: FIRST_BOT.into(),
+            },
+        );
+        assert!(rt.state.model.bots.is_empty());
+        assert_eq!(rt.state.model.bot_id, None);
+        assert_eq!(rt.state.screen, Screen::Workspace);
+        assert!(rt.state.empty_roster());
+        assert!(rt.state.shows_onboarding());
+        assert_eq!(rt.state.onboarding_step(), state::Onboarding::Welcome);
+        assert!(rt.find("rd-roster").is_none());
+        assert!(rt.find("rd-onboarding-close").is_none());
+        assert!(screen_text(&rt).contains("Welcome to raphie"));
+    }
+}
+
+#[test]
+fn with_no_bots_onboarding_creates_one_and_goes_on_to_its_provider() {
+    for dark in [false, true] {
+        let mut rt = render(scenes::onboarding_empty, dark);
+        assert!(rt.state.shows_onboarding());
+        assert!(rt.find("rd-roster").is_none());
+        assert!(rt.find("rd-onboarding-close").is_none());
+        assert_eq!(
+            element(&rt, "rd-onboarding-progress").label.as_deref(),
+            Some("Step 1 of 4: Welcome")
+        );
+        assert!(screen_text(&rt).contains("Welcome to raphie"));
+
+        // A new bot's draft, in a colour, then named.
+        click(&mut rt, "rd-onboarding-next");
+        assert_eq!(rt.state.onboarding, state::Onboarding::Teammate);
+        assert!(rt.state.profile.creating);
+        assert!(rt.state.profile.color.is_some());
+        click(&mut rt, "rd-onboarding-next");
+        assert_eq!(
+            rt.state.onboarding,
+            state::Onboarding::Teammate,
+            "a teammate needs a name"
+        );
+        rt.update(|ui, _| {
+            ui.profile.name = TextEdit::new("Juniper");
+            ui.profile.description = TextEdit::new("Keeps my week on track");
+        });
+        settle(&mut rt);
+        click(&mut rt, "rd-onboarding-next");
+        assert_eq!(rt.state.onboarding, state::Onboarding::Work);
+        assert!(screen_text(&rt).contains("How should Juniper work?"));
+
+        // Leaving "how they work" creates the bot, and waits for it.
+        click(&mut rt, "rd-onboarding-next");
+        let Some(Command::CreateBot { bot }) = rt.state.sent.last() else {
+            panic!(
+                "expected the bot to be created, got {:?}",
+                rt.state.sent.last()
+            );
+        };
+        assert_eq!(
+            (bot.name.as_str(), bot.description.as_str()),
+            ("Juniper", "Keeps my week on track")
+        );
+        assert!(!bot.personality.is_empty(), "starts from a built-in one");
+        assert_eq!(rt.state.onboarding, state::Onboarding::Work);
+        assert!(screen_text(&rt).contains("Saving…"));
+
+        // The bot arrives: it is selected and goes on to a way to think,
+        // still counted as the fourth step, not back to the welcome.
+        let mut created = research("Keeps my week on track", 1);
+        created.id = "b-juniper".into();
+        created.name = "Juniper".into();
+        deliver(&mut rt, Event::BotCreated(created));
+        assert!(!rt.state.empty_roster());
+        assert_eq!(rt.state.model.bot_id.as_deref(), Some("b-juniper"));
+        assert!(rt.state.sent.contains(&Command::SelectBot {
+            bot_id: "b-juniper".into()
+        }));
+        assert!(!rt.state.first_run());
+        assert_eq!(rt.state.onboarding_step(), state::Onboarding::Provider);
+        let mut settings = scenes::model_settings();
+        settings.connections.clear();
+        settings.models.clear();
+        deliver(
+            &mut rt,
+            Event::BotSettings {
+                bot_id: "b-juniper".into(),
+                settings: Box::new(settings),
+            },
+        );
+        deliver(
+            &mut rt,
+            Event::Sessions {
+                bot_id: "b-juniper".into(),
+                page: raphie_core::contracts::Page {
+                    items: vec![],
+                    next: None,
+                },
+                more: false,
+            },
+        );
+        assert!(rt.state.shows_onboarding());
+        assert_eq!(
+            element(&rt, "rd-onboarding-progress").label.as_deref(),
+            Some("Step 4 of 4: A way to think")
+        );
+        assert!(screen_text(&rt).contains("First, I need a way to think."));
+    }
 }
 
 #[test]
@@ -1489,8 +1640,8 @@ fn unsaved_profile_edits_survive_a_look_at_another_page() {
     let mut rt = render(research_profile, false);
     click(&mut rt, "rd-profile-color-sky");
     click(&mut rt, "rd-nav-appearance");
-    click(&mut rt, "rd-nav-default-bot");
-    assert_eq!(rt.state.profile.bot_id(), Some("default"));
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-bot"));
+    assert_eq!(rt.state.profile.bot_id(), Some(FIRST_BOT));
     assert!(
         !rt.state.profile.is_dirty(),
         "the other bot's form is clean"
@@ -1535,7 +1686,7 @@ fn a_failed_save_says_why_and_a_bad_custom_colour_is_refused() {
 fn diagnostics_is_an_app_page_and_folding_a_bot_keeps_the_page() {
     let mut rt = render(scenes::settings_account, false);
     // Diagnostics is listed with Account and Appearance, not under a bot.
-    assert!(rt.find("rd-nav-default-telemetry").is_none());
+    assert!(rt.find(&format!("rd-nav-{FIRST_BOT}-telemetry")).is_none());
     click(&mut rt, "rd-nav-diagnostics");
     assert_eq!(rt.state.screen, Screen::Settings(Page::Diagnostics));
     let text = screen_text(&rt);
@@ -1566,10 +1717,7 @@ fn traces_load_filter_unfold_and_switch_window() {
     click(&mut rt, "rd-nav-diagnostics");
     assert_eq!(
         rt.state.sent.last(),
-        Some(&Command::LoadTraces {
-            bot_id: "default".into(),
-            hours: 1,
-        })
+        Some(&Command::LoadTraces { hours: 1 })
     );
     assert_eq!(
         element(&rt, "rd-traces-empty-title").text.as_deref(),
@@ -1578,7 +1726,6 @@ fn traces_load_filter_unfold_and_switch_window() {
     deliver(
         &mut rt,
         Event::Traces {
-            bot_id: "default".into(),
             hours: 1,
             data: Box::new(scenes::trace_diagnostics(false)),
         },
@@ -1639,28 +1786,18 @@ fn traces_load_filter_unfold_and_switch_window() {
     click(&mut rt, "rd-traces-24h");
     assert_eq!(
         rt.state.sent.last(),
-        Some(&Command::LoadTraces {
-            bot_id: "default".into(),
-            hours: 24,
-        })
+        Some(&Command::LoadTraces { hours: 24 })
     );
     deliver(
         &mut rt,
         Event::Traces {
-            bot_id: "default".into(),
             hours: 1,
             data: Box::new(scenes::trace_diagnostics(true)),
         },
     );
     assert!(rt.state.model.traces.data.is_none());
     // A backend that does not answer says so.
-    deliver(
-        &mut rt,
-        Event::TracesFailed {
-            bot_id: "default".into(),
-            hours: 24,
-        },
-    );
+    deliver(&mut rt, Event::TracesFailed { hours: 24 });
     assert_eq!(
         element(&rt, "rd-traces-empty-title").text.as_deref(),
         Some("Trace backend unavailable")
@@ -1677,10 +1814,7 @@ fn the_telemetry_switch_and_exports_go_through_the_engine() {
     click(&mut rt, "rd-telemetry");
     assert_eq!(
         rt.state.sent.last(),
-        Some(&Command::SetTelemetry {
-            bot_id: "default".into(),
-            enabled: false,
-        })
+        Some(&Command::SetTelemetry { enabled: false })
     );
     // One change at a time.
     let before = rt.state.sent.len();
@@ -1696,15 +1830,12 @@ fn the_telemetry_switch_and_exports_go_through_the_engine() {
         element(&rt, "rd-telemetry-state").text.as_deref(),
         Some("Wait for active turns to finish.")
     );
-    let mut off = scenes::model_settings();
-    off.telemetry_enabled = false;
     click(&mut rt, "rd-telemetry");
     deliver(
         &mut rt,
-        Event::TelemetrySet {
-            bot_id: "default".into(),
-            settings: Box::new(off),
-        },
+        Event::TelemetrySet(InstallSettings {
+            telemetry_enabled: false,
+        }),
     );
     assert_eq!(
         element(&rt, "rd-telemetry-state").text.as_deref(),
@@ -1754,11 +1885,11 @@ fn the_telemetry_switch_and_exports_go_through_the_engine() {
 #[test]
 fn activity_lists_events_newest_first_and_filters_and_exports_them() {
     let mut rt = render_sized(scenes::settings_account, false, (1280.0, 1600.0));
-    click(&mut rt, "rd-nav-default-activity");
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-activity"));
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::LoadBotActivity {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             run: None,
         })
     );
@@ -1769,7 +1900,7 @@ fn activity_lists_events_newest_first_and_filters_and_exports_them() {
     deliver(
         &mut rt,
         Event::BotActivityFailed {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
         },
     );
     assert_eq!(
@@ -1779,7 +1910,7 @@ fn activity_lists_events_newest_first_and_filters_and_exports_them() {
     deliver(
         &mut rt,
         Event::BotActivity {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             run: None,
             items: scenes::bot_events(),
         },
@@ -1846,18 +1977,18 @@ fn the_models_page_loads_shows_and_filters_the_catalogue() {
     for dark in [false, true] {
         // Opening the page asks for the bot's settings and waits for them.
         let mut rt = render(scenes::settings_account, dark);
-        click(&mut rt, "rd-nav-default-models");
+        click(&mut rt, &format!("rd-nav-{FIRST_BOT}-models"));
         assert_eq!(
             rt.state.sent.last(),
             Some(&Command::LoadSettings {
-                bot_id: "default".into()
+                bot_id: FIRST_BOT.into()
             })
         );
         assert!(screen_text(&rt).contains("Loading models…"));
         deliver(
             &mut rt,
             Event::BotSettings {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 settings: Box::new(scenes::model_settings()),
             },
         );
@@ -1910,7 +2041,7 @@ fn a_model_becomes_the_default_once() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::SetDefaultModel {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             model_id: "openai/gpt-next".into(),
             connection_id: "c-router".into(),
         })
@@ -1931,7 +2062,7 @@ fn a_model_becomes_the_default_once() {
     deliver(
         &mut rt,
         Event::DefaultModelSet {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: Box::new(settings),
         },
     );
@@ -1946,17 +2077,17 @@ fn a_model_becomes_the_default_once() {
 fn providers_list_connections_and_remove_one() {
     for dark in [false, true] {
         let mut rt = render(scenes::settings_account, dark);
-        click(&mut rt, "rd-nav-default-providers");
+        click(&mut rt, &format!("rd-nav-{FIRST_BOT}-providers"));
         assert_eq!(
             rt.state.sent.last(),
             Some(&Command::LoadSettings {
-                bot_id: "default".into()
+                bot_id: FIRST_BOT.into()
             })
         );
         deliver(
             &mut rt,
             Event::BotSettings {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 settings: Box::new(scenes::model_settings()),
             },
         );
@@ -1978,7 +2109,7 @@ fn providers_list_connections_and_remove_one() {
         assert_eq!(
             rt.state.sent.last(),
             Some(&Command::ChangeConnection {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 change: ConnectionChange::Remove {
                     id: "c-router".into(),
                     name: "Work".into(),
@@ -1990,7 +2121,7 @@ fn providers_list_connections_and_remove_one() {
         deliver(
             &mut rt,
             Event::ConnectionChanged {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 settings: Some(Box::new(settings)),
                 message: "Work removed. Other connections are unchanged.".into(),
             },
@@ -2033,7 +2164,7 @@ fn a_connection_is_added_with_a_key_that_is_never_shown() {
     assert_eq!(
         sent,
         Command::ChangeConnection {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             change: ConnectionChange::Add {
                 provider: "anthropic".into(),
                 name: "Anthropic 2".into(),
@@ -2050,7 +2181,7 @@ fn a_connection_is_added_with_a_key_that_is_never_shown() {
     deliver(
         &mut rt,
         Event::ConnectionChanged {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: Some(Box::new(scenes::model_settings())),
             message: "Connection added.".into(),
         },
@@ -2073,7 +2204,7 @@ fn editing_a_connection_keeps_its_key_unless_one_is_typed() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::ChangeConnection {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             change: ConnectionChange::Test {
                 id: Some("c-direct".into()),
                 key: None,
@@ -2101,7 +2232,7 @@ fn editing_a_connection_keeps_its_key_unless_one_is_typed() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::ChangeConnection {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             change: ConnectionChange::Edit {
                 id: "c-direct".into(),
                 name: "Personal".into(),
@@ -2117,11 +2248,11 @@ fn editing_a_connection_keeps_its_key_unless_one_is_typed() {
 #[test]
 fn models_that_cannot_load_offer_a_retry() {
     let mut rt = render(scenes::settings_account, false);
-    click(&mut rt, "rd-nav-default-models");
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-models"));
     deliver(
         &mut rt,
         Event::BotSettingsFailed {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             message: "Could not reach Raphie".into(),
         },
     );
@@ -2173,18 +2304,18 @@ fn memory_settings_load_and_a_change_is_saved() {
     for dark in [false, true] {
         // Opening the page asks for the bot's memory settings and waits.
         let mut rt = render_sized(scenes::settings_account, dark, (1280.0, 1300.0));
-        click(&mut rt, "rd-nav-default-memory");
+        click(&mut rt, &format!("rd-nav-{FIRST_BOT}-memory"));
         assert_eq!(
             rt.state.sent.last(),
             Some(&Command::LoadMemory {
-                bot_id: "default".into()
+                bot_id: FIRST_BOT.into()
             })
         );
         assert!(screen_text(&rt).contains("Loading memory settings…"));
         deliver(
             &mut rt,
             Event::Memory {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 status: scenes::memory_status(false),
             },
         );
@@ -2219,7 +2350,7 @@ fn memory_settings_load_and_a_change_is_saved() {
         assert_eq!(
             rt.state.sent.last(),
             Some(&Command::SaveMemory {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 update: MemoryUpdate {
                     enabled: false,
                     provider: MemoryProvider::Builtin,
@@ -2235,7 +2366,7 @@ fn memory_settings_load_and_a_change_is_saved() {
         deliver(
             &mut rt,
             Event::MemorySaved {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 status: saved,
             },
         );
@@ -2297,7 +2428,7 @@ fn a_hindsight_key_is_replaced_or_cleared_and_never_shown() {
     deliver(
         &mut rt,
         Event::MemorySaved {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             status: saved,
         },
     );
@@ -2310,7 +2441,7 @@ fn a_hindsight_key_is_replaced_or_cleared_and_never_shown() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::TestMemory {
-            bot_id: "default".into()
+            bot_id: FIRST_BOT.into()
         })
     );
     deliver(
@@ -2352,18 +2483,18 @@ fn a_bad_scope_cannot_be_saved() {
 #[test]
 fn the_sandbox_page_loads_and_describes_the_active_provider() {
     let mut rt = render_sized(scenes::settings_account, false, (1280.0, 2000.0));
-    click(&mut rt, "rd-nav-default-sandbox");
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-sandbox"));
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::LoadSandbox {
-            bot_id: "default".into()
+            bot_id: FIRST_BOT.into()
         })
     );
     assert!(screen_text(&rt).contains("Loading sandbox details…"));
     deliver(
         &mut rt,
         Event::Sandbox {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             info: Box::new(scenes::sandbox_info(false)),
         },
     );
@@ -2387,7 +2518,7 @@ fn the_sandbox_page_loads_and_describes_the_active_provider() {
     deliver(
         &mut rt,
         Event::SandboxFailed {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             message: "offline".into(),
         },
     );
@@ -2433,7 +2564,7 @@ fn a_container_needs_the_acknowledgement_before_it_can_be_saved() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::SaveSandbox {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             update: SandboxUpdate {
                 provider: SandboxProvider::Container,
                 host_network_acknowledged: true,
@@ -2456,7 +2587,7 @@ fn a_container_needs_the_acknowledgement_before_it_can_be_saved() {
     deliver(
         &mut rt,
         Event::SandboxSaved {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: saved,
         },
     );
@@ -2481,7 +2612,7 @@ fn sandbox_settings_changed_elsewhere_keep_the_draft_and_block_saving() {
     deliver(
         &mut rt,
         Event::Sandbox {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             info: Box::new(newer),
         },
     );
@@ -2504,7 +2635,7 @@ fn sandbox_settings_changed_elsewhere_keep_the_draft_and_block_saving() {
     deliver(
         &mut rt,
         Event::Sandbox {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             info: Box::new(newest),
         },
     );
@@ -2533,9 +2664,9 @@ fn the_sandbox_page_asks_again_every_few_seconds_while_it_shows() {
 #[test]
 fn workspace_folders_open_and_lead_back_up() {
     let mut rt = render_sized(scenes::settings_sandbox, false, (1280.0, 1400.0));
-    click(&mut rt, "rd-nav-default-workspace");
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-workspace"));
     assert!(rt.state.sent.contains(&Command::LoadWorkspaceFiles {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         path: "/workspace".into(),
     }));
     assert!(rt.find("rd-files-loading").is_some());
@@ -2543,7 +2674,7 @@ fn workspace_folders_open_and_lead_back_up() {
     deliver(
         &mut rt,
         Event::WorkspaceFiles {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             listing: scenes::workspace_listing(false),
         },
     );
@@ -2570,7 +2701,7 @@ fn workspace_folders_open_and_lead_back_up() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::LoadWorkspaceFiles {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             path: "/workspace/reports".into(),
         })
     );
@@ -2583,7 +2714,7 @@ fn workspace_folders_open_and_lead_back_up() {
     deliver(
         &mut rt,
         Event::WorkspaceFiles {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             listing: scenes::workspace_listing(false),
         },
     );
@@ -2591,7 +2722,7 @@ fn workspace_folders_open_and_lead_back_up() {
     deliver(
         &mut rt,
         Event::WorkspaceFiles {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             listing: scenes::workspace_listing(true),
         },
     );
@@ -2614,7 +2745,7 @@ fn a_workspace_file_downloads_once_at_a_time_and_says_where_it_went() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::DownloadWorkspaceFile {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             path: "/workspace/README.md".into(),
             name: "README.md".into(),
             revision: 41,
@@ -2663,7 +2794,7 @@ fn a_failed_listing_keeps_the_files_but_stops_downloads() {
     deliver(
         &mut rt,
         Event::WorkspaceFilesFailed {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             path: "/workspace".into(),
             message: "Could not reach Raphie.".into(),
         },
@@ -2693,9 +2824,9 @@ fn a_failed_listing_keeps_the_files_but_stops_downloads() {
 #[test]
 fn jobs_are_listed_with_their_state_and_what_can_be_done() {
     let mut rt = render_sized(scenes::settings_account, false, (1280.0, 2000.0));
-    click(&mut rt, "rd-nav-default-jobs");
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-jobs"));
     assert!(rt.state.sent.contains(&Command::LoadJobs {
-        bot_id: "default".into()
+        bot_id: FIRST_BOT.into()
     }));
     assert!(matches!(
         rt.state.sent.last(),
@@ -2709,7 +2840,7 @@ fn jobs_are_listed_with_their_state_and_what_can_be_done() {
     deliver(
         &mut rt,
         Event::Jobs {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items: scenes::scheduled_jobs(),
         },
     );
@@ -2743,7 +2874,7 @@ fn jobs_are_listed_with_their_state_and_what_can_be_done() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::ChangeJob {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: "job-brief".into(),
             action: JobAction::Run,
         })
@@ -2755,7 +2886,7 @@ fn jobs_are_listed_with_their_state_and_what_can_be_done() {
     deliver(
         &mut rt,
         Event::JobChanged {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items: scenes::scheduled_jobs(),
             ran: true,
         },
@@ -2786,7 +2917,7 @@ fn jobs_are_listed_with_their_state_and_what_can_be_done() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::ChangeJob {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: "job-digest".into(),
             action: JobAction::Confirm,
         })
@@ -2982,7 +3113,7 @@ fn a_job_is_created_in_a_dialog_that_keeps_a_draft() {
     deliver(
         &mut rt,
         Event::JobAdded {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items: scenes::scheduled_jobs(),
         },
     );
@@ -3006,25 +3137,25 @@ fn changes(rt: &Runtime<Ui>) -> Vec<&ChannelChange> {
 #[test]
 fn channels_load_and_describe_each_connection() {
     let mut rt = render_sized(scenes::settings_account, false, (1280.0, 1600.0));
-    click(&mut rt, "rd-nav-default-channels");
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-channels"));
     let asked = |rt: &Runtime<Ui>, wanted: &Command| rt.state.sent.contains(wanted);
     assert!(asked(
         &rt,
         &Command::LoadChannels {
-            bot_id: "default".into()
+            bot_id: FIRST_BOT.into()
         }
     ));
     assert!(asked(
         &rt,
         &Command::LoadChannelHome {
-            bot_id: "default".into()
+            bot_id: FIRST_BOT.into()
         }
     ));
     assert!(screen_text(&rt).contains("Loading channels…"));
     deliver(
         &mut rt,
         Event::Channels {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: scenes::channel_settings(false),
         },
     );
@@ -3044,7 +3175,7 @@ fn channels_load_and_describe_each_connection() {
     deliver(
         &mut rt,
         Event::ChannelHome {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             home: scenes::channel_home(false),
         },
     );
@@ -3133,7 +3264,7 @@ fn the_discord_form_checks_ids_and_never_shows_the_token() {
     deliver(
         &mut rt,
         Event::ChannelChanged {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             outcome: ChannelOutcome::DiscordSaved,
             settings: Some(scenes::channel_settings(false)),
             pairing: None,
@@ -3225,7 +3356,7 @@ fn slack_is_listed_and_connects_with_both_tokens_never_shown() {
     deliver(
         &mut rt,
         Event::ChannelChanged {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             outcome: ChannelOutcome::SlackSaved,
             settings: Some(scenes::channel_settings(false)),
             pairing: None,
@@ -3303,10 +3434,10 @@ fn slack_tokens_are_dropped_on_cancel_and_when_the_page_is_left() {
     // Leaving for another settings page, or leaving Settings, drops them too.
     click(&mut rt, "rd-slack-toggle");
     type_tokens(&mut rt);
-    click(&mut rt, "rd-nav-default-work");
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-work"));
     assert!(rt.state.slack.bot_token.text.is_empty());
     assert!(rt.state.slack.app_token.text.is_empty());
-    click(&mut rt, "rd-nav-default-channels");
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-channels"));
     click(&mut rt, "rd-slack-toggle");
     type_tokens(&mut rt);
     click(&mut rt, "rd-close-settings");
@@ -3345,7 +3476,7 @@ fn a_reconnecting_slack_says_so_and_the_page_notices_it_come_back() {
     let mut rt = render_sized(
         |ui| {
             scenes::settings_channels(ui);
-            ui.model.channels.insert("default".into(), reconnecting());
+            ui.model.channels.insert(FIRST_BOT.into(), reconnecting());
         },
         false,
         (1280.0, 2000.0),
@@ -3370,7 +3501,7 @@ fn a_reconnecting_slack_says_so_and_the_page_notices_it_come_back() {
     deliver(
         &mut rt,
         Event::Channels {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: scenes::channel_settings(false),
         },
     );
@@ -3388,7 +3519,7 @@ fn a_reconnecting_slack_says_so_and_the_page_notices_it_come_back() {
     deliver(
         &mut rt,
         Event::Channels {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: refused,
         },
     );
@@ -3409,7 +3540,7 @@ fn a_slack_conflict_is_explained_and_old_errors_do_not_linger() {
                 slack.conflict = true;
             }
             scenes::settings_channels(ui);
-            ui.model.channels.insert("default".into(), settings);
+            ui.model.channels.insert(FIRST_BOT.into(), settings);
         },
         false,
         (1280.0, 2000.0),
@@ -3483,7 +3614,7 @@ fn telegram_connects_pairs_revokes_and_pauses() {
     deliver(
         &mut rt,
         Event::ChannelChanged {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             outcome: ChannelOutcome::TelegramSaved,
             settings: Some(scenes::channel_settings(false)),
             pairing: None,
@@ -3501,7 +3632,7 @@ fn telegram_connects_pairs_revokes_and_pauses() {
     deliver(
         &mut rt,
         Event::ChannelChanged {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             outcome: ChannelOutcome::TelegramPairing,
             settings: Some(scenes::channel_settings(true)),
             pairing: Some(TelegramPairingCode {
@@ -3532,7 +3663,7 @@ fn telegram_connects_pairs_revokes_and_pauses() {
     deliver(
         &mut rt,
         Event::Channels {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: scenes::channel_settings(false),
         },
     );
@@ -3552,7 +3683,7 @@ fn telegram_connects_pairs_revokes_and_pauses() {
     deliver(
         &mut rt,
         Event::ChannelChanged {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             outcome: ChannelOutcome::TelegramUnpaired,
             settings: Some(scenes::channel_settings(false)),
             pairing: None,
@@ -3568,18 +3699,18 @@ fn telegram_connects_pairs_revokes_and_pauses() {
 #[test]
 fn mcp_connections_load_and_show_what_each_can_do() {
     let mut rt = render_sized(scenes::settings_account, false, (1280.0, 1500.0));
-    click(&mut rt, "rd-nav-default-mcp");
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-mcp"));
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::LoadMcp {
-            bot_id: "default".into()
+            bot_id: FIRST_BOT.into()
         })
     );
     assert!(screen_text(&rt).contains("Loading connections…"));
     deliver(
         &mut rt,
         Event::Mcp {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items: scenes::mcp_connections(),
         },
     );
@@ -3591,10 +3722,8 @@ fn mcp_connections_load_and_show_what_each_can_do() {
     assert_eq!(label(&rt, "rd-mcp-mcp-calendar-toggle"), "Pause");
     assert_eq!(label(&rt, "rd-mcp-mcp-docs-toggle"), "Cancel authorization");
     assert_eq!(label(&rt, "rd-mcp-mcp-files-toggle"), "Enable");
-    // A connection from the host's environment can only be imported.
-    assert!(rt.find("rd-mcp-env-search-toggle").is_none());
-    assert!(rt.find("rd-mcp-env-search-remove").is_none());
-    assert!(screen_text(&rt).contains("Import saves an encrypted copy"));
+    // Connections are only saved ones: nothing offers an import.
+    assert!(!screen_text(&rt).contains("Import"));
 
     // Authorizing happens in the browser, at the address the server gave.
     click(&mut rt, "rd-mcp-mcp-docs-authorize");
@@ -3607,7 +3736,7 @@ fn mcp_connections_load_and_show_what_each_can_do() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::ChangeMcp {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: "mcp-calendar".into(),
             action: McpAction::Disable,
         })
@@ -3622,25 +3751,25 @@ fn mcp_connections_load_and_show_what_each_can_do() {
     deliver(
         &mut rt,
         Event::McpChanged {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items: paused,
         },
     );
     assert_eq!(label(&rt, "rd-mcp-mcp-calendar-toggle"), "Enable");
-    click(&mut rt, "rd-mcp-env-search-import");
+    click(&mut rt, "rd-mcp-mcp-files-remove");
     assert!(matches!(
         rt.state.sent.last(),
-        Some(Command::ChangeMcp { id, action: McpAction::Import, .. }) if id == "env-search"
+        Some(Command::ChangeMcp { id, action: McpAction::Remove, .. }) if id == "mcp-files"
     ));
     deliver(
         &mut rt,
         Event::McpChangeFailed {
-            message: "Remove a saved connection before importing.".into(),
+            message: "MCP connection not found.".into(),
         },
     );
     assert_eq!(
         element(&rt, "rd-mcp-error").text.as_deref(),
-        Some("Remove a saved connection before importing.")
+        Some("MCP connection not found.")
     );
 }
 
@@ -3685,7 +3814,7 @@ fn an_mcp_server_is_added_and_its_token_is_never_shown() {
     deliver(
         &mut rt,
         Event::McpAdded {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items: scenes::mcp_connections(),
         },
     );
@@ -3773,7 +3902,7 @@ fn memory_ticket(rt: &Runtime<Ui>) -> u64 {
 
 fn browse_page() -> Page {
     Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::MemoryBrowse,
     }
 }
@@ -3858,7 +3987,7 @@ fn saved_memories_are_listed_paged_corrected_and_forgotten() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::ReviseMemory {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: "mem_01jc8x2v7q".into(),
             content: "Prefers long answers.".into(),
         })
@@ -3888,7 +4017,7 @@ fn saved_memories_are_listed_paged_corrected_and_forgotten() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::ForgetMemory {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: "mem_01jc7m4k2d".into(),
         })
     );
@@ -4056,7 +4185,7 @@ fn browse_memory_says_when_memory_is_off() {
     deliver(
         &mut rt,
         Event::Memory {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             status: off,
         },
     );
@@ -4119,7 +4248,7 @@ fn files_are_attached_by_picker_drop_and_paste_up_to_four() {
     let mut rt = render(scenes::conversation, false);
     let attached = |rt: &Runtime<Ui>| match rt.state.sent.last() {
         Some(Command::Attach { bot_id, uploads }) => {
-            assert_eq!(bot_id, "default");
+            assert_eq!(bot_id, FIRST_BOT);
             uploads.clone()
         }
         other => panic!("expected an Attach, got {other:?}"),
@@ -4134,11 +4263,11 @@ fn files_are_attached_by_picker_drop_and_paste_up_to_four() {
         .unwrap();
         rt.update(|ui, _| {
             ui.model.apply(Event::Attached {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 file,
             });
             ui.model.apply(Event::AttachFinished {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
             });
         });
         settle(rt);
@@ -4229,7 +4358,7 @@ fn a_pasted_file_is_attached_instead_of_its_icon() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::Attach {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             uploads: vec![Upload::File("/tmp/report.pdf".into())],
         })
     );
@@ -4245,7 +4374,7 @@ fn a_messages_file_is_saved_from_its_card() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::DownloadAttachment {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: a.clone(),
             name: "floor-plan.png".into(),
         })
@@ -4270,7 +4399,7 @@ fn the_model_picker_changes_an_open_conversations_model() {
         deliver(
             &mut rt,
             Event::BotSettings {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 settings: Box::new(scenes::model_settings()),
             },
         );
@@ -4348,7 +4477,7 @@ fn a_new_conversation_starts_with_the_model_picked_for_it() {
     deliver(
         &mut rt,
         Event::BotSettings {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: Box::new(scenes::model_settings()),
         },
     );
@@ -4417,7 +4546,7 @@ fn command_permissions_load_and_change_for_an_open_conversation() {
         deliver(
             &mut rt,
             Event::BotSettings {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 settings: Box::new(scenes::model_settings()),
             },
         );
@@ -4574,7 +4703,7 @@ fn replies_not_read_yet_are_counted() {
         assert_eq!(unread, 2);
         // Two conversations have something for the owner: one with new
         // replies, one waiting for approval.
-        assert_eq!(needs_you(&rt, "default").as_deref(), Some("Needs you"));
+        assert_eq!(needs_you(&rt, FIRST_BOT).as_deref(), Some("Needs you"));
     }
 }
 
@@ -4598,7 +4727,7 @@ fn opening_a_conversation_reads_its_replies_only_at_its_end_in_the_front_window(
     deliver(
         &mut rt,
         Event::BotSettings {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: Box::new(scenes::model_settings()),
         },
     );
@@ -4657,7 +4786,10 @@ fn the_bell_counts_updates_and_opens_the_inbox_across_bots() {
             element(&rt, "rd-inbox-count").text.as_deref(),
             Some("1 new")
         );
-        assert!(rt.find("rd-notice-reply:default:s-1").is_none());
+        assert!(
+            rt.find(&format!("rd-notice-reply:{FIRST_BOT}:s-1"))
+                .is_none()
+        );
         // The composer gives way to the inbox.
         assert!(rt.find("rd-composer").is_none());
         click(&mut rt, "rd-inbox-back");
@@ -4685,7 +4817,10 @@ fn the_inbox_lists_filters_opens_and_dismisses_updates() {
         assert!(shown.contains(expected), "missing: {expected}");
     }
     // New messages are not listed; the bots' rows in the roster show them.
-    assert!(rt.find("rd-notice-reply:default:s-1").is_none());
+    assert!(
+        rt.find(&format!("rd-notice-reply:{FIRST_BOT}:s-1"))
+            .is_none()
+    );
     assert!(rt.find("rd-notice-reply:b-research:r-1").is_none());
     assert_eq!(
         needs_you(&rt, "b-research").as_deref(),
@@ -4694,29 +4829,41 @@ fn the_inbox_lists_filters_opens_and_dismisses_updates() {
 
     click(&mut rt, "rd-inbox-jobs");
     assert_eq!(rt.state.inbox_filter, InboxFilter::Jobs);
-    assert!(rt.find("rd-notice-job:default:run-2").is_some());
+    assert!(
+        rt.find(&format!("rd-notice-job:{FIRST_BOT}:run-2"))
+            .is_some()
+    );
     click(&mut rt, "rd-inbox-approvals");
-    assert!(rt.find("rd-notice-approval:default:s-2").is_some());
-    assert!(rt.find("rd-notice-job:default:run-2").is_none());
+    assert!(
+        rt.find(&format!("rd-notice-approval:{FIRST_BOT}:s-2"))
+            .is_some()
+    );
+    assert!(
+        rt.find(&format!("rd-notice-job:{FIRST_BOT}:run-2"))
+            .is_none()
+    );
 
     // Dismissing a job tells the runtime; it leaves once the runtime agrees.
     click(&mut rt, "rd-inbox-all");
-    click(&mut rt, "rd-notice-job:default:run-2-dismiss");
+    click(&mut rt, &format!("rd-notice-job:{FIRST_BOT}:run-2-dismiss"));
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::AcknowledgeRun {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             run_id: "run-2".into(),
         })
     );
     deliver(
         &mut rt,
         Event::RunAcknowledged {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             run_id: "run-2".into(),
         },
     );
-    assert!(rt.find("rd-notice-job:default:run-2").is_none());
+    assert!(
+        rt.find(&format!("rd-notice-job:{FIRST_BOT}:run-2"))
+            .is_none()
+    );
     assert_eq!(
         element(&rt, "rd-inbox-count").text.as_deref(),
         Some("2 new")
@@ -4753,7 +4900,7 @@ fn an_empty_inbox_says_so_and_failed_job_updates_can_be_retried() {
     deliver(
         &mut rt,
         Event::JobUpdatesFailed {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
         },
     );
     assert!(screen_text(&rt).contains("Some job updates couldn’t be loaded."));
@@ -4785,7 +4932,7 @@ fn the_inbox_is_asked_for_every_fifteen_seconds_for_the_right_bots() {
         loads(&rt),
         [Command::LoadInbox {
             session_bots: vec!["b-research".into()],
-            job_bots: vec!["default".into(), "b-research".into()],
+            job_bots: vec![FIRST_BOT.into(), "b-research".into()],
         }]
     );
     rt.update(|ui, _| {
@@ -4831,7 +4978,7 @@ fn updates_that_arrive_behind_another_app_are_announced_by_the_system_once() {
     assert_eq!(
         posted[0].target,
         Target {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             session_id: Some("s-3".into()),
             run_id: None,
             turn_id: None,
@@ -4852,11 +4999,11 @@ fn target(bot_id: &str, session_id: Option<&str>, run_id: Option<&str>) -> Targe
 fn a_clicked_notification_opens_its_conversation_from_anywhere() {
     // From Settings, with the inbox open: the conversation replaces both.
     let mut rt = render(scenes::settings_appearance, false);
-    rt.update(|ui, _| ui.open_target(&target("default", Some("s-3"), None)));
+    rt.update(|ui, _| ui.open_target(&target(FIRST_BOT, Some("s-3"), None)));
     settle(&mut rt);
     assert_eq!(rt.state.screen, Screen::Workspace);
     assert!(!rt.state.inbox_open);
-    assert_eq!(rt.state.model.bot_id.as_deref(), Some("default"));
+    assert_eq!(rt.state.model.bot_id.as_deref(), Some(FIRST_BOT));
     let open = rt
         .state
         .model
@@ -4869,10 +5016,10 @@ fn a_clicked_notification_opens_its_conversation_from_anywhere() {
 #[test]
 fn a_clicked_job_notification_dismisses_the_run_as_the_inbox_does() {
     let mut rt = render(scenes::conversations, false);
-    rt.update(|ui, _| ui.open_target(&target("default", Some("s-1"), Some("run-1"))));
+    rt.update(|ui, _| ui.open_target(&target(FIRST_BOT, Some("s-1"), Some("run-1"))));
     settle(&mut rt);
     assert!(rt.state.sent.contains(&Command::AcknowledgeRun {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         run_id: "run-1".into(),
     }));
     let open = rt
@@ -4888,7 +5035,7 @@ fn a_clicked_job_notification_dismisses_the_run_as_the_inbox_does() {
 fn a_notification_with_nothing_to_open_shows_the_inbox() {
     // A job run with no conversation.
     let mut rt = render(scenes::settings_appearance, false);
-    rt.update(|ui, _| ui.open_target(&target("default", None, Some("run-9"))));
+    rt.update(|ui, _| ui.open_target(&target(FIRST_BOT, None, Some("run-9"))));
     settle(&mut rt);
     assert_eq!(rt.state.screen, Screen::Workspace);
     assert!(rt.state.inbox_open);
@@ -4905,7 +5052,7 @@ fn a_notification_with_nothing_to_open_shows_the_inbox() {
 #[test]
 fn a_notification_clicked_after_signing_out_opens_nothing() {
     let mut rt = render(scenes::sign_in, false);
-    rt.update(|ui, _| ui.open_target(&target("default", Some("s-1"), None)));
+    rt.update(|ui, _| ui.open_target(&target(FIRST_BOT, Some("s-1"), None)));
     settle(&mut rt);
     assert!(rt.state.sent.is_empty());
     assert!(rt.find("rd-sign-in").is_some());
@@ -5034,7 +5181,7 @@ fn a_picture_that_is_not_ready_cannot_be_opened_and_shows_nothing() {
     click(&mut rt, &plan);
     assert_eq!(rt.state.viewer, None);
     // A viewer for a picture that is gone draws nothing.
-    rt.update(|ui, _| ui.open_viewer("default", "gone", "gone.png"));
+    rt.update(|ui, _| ui.open_viewer(FIRST_BOT, "gone", "gone.png"));
     settle(&mut rt);
     assert!(rt.find("rd-viewer").is_none());
 }
@@ -5223,7 +5370,7 @@ fn a_subscription_signs_in_through_the_providers_form() {
     // often the sign-in is reported.
     let waiting = || {
         Event::ProviderSignIn {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         sign_in: serde_json::from_value(serde_json::json!({
             "id": "sign-in-1", "provider": "openai", "name": "OpenAI 1",
             "status": "waiting",
@@ -5274,7 +5421,7 @@ fn a_subscription_signs_in_through_the_providers_form() {
     deliver(
         &mut rt,
         Event::ProviderSignIn {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             sign_in: serde_json::from_value(serde_json::json!({
                 "id": "sign-in-1", "provider": "openai", "name": "OpenAI 1",
                 "status": "connected", "events": [], "connectionId": "openai_1"
@@ -5284,7 +5431,7 @@ fn a_subscription_signs_in_through_the_providers_form() {
     );
     assert!(rt.state.providers.open.is_none());
     assert!(rt.state.sent.contains(&Command::LoadSettings {
-        bot_id: "default".into()
+        bot_id: FIRST_BOT.into()
     }));
     assert!(screen_text(&rt).contains("Signed in."));
 }
@@ -5294,14 +5441,14 @@ fn closing_a_sign_in_form_cancels_it_and_a_new_one_starts_with_its_name() {
     let mut rt = render(scenes::settings_providers_sign_in, false);
     click(&mut rt, "rd-connection-close");
     assert!(rt.state.sent.contains(&Command::CancelProviderSignIn {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         id: "sign-in-1".into()
     }));
     assert!(rt.state.model.sign_in.is_none());
 
     // Again: choosing OpenAI renames the suggestion and the button starts.
     rt.update(|ui, _| {
-        ui.add_connection("default");
+        ui.add_connection(FIRST_BOT);
         ui.choose_connection_provider("openai");
     });
     settle(&mut rt);
@@ -5309,7 +5456,7 @@ fn closing_a_sign_in_form_cancels_it_and_a_new_one_starts_with_its_name() {
     assert!(screen_text(&rt).contains("Sign in with ChatGPT"));
     click(&mut rt, "rd-sign-in-start");
     assert!(rt.state.sent.contains(&Command::StartProviderSignIn {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         provider: "openai".into(),
         name: "OpenAI 1".into(),
         connection_id: None
@@ -5329,7 +5476,7 @@ fn an_expired_subscription_asks_to_sign_in_again() {
     assert!(rt.find("rd-sign-in-expired").is_some());
     click(&mut rt, "rd-sign-in-start");
     assert!(rt.state.sent.contains(&Command::StartProviderSignIn {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         provider: "openai".into(),
         name: "ChatGPT".into(),
         connection_id: Some("openai_1".into())
@@ -5397,7 +5544,7 @@ fn the_context_ring_says_how_full_the_models_context_is() {
     deliver(
         &mut rt,
         Event::BotSettings {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings: Box::new(scenes::model_settings()),
         },
     );
@@ -5501,7 +5648,7 @@ fn a_handoff_shows_its_card_and_cancels_once() {
         assert_eq!(
             rt.state.sent.last(),
             Some(&Command::CancelHandoff {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 id: "h-1".into(),
             })
         );
@@ -5582,7 +5729,7 @@ fn the_owner_can_continue_a_task_another_bot_handed_off() {
             bot_id: "b-research".into(),
             list: serde_json::from_value(serde_json::json!({
                 "targets": [
-                    { "id": "default", "name": "Raphie" },
+                    { "id": FIRST_BOT, "name": "Raphie" },
                     { "id": "b-writer", "name": "Writer" }
                 ],
                 "items": []
@@ -5601,7 +5748,7 @@ fn the_owner_can_continue_a_task_another_bot_handed_off() {
     assert!(rt.find("rd-mentions").is_none());
     // "Open Raphie" goes back to the conversation that handed it off.
     click(&mut rt, "rd-handoff-note-open");
-    assert_eq!(rt.state.model.bot_id.as_deref(), Some("default"));
+    assert_eq!(rt.state.model.bot_id.as_deref(), Some(FIRST_BOT));
     assert!(rt.state.sent.ends_with(&[Command::SelectSession {
         session_id: Some("s-asked".into()),
     }]));
@@ -5669,8 +5816,8 @@ fn choosing_a_bot_opens_its_chat_rather_than_what_was_last_open() {
         "a Research session is open"
     );
     // Raphie has no chat yet: it opens on its empty chat.
-    click(&mut rt, "rd-bot-default");
-    assert_eq!(rt.state.model.bot_id.as_deref(), Some("default"));
+    click(&mut rt, &format!("rd-bot-{FIRST_BOT}"));
+    assert_eq!(rt.state.model.bot_id.as_deref(), Some(FIRST_BOT));
     assert!(rt.state.model.conversation.is_none());
     // Back to Research: its chat, not the session that was open.
     click(&mut rt, "rd-bot-b-research");
@@ -6153,20 +6300,20 @@ fn a_failed_owner_save_says_why_and_keeps_the_draft() {
 #[test]
 fn skills_are_listed_after_mcp_tools_and_turned_on_or_off() {
     let mut rt = render(scenes::settings_account, false);
-    let mcp = element(&rt, "rd-nav-default-mcp");
-    let skills = element(&rt, "rd-nav-default-skills");
+    let mcp = element(&rt, &format!("rd-nav-{FIRST_BOT}-mcp"));
+    let skills = element(&rt, &format!("rd-nav-{FIRST_BOT}-skills"));
     assert!(mcp.rect[1] < skills.rect[1], "Skills follows MCP tools");
-    click(&mut rt, "rd-nav-default-skills");
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-skills"));
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::LoadSkills {
-            bot_id: "default".into()
+            bot_id: FIRST_BOT.into()
         })
     );
     deliver(
         &mut rt,
         Event::Skills {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items: scenes::skill_list(),
         },
     );
@@ -6176,7 +6323,7 @@ fn skills_are_listed_after_mcp_tools_and_turned_on_or_off() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::EnableSkill {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             name: "literature-review".into(),
             enabled: true,
         })
@@ -6196,7 +6343,7 @@ fn a_skill_is_opened_edited_and_saved() {
         assert_eq!(
             rt.state.sent.last(),
             Some(&Command::LoadSkill {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 name: "weekly-report".into(),
             })
         );
@@ -6204,7 +6351,7 @@ fn a_skill_is_opened_edited_and_saved() {
         deliver(
             &mut rt,
             Event::Skill {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 detail: Box::new(scenes::skill_detail()),
             },
         );
@@ -6238,7 +6385,7 @@ fn a_skill_is_opened_edited_and_saved() {
         };
         assert_eq!(
             (bot_id.as_str(), name.as_str(), create),
-            ("default", "weekly-report", false)
+            (FIRST_BOT, "weekly-report", false)
         );
         // Files that are not text are not sent; the runtime keeps them.
         let paths: Vec<_> = skill.files.iter().map(|f| f.path.as_str()).collect();
@@ -6246,7 +6393,7 @@ fn a_skill_is_opened_edited_and_saved() {
         deliver(
             &mut rt,
             Event::SkillChanged {
-                bot_id: "default".into(),
+                bot_id: FIRST_BOT.into(),
                 outcome: SkillOutcome::Saved(Box::new(scenes::skill_detail())),
             },
         );
@@ -6290,7 +6437,7 @@ fn a_new_skill_is_created_from_the_template() {
     deliver(
         &mut rt,
         Event::SkillChanged {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             outcome: SkillOutcome::Saved(Box::new(created)),
         },
     );
@@ -6321,7 +6468,7 @@ fn skills_are_imported_from_a_github_link() {
     deliver(
         &mut rt,
         Event::SkillChanged {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             outcome: SkillOutcome::Imported(vec!["pdf".into()]),
         },
     );
@@ -6369,7 +6516,7 @@ fn the_skill_editor_grows_with_its_text_and_links_back_from_the_header() {
 fn with_skills(ui: &mut Ui) {
     scenes::new_conversation(ui);
     ui.model.apply(Event::Skills {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         items: scenes::skill_list(),
     });
 }
@@ -6463,7 +6610,7 @@ fn the_slash_menu_says_what_return_does_and_links_to_skills() {
     assert_eq!(
         rt.state.screen,
         Screen::Settings(Page::Bot {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             section: BotSection::Skills,
         })
     );
@@ -6571,7 +6718,7 @@ fn a_reply_notes_what_the_bot_changed_with_a_way_to_see_or_undo_it() {
     let Some(Command::SaveProfile { bot_id, update }) = rt.state.sent.last().cloned() else {
         panic!("a save, not {:?}", rt.state.sent.last());
     };
-    assert_eq!(bot_id, "default");
+    assert_eq!(bot_id, FIRST_BOT);
     assert_eq!(update.revision, 4);
     assert!(
         update
@@ -6590,7 +6737,7 @@ fn a_reply_notes_what_the_bot_changed_with_a_way_to_see_or_undo_it() {
     assert_eq!(
         rt.state.screen,
         Screen::Settings(Page::Bot {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             section: BotSection::History,
         })
     );
@@ -6624,7 +6771,7 @@ fn a_reply_notes_the_skill_the_bot_saved_with_a_way_to_open_or_undo_it() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::UndoSkillChange {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: "c-op-s2".into(),
         })
     );
@@ -6652,14 +6799,14 @@ fn a_reply_notes_the_skill_the_bot_saved_with_a_way_to_open_or_undo_it() {
     assert_eq!(
         rt.state.screen,
         Screen::Settings(Page::Bot {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             section: BotSection::Skills,
         })
     );
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::LoadSkill {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             name: "release-notes".into(),
         })
     );
@@ -6676,11 +6823,11 @@ fn a_skill_note_asks_what_its_call_saved_and_asks_again_when_skills_change() {
             .count()
     };
     // The first event in asks for each note once.
-    let listed = rt.state.model.skills["default"].clone();
+    let listed = rt.state.model.skills[FIRST_BOT].clone();
     deliver(
         &mut rt,
         Event::Skills {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items: listed.clone(),
         },
     );
@@ -6690,7 +6837,7 @@ fn a_skill_note_asks_what_its_call_saved_and_asks_again_when_skills_change() {
     deliver(
         &mut rt,
         Event::Skills {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items: listed.clone(),
         },
     );
@@ -6705,7 +6852,7 @@ fn a_skill_note_asks_what_its_call_saved_and_asks_again_when_skills_change() {
     deliver(
         &mut rt,
         Event::Skills {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items,
         },
     );
@@ -6744,7 +6891,7 @@ fn a_self_update_that_saved_nothing_shows_no_note() {
     deliver(
         &mut rt,
         Event::BotHistory {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items: vec![],
         },
     );
@@ -6771,7 +6918,7 @@ fn a_bots_instructions_are_saved_with_its_profile_and_follow_the_host() {
         let Some(Command::SaveProfile { bot_id, update }) = rt.state.sent.last().cloned() else {
             panic!("no save was sent");
         };
-        assert_eq!(bot_id, "default");
+        assert_eq!(bot_id, FIRST_BOT);
         let sent = update.instructions.clone().expect("changed, so sent");
         assert!(sent.ends_with("- Launch T3 threads with automatic permissions."));
         // What was saved is shown, at its new revision.
@@ -6780,7 +6927,7 @@ fn a_bots_instructions_are_saved_with_its_profile_and_follow_the_host() {
             .model
             .bots
             .iter()
-            .find(|bot| bot.id == "default")
+            .find(|bot| bot.id == FIRST_BOT)
             .cloned()
             .expect("the default bot");
         saved.instructions = sent;
@@ -6790,7 +6937,7 @@ fn a_bots_instructions_are_saved_with_its_profile_and_follow_the_host() {
         // The bot adds a line itself: a clean form follows it.
         let mut bots = rt.state.model.bots.clone();
         for bot in &mut bots {
-            if bot.id == "default" {
+            if bot.id == FIRST_BOT {
                 *bot = saved.clone();
                 bot.instructions.push_str("\n- Never book before 9.");
                 bot.revision += 1;
@@ -6946,20 +7093,20 @@ fn a_quote_shows_inside_the_message_that_quotes() {
 #[test]
 fn work_items_are_listed_and_the_owner_changes_them() {
     let mut rt = render_sized(scenes::settings_account, false, (1280.0, 2000.0));
-    click(&mut rt, "rd-nav-default-work");
+    click(&mut rt, &format!("rd-nav-{FIRST_BOT}-work"));
     assert!(rt.state.sent.contains(&Command::LoadWork {
-        bot_id: "default".into()
+        bot_id: FIRST_BOT.into()
     }));
     // A job's item shows the job's prompt, so the jobs load too.
     assert!(rt.state.sent.contains(&Command::LoadJobs {
-        bot_id: "default".into()
+        bot_id: FIRST_BOT.into()
     }));
     assert!(screen_text(&rt).contains("Loading work…"));
     let lists = scenes::work_items();
     deliver(
         &mut rt,
         Event::Work {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             open: lists.open,
             closed: lists.closed,
         },
@@ -7001,7 +7148,7 @@ fn work_items_are_listed_and_the_owner_changes_them() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::ChangeWork {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: "w-1".into(),
             change: WorkChange {
                 status: Some(WorkStatus::Done),
@@ -7019,14 +7166,14 @@ fn work_items_are_listed_and_the_owner_changes_them() {
     deliver(
         &mut rt,
         Event::WorkSaved {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
         },
     );
     click(&mut rt, "rd-work-w-3-reopen");
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::ChangeWork {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: "w-3".into(),
             change: WorkChange {
                 status: Some(WorkStatus::Active),
@@ -7094,7 +7241,7 @@ fn a_jobs_item_shows_its_prompt_clamped_and_runs_the_job() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::ChangeJob {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: "job-1".into(),
             action: JobAction::Run,
         })
@@ -7112,7 +7259,7 @@ fn a_link_opens_its_item_even_when_folded() {
     deliver(
         &mut rt,
         Event::Work {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             open: lists.open,
             closed: lists.closed,
         },
@@ -7132,7 +7279,7 @@ fn a_future_work_status_displays_without_offering_a_status_change() {
     deliver(
         &mut rt,
         Event::Work {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             open: lists.open,
             closed: lists.closed,
         },
@@ -7175,7 +7322,7 @@ fn a_work_item_is_opened_and_edited_in_a_dialog() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::OpenWork {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             title: "Quarterly tax filing".into(),
             notes: "Receipts to the accountant.".into(),
             status: Some(WorkStatus::Deferred),
@@ -7185,7 +7332,7 @@ fn a_work_item_is_opened_and_edited_in_a_dialog() {
     deliver(
         &mut rt,
         Event::WorkSaved {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
         },
     );
     assert!(rt.find("rd-work-form").is_none());
@@ -7210,7 +7357,7 @@ fn a_work_item_is_opened_and_edited_in_a_dialog() {
     deliver(
         &mut rt,
         Event::WorkSaved {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
         },
     );
 
@@ -7232,7 +7379,7 @@ fn a_work_item_is_opened_and_edited_in_a_dialog() {
     deliver(
         &mut rt,
         Event::WorkSaved {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
         },
     );
 
@@ -7253,7 +7400,7 @@ fn a_work_item_is_opened_and_edited_in_a_dialog() {
 fn a_running_work_item_says_so_and_its_run_can_be_stopped() {
     let mut rt = render_sized(scenes::settings_work, false, (1280.0, 1400.0));
     rt.update(|ui, _| {
-        let lists = ui.model.work.get_mut("default").unwrap();
+        let lists = ui.model.work.get_mut(FIRST_BOT).unwrap();
         lists.open[0].run = Some(WorkRun {
             started_at: 1_794_650_000_000,
             turn_id: Some("t-9".into()),
@@ -7274,7 +7421,7 @@ fn a_running_work_item_says_so_and_its_run_can_be_stopped() {
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::CancelWork {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             id: "w-2".into(),
         })
     );
@@ -7448,7 +7595,7 @@ fn the_roster_counts_what_a_teammate_waits_on_and_opens_its_chat() {
         false,
     );
     assert!(screen_text(&rt).contains("Raphie needs you for 3 things"));
-    click(&mut rt, "rd-request-default");
+    click(&mut rt, &format!("rd-request-{FIRST_BOT}"));
     assert_eq!(
         rt.state.sent.last(),
         Some(&Command::SelectSession {
@@ -7540,7 +7687,7 @@ fn background_work_coming_back_reads_as_the_bot_s_message_with_its_tab() {
     assert_eq!(
         rt.state.screen,
         Screen::Settings(Page::Bot {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             section: BotSection::Work,
         })
     );

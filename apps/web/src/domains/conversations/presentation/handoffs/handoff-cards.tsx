@@ -51,11 +51,11 @@ export function useOpenSession() {
       ? navigate({
           to: "/sessions/$sessionId",
           params: { sessionId },
-          search: { bot: botId === "default" ? undefined : botId },
+          search: { bot: botId },
         })
       : navigate({
           to: "/",
-          search: { bot: botId === "default" ? undefined : botId },
+          search: { bot: botId },
         });
   };
 }

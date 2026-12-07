@@ -8,7 +8,7 @@
 use rune::{El, Icon, Tx, col, icon, row, text};
 
 use super::Look;
-use crate::avatar::bot_avatar;
+use crate::avatar::{RAPHIE_FACE, bot_avatar};
 use crate::icons;
 use crate::state::Ui;
 use crate::theme::{Theme, font};
@@ -48,7 +48,10 @@ const TWO_COLUMNS: f32 = 520.0;
 
 pub fn welcome(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
-    let bot_id = s.model.selected_bot().map_or("default", |b| b.id.as_str());
+    let bot_id = s
+        .model
+        .selected_bot()
+        .map_or(RAPHIE_FACE, |b| b.id.as_str());
     // The pane beside the roster, less its padding, up to the jobs' width.
     let pane = s.main_width();
     let room = (pane - 64.0).clamp(0.0, 560.0);

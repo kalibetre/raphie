@@ -3,6 +3,15 @@ import { QueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api-client";
 import { redirectToSignIn, sessionEnded } from "./session";
 
+/** Routes of the install as a whole, which belong to no bot. */
+const INSTALL_PATHS = [
+  "/api/bots",
+  "/api/web/",
+  "/api/owner",
+  "/api/install",
+  "/api/diagnostics/",
+];
+
 /** A retired workspace can never issue commands against a newly selected backend. */
 export class BackendWorkspace {
   readonly queries = new QueryClient({
@@ -11,21 +20,18 @@ export class BackendWorkspace {
   private readonly lifetime = new AbortController();
   private readonly observations = new Set<() => void>();
 
+  /** The bot this workspace speaks for; none for the install as a whole. */
   readonly botId: string;
 
   constructor(
     readonly url: string,
-    botId = "default",
+    botId = "",
   ) {
     this.botId = botId;
   }
 
   private scopedPath(path: string) {
-    if (
-      this.botId === "default" ||
-      path.startsWith("/api/bots") ||
-      path.startsWith("/api/web/")
-    )
+    if (!this.botId || INSTALL_PATHS.some((prefix) => path.startsWith(prefix)))
       return path;
     if (!path.startsWith("/api/"))
       throw new Error("Bot requests must use the runtime API.");
@@ -135,7 +141,7 @@ export class BackendWorkspace {
   }
 
   draftKey(sessionId?: string) {
-    const bot = this.botId === "default" ? "" : `bot:${this.botId}:`;
+    const bot = `bot:${this.botId}:`;
     return `raphie:draft:${encodeURIComponent(this.url)}:${bot}${sessionId ?? "new"}`;
   }
 

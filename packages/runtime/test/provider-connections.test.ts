@@ -224,7 +224,6 @@ test("legacy saved connections keep session identity and removed connections sta
     });
     assert.equal((await settings.read()).connections.length, 0);
     assert.equal(settings.model, undefined);
-    assert.equal(settings.telemetryEnabled, false);
   } finally {
     settings.close();
     await rm(directory, { recursive: true, force: true });

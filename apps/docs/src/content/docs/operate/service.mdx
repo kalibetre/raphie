@@ -189,6 +189,8 @@ On macOS, expect a Keychain prompt after each update. macOS ties the saved crede
 
 Stop a foreground `raphie start --foreground` yourself before updating. On Linux, keep the same `XDG_DATA_HOME` you installed with; the installer refuses to guess a changed data location.
 
+If your first bot still keeps its stores at the top of the data directory, close its open handoffs before you update; the update moves it into its own folder. See [upgrading an install with a top-level bot](/operate/backup-and-recovery/#upgrading-an-install-with-a-top-level-bot).
+
 :::caution
 Updates can migrate databases one way. Never run older binaries against data a newer version has opened. To roll back, restore the backup taken before the update together with its matching binaries; see [backup and recovery](/operate/backup-and-recovery/#restore).
 :::

@@ -51,7 +51,7 @@ function useOpenSettings() {
     void navigate({
       to: "/",
       search: {
-        bot: workspace.botId === "default" ? undefined : workspace.botId,
+        bot: workspace.botId,
         view: "settings",
         section,
         skill,

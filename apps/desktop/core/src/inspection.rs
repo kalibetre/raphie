@@ -11,15 +11,15 @@ use crate::contracts::{ActivityEvent, DiagnosticSpan, TraceDiagnostics};
 /// others.
 pub const TRACE_WINDOWS: [u8; 3] = [1, 6, 24];
 
-/// The traces on screen, for one bot and one time window.
+/// The traces on screen, for one time window. One trace store serves the
+/// whole install, so no bot is named.
 ///
-/// Answers name the bot and window they are for, so one that arrives after
-/// the owner chose another window is dropped.
+/// Answers name the window they are for, so one that arrives after the
+/// owner chose another window is dropped.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TraceView {
-    /// The bot and window (in hours) being shown; `None` until the page is
-    /// opened.
-    pub shown: Option<(String, u8)>,
+    /// The window (in hours) being shown; `None` until the page is opened.
+    pub shown: Option<u8>,
     /// What the runtime answered; `None` until it has.
     pub data: Option<TraceDiagnostics>,
     pub loading: bool,
@@ -29,35 +29,28 @@ pub struct TraceView {
 }
 
 impl TraceView {
-    /// A load for `bot_id`'s last `hours` hours is starting. Another bot
-    /// or window empties the list; the same one keeps it until the answer.
-    pub fn open(&mut self, bot_id: &str, hours: u8) {
-        if !self.shows(bot_id, hours) {
+    /// A load for the last `hours` hours is starting. Another window
+    /// empties the list; the same one keeps it until the answer.
+    pub fn open(&mut self, hours: u8) {
+        if self.shown != Some(hours) {
             *self = TraceView {
-                shown: Some((bot_id.to_owned(), hours)),
+                shown: Some(hours),
                 ..TraceView::default()
             };
         }
         self.loading = true;
     }
 
-    fn shows(&self, bot_id: &str, hours: u8) -> bool {
-        // `as_ref` borrows the pair inside the `Option` to compare it.
-        self.shown
-            .as_ref()
-            .is_some_and(|(bot, window)| bot == bot_id && *window == hours)
-    }
-
-    pub fn loaded(&mut self, bot_id: &str, hours: u8, data: TraceDiagnostics) {
-        if self.shows(bot_id, hours) {
+    pub fn loaded(&mut self, hours: u8, data: TraceDiagnostics) {
+        if self.shown == Some(hours) {
             self.loading = false;
             self.failed = false;
             self.data = Some(data);
         }
     }
 
-    pub fn load_failed(&mut self, bot_id: &str, hours: u8) {
-        if self.shows(bot_id, hours) {
+    pub fn load_failed(&mut self, hours: u8) {
+        if self.shown == Some(hours) {
             self.loading = false;
             self.failed = true;
         }
@@ -189,18 +182,18 @@ mod tests {
     #[test]
     fn an_answer_for_another_window_is_dropped() {
         let mut view = TraceView::default();
-        view.open("default", 1);
-        view.open("default", 6);
-        view.loaded("default", 1, traces());
+        view.open(1);
+        view.open(6);
+        view.loaded(1, traces());
         assert!(view.data.is_none() && view.loading);
-        view.loaded("default", 6, traces());
+        view.loaded(6, traces());
         assert!(view.data.is_some() && !view.loading);
         // A refresh keeps the traces; a failure keeps them and says so.
-        view.open("default", 6);
+        view.open(6);
         assert!(view.data.is_some());
-        view.load_failed("default", 6);
+        view.load_failed(6);
         assert!(view.failed && view.data.is_some());
-        view.loaded("default", 6, traces());
+        view.loaded(6, traces());
         assert!(!view.failed);
     }
 

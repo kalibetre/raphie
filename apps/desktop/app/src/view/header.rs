@@ -7,7 +7,7 @@
 use rune::{Align, El, row, text};
 
 use super::Look;
-use crate::avatar::bot_avatar;
+use crate::avatar::{RAPHIE_FACE, bot_avatar};
 use crate::icons;
 use crate::state::Ui;
 use crate::theme::font;
@@ -17,7 +17,7 @@ pub fn header(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
     let model = &s.model;
     let bot = model.selected_bot();
-    let bot_id = bot.map_or("default", |b| b.id.as_str());
+    let bot_id = bot.map_or(RAPHIE_FACE, |b| b.id.as_str());
     // The chat is named by its bot alone; any other session by its title.
     let title = model
         .conversation

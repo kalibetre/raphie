@@ -109,7 +109,7 @@ pub struct Host {
     pub job_runs: Vec<Value>,
     /// Each named bot's conversations, as its sessions page lists them.
     pub bot_sessions: HashMap<String, Vec<Value>>,
-    /// Each bot's undismissed job runs ("default" for the default bot).
+    /// Each bot's undismissed job runs.
     pub job_updates: HashMap<String, Vec<Value>>,
     /// Answer job update requests with a failure.
     pub job_updates_down: bool,
@@ -199,7 +199,11 @@ impl FakeHost {
             observation: watch::channel(observation_json(&[], None, "idle")).0,
             sessions: watch::channel(sessions_json(&["s-1"])).0,
         };
-        let app = router(fake.clone());
+        // Routes are matched after the first bot's prefix comes off; see
+        // `first_bot_routes`.
+        let app = Router::new()
+            .fallback_service(router(fake.clone()))
+            .layer(axum::middleware::map_request(first_bot_routes));
         runtime.spawn(async move { axum::serve(listener, app).await.unwrap() });
         FakeHost {
             origin: Origin::parse(&origin).unwrap(),
@@ -221,6 +225,41 @@ impl FakeHost {
                 .collect()
         })
     }
+}
+
+/// The first bot's id: a UUID, as every bot's is.
+pub const FIRST_BOT: &str = "6f1c2a9e-0b7d-4c3e-9a51-2d8e4f6b7c10";
+
+/// The runtime serves every bot under `/api/bots/<id>/`. The fake's
+/// handlers know the first bot by unprefixed paths, so its prefix comes off
+/// here, and an unprefixed bot route, which the runtime no longer serves,
+/// is not found. Install routes stay unprefixed.
+async fn first_bot_routes(
+    mut request: axum::extract::Request,
+) -> Result<axum::extract::Request, StatusCode> {
+    let uri = request.uri().clone();
+    let path = uri.path();
+    let prefix = format!("/api/bots/{FIRST_BOT}/");
+    if let Some(rest) = path.strip_prefix(&prefix) {
+        // Its own profile and history are bot routes in the runtime too.
+        if !matches!(rest.split('/').next(), Some("profile" | "history")) {
+            let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+            *request.uri_mut() = format!("/api/{rest}{query}").parse().unwrap();
+        }
+        return Ok(request);
+    }
+    let install = [
+        "/api/auth/",
+        "/api/runtime",
+        "/api/bots",
+        "/api/owner",
+        "/api/diagnostics/",
+        "/api/install",
+    ];
+    if path.starts_with("/api/") && !install.iter().any(|route| path.starts_with(route)) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(request)
 }
 
 fn router(fake: Fake) -> Router {
@@ -282,6 +321,7 @@ fn router(fake: Fake) -> Router {
         .route("/api/workspace", get(sandbox))
         .route("/api/workspace/settings", post(save_sandbox))
         .route("/api/diagnostics/traces", get(traces))
+        .route("/api/install", get(install).post(set_install))
         .route("/api/inspection/activity", get(bot_activity))
         .route("/api/jobs", get(jobs).post(add_job))
         .route("/api/handoffs", get(handoffs))
@@ -582,12 +622,13 @@ async fn job_runs(State(fake): State<Fake>, uri: axum::http::Uri, headers: Heade
     Json(json!({ "items": items, "next": next })).into_response()
 }
 
-/// The bot a request is for: the `/api/bots/<id>/` prefix, or the default.
+/// The bot a request is for: the `/api/bots/<id>/` prefix, or the first
+/// bot, whose prefix `first_bot_routes` took off.
 fn bot_of(uri: &axum::http::Uri) -> String {
     uri.path()
         .strip_prefix("/api/bots/")
         .and_then(|rest| rest.split('/').next())
-        .unwrap_or("default")
+        .unwrap_or(FIRST_BOT)
         .to_owned()
 }
 
@@ -1302,7 +1343,7 @@ async fn add_mcp(
         let waiting = http && body.get("token").is_none();
         let id = format!("mcp-{}", host.mcp.len() + 1);
         let mut item = json!({
-            "source": "saved", "id": id, "name": body["name"],
+            "id": id, "name": body["name"],
             "transport": body["transport"], "address": address,
             "enabled": true, "connected": !waiting,
             "toolCount": if waiting { 0 } else { 3 },
@@ -1352,7 +1393,6 @@ async fn change_mcp(
                 host.mcp[index]["enabled"] = json!(true);
                 host.mcp[index]["connected"] = json!(true);
             }
-            Some("import") => host.mcp[index]["source"] = json!("saved"),
             _ => {}
         }
     }
@@ -1615,7 +1655,7 @@ async fn bots(State(fake): State<Fake>, headers: HeaderMap) -> Response {
 fn bot_list(host: &Host) -> Vec<Value> {
     let revision = host.profile_revision.max(1);
     let mut items = vec![
-        json!({ "id": "default", "name": "Raphie", "description": "", "personality": "", "color": null,
+        json!({ "id": FIRST_BOT, "name": "Raphie", "description": "", "personality": "", "color": null,
                 "revision": 1, "createdAt": 1, "updatedAt": 1 }),
         json!({ "id": "b-research", "name": "Research", "description": "Reads papers",
                 "personality": "Be brief.", "revision": revision, "createdAt": 2, "updatedAt": 2 }),
@@ -1659,7 +1699,7 @@ async fn create_bot(
 }
 
 /// Deletes a bot if the confirmation names it as it is now, as the
-/// runtime does; the default bot cannot be deleted.
+/// runtime does, the last one included.
 async fn delete_bot(
     State(fake): State<Fake>,
     Path(id): Path<String>,
@@ -1675,16 +1715,8 @@ async fn delete_bot(
     let refused = |status: StatusCode, message: &str| {
         (status, Json(json!({ "error": message }))).into_response()
     };
-    if id == "default" {
-        return refused(
-            StatusCode::BAD_REQUEST,
-            "The default bot cannot be deleted.",
-        );
-    }
-    let Some(bot) = bot_list(&host)
-        .into_iter()
-        .find(|bot| bot["id"] == id.as_str())
-    else {
+    let bots = bot_list(&host);
+    let Some(bot) = bots.into_iter().find(|bot| bot["id"] == id.as_str()) else {
         return refused(StatusCode::NOT_FOUND, "Bot not found.");
     };
     if bot["name"] != body["name"] || bot["revision"] != body["revision"] {
@@ -1753,7 +1785,7 @@ fn settings_json(fake: &Fake) -> Value {
         })
     };
     json!({
-        "telemetryEnabled": !fake.host.lock().unwrap().telemetry_off, "provider": connection, "providerEnabled": true,
+        "provider": connection, "providerEnabled": true,
         "credentialSource": "saved", "modelId": model,
         "providers": [{ "id": "openrouter", "name": "OpenRouter" }],
         "connections": connections_json(fake),
@@ -1833,6 +1865,34 @@ async fn settings(State(fake): State<Fake>, uri: axum::http::Uri, headers: Heade
     Json(settings_json(&fake)).into_response()
 }
 
+/// The install's own settings: only the telemetry switch.
+fn install_json(fake: &Fake) -> Value {
+    json!({ "telemetryEnabled": !fake.host.lock().unwrap().telemetry_off })
+}
+
+async fn install(State(fake): State<Fake>, headers: HeaderMap) -> Response {
+    record(&fake, "GET", "/api/install".into(), &headers);
+    if let Some(denied) = refuse(&fake, &headers) {
+        return denied;
+    }
+    Json(install_json(&fake)).into_response()
+}
+
+async fn set_install(
+    State(fake): State<Fake>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    record(&fake, "POST", "/api/install".into(), &headers);
+    if let Some(denied) = refuse(&fake, &headers) {
+        return denied;
+    }
+    if let Some(enabled) = body["telemetryEnabled"].as_bool() {
+        fake.host.lock().unwrap().telemetry_off = !enabled;
+    }
+    Json(install_json(&fake)).into_response()
+}
+
 async fn set_default_model(
     State(fake): State<Fake>,
     uri: axum::http::Uri,
@@ -1842,11 +1902,6 @@ async fn set_default_model(
     record(&fake, "POST", uri.path().to_owned(), &headers);
     if let Some(denied) = refuse(&fake, &headers) {
         return denied;
-    }
-    // The same route also switches trace collection.
-    if let Some(enabled) = body["telemetryEnabled"].as_bool() {
-        fake.host.lock().unwrap().telemetry_off = !enabled;
-        return Json(settings_json(&fake)).into_response();
     }
     let (Some(model), Some(connection)) = (body["modelId"].as_str(), body["connectionId"].as_str())
     else {

@@ -46,9 +46,9 @@ test("a bot's own instructions start empty and its change is a revision", async 
   const directory = await mkdtemp(join(tmpdir(), "raphie-instructions-"));
   const store = new BotProfileStore(join(directory, "bots.sqlite"));
   try {
-    const before = store.read("default");
+    const before = store.seedFirst()!;
     expect(before.instructions).toBe("");
-    const saved = store.updateInstructions("default", " Calendar: Executor. ");
+    const saved = store.updateInstructions(before.id, " Calendar: Executor. ");
     expect(saved).toMatchObject({
       instructions: "Calendar: Executor.",
       changedBy: "bot",
@@ -56,7 +56,7 @@ test("a bot's own instructions start empty and its change is a revision", async 
     });
     // The same text again saves nothing.
     expect(
-      store.updateInstructions("default", "Calendar: Executor.").revision,
+      store.updateInstructions(before.id, "Calendar: Executor.").revision,
     ).toBe(saved.revision);
   } finally {
     store.close();
@@ -167,12 +167,14 @@ test("a bot's standing rules move to the top of its instructions, once; the owne
 
   const directory = await mkdtemp(join(tmpdir(), "raphie-instructions-"));
   const path = join(directory, "bots.sqlite");
-  new BotProfileStore(path).close();
+  const seeded = new BotProfileStore(path);
+  const { id } = seeded.seedFirst()!;
+  seeded.close();
   // As an older runtime left them: rules beside the profile and the owner.
   const db = new Database(path);
   db.query(
-    "UPDATE bot_profiles SET value=json_set(value,'$.rules',json('[\"Link every source.\"]')) WHERE id='default'",
-  ).run();
+    "UPDATE bot_profiles SET value=json_set(value,'$.rules',json('[\"Link every source.\"]')) WHERE id=?",
+  ).run(id);
   db.query("INSERT INTO owner_profile(id,value) VALUES(1,?)").run(
     JSON.stringify({
       ...owner,
@@ -184,7 +186,7 @@ test("a bot's standing rules move to the top of its instructions, once; the owne
   for (let open = 0; open < 2; open++) {
     const store = new BotProfileStore(path);
     try {
-      expect(store.read("default").instructions).toBe(
+      expect(store.read(id).instructions).toBe(
         "## Rules\n- Link every source.",
       );
       expect(store.owner()).toEqual({

@@ -60,23 +60,18 @@ test("sandbox defaults need no existing-data migration; settings survive reopen 
 
 test("sandbox HTTP validates owner edits, requires container acknowledgement and isolates bots and revisions", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-sandbox-http-"));
-  const gateway = await Gateway.open({ directory, deferResume: true });
-  const host = await BotHost.open(
-    directory,
-    { gateway },
-    async (botId, path) => {
-      const bot = await Gateway.open({
-        directory: path,
-        botId,
-        deferResume: true,
-      });
-      return { gateway: bot, close: () => bot.close() };
-    },
-  );
-  const server = await startServer(gateway, { port: 0, bots: host });
-  const read = (base = "/api/workspace") =>
-    fetch(server.url + base).then((r) => r.json());
-  const save = (input: unknown, base = "/api/workspace", headers = {}) =>
+  const host = await BotHost.open(directory, async (botId, path) => {
+    const bot = await Gateway.open({
+      directory: path,
+      botId,
+      deferResume: true,
+    });
+    return { gateway: bot, close: () => bot.close() };
+  });
+  const server = await startServer(host, { port: 0 });
+  const first = `/api/bots/${host.list()[0]!.id}/workspace`;
+  const read = (base = first) => fetch(server.url + base).then((r) => r.json());
+  const save = (input: unknown, base = first, headers = {}) =>
     fetch(server.url + base + "/settings", {
       method: "POST",
       headers: {
@@ -123,7 +118,7 @@ test("sandbox HTTP validates owner edits, requires container acknowledgement and
     expect((await read()).settings).toEqual(defaults);
     expect(
       (
-        await save(defaults, "/api/workspace", {
+        await save(defaults, first, {
           origin: "https://foreign.example",
         })
       ).status,
@@ -158,13 +153,11 @@ test("sandbox HTTP validates owner edits, requires container acknowledgement and
     expect((await save(defaults, "/api/bots/missing/workspace")).status).toBe(
       404,
     );
-    expect((await read("/api/bots/default/workspace")).settings).toEqual(
-      (await read()).settings,
-    );
+    // No bot is served without its id.
+    expect((await fetch(`${server.url}/api/workspace`)).status).toBe(404);
   } finally {
     await server.close();
     await host.close();
-    await gateway.close();
     await rm(directory, { recursive: true, force: true });
   }
 });

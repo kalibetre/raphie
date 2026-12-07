@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
+import { BotHost } from "../src/bootstrap/bot-host.ts";
 import { startServer } from "../src/bootstrap/http-server.ts";
 import { decodeOtlpSpans } from "../src/domains/diagnostics/infrastructure/otlp-spans.ts";
 import {
@@ -88,28 +89,41 @@ test("the trace store keeps a span's bot id and still drops unknown attributes",
 test("a request is traced under the bot its route addresses, and trace polls are never traced", async () => {
   const { spans, telemetry } = recorder();
   const directory = await mkdtemp(join(tmpdir(), "raphie-bot-telemetry-"));
-  const app = await Gateway.open({
-    directory,
-    ...chatModel({}),
-    telemetry: botTelemetry(telemetry, "default"),
+  const host = await BotHost.open(directory, async (botId, path) => {
+    const gateway = await Gateway.open({
+      directory: path,
+      botId,
+      deferResume: true,
+      ...chatModel({}),
+      telemetry: botTelemetry(telemetry, botId),
+    });
+    return { gateway, close: () => gateway.close() };
   });
-  const http = await startServer(app, { port: 0 });
+  const http = await startServer(host, { port: 0, telemetry });
   try {
+    const first = host.list()[0]!.id;
+    const research = await host.create({
+      name: "Research",
+      description: "",
+      personality: "",
+    });
     const requests = () =>
       spans
         .filter((span) => span.name === "http.request")
         .map((span) => span.attributes["bot.id"]);
-    await fetch(`${http.url}/api/sessions`);
-    await fetch(`${http.url}/api/bots/research/sessions`);
-    assert.deepEqual(requests(), ["default", "research"]);
-    // Polling Diagnostics must not fill it with its own requests, through
-    // the default routes or a bot's.
-    await fetch(`${http.url}/api/diagnostics/traces?hours=1`);
-    await fetch(`${http.url}/api/bots/default/diagnostics/traces?hours=1`);
+    await fetch(`${http.url}/api/bots/${first}/sessions`);
+    await fetch(`${http.url}/api/bots/${research.id}/sessions`);
+    assert.deepEqual(requests(), [first, research.id]);
+    // Polling Diagnostics, which the whole install shares, must not fill
+    // it with its own requests.
+    assert.equal(
+      (await fetch(`${http.url}/api/diagnostics/traces?hours=1`)).status,
+      200,
+    );
     assert.equal(requests().length, 2);
   } finally {
     await http.close();
-    await app.close();
+    await host.close();
     await rm(directory, { recursive: true, force: true });
   }
 });

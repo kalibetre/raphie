@@ -188,17 +188,20 @@ async function twoBots(
 ) {
   const directory = await mkdtemp(join(tmpdir(), "raphie-handoff-bots-"));
   const keyStore = memoryCredentialKeyStore();
+  // The first bot, which the host opens before any other, hands off.
+  let chiefId: string | undefined;
   const openHost = async (options: Parameters<typeof chatModel>[0]) => {
     const open = async (botId: string, path: string) => {
+      chiefId ??= botId;
       const gateway = await Gateway.open({
         directory: path,
         botId,
         deferResume: true,
-        // The default bot hands off; the other bot is configured by the test.
+        // The first bot hands off; the other bot is configured by the test.
         // The test's own object is kept, so it can change the chief's next
         // tool call between turns.
         ...chatModel(
-          botId === "default"
+          botId === chiefId
             ? Object.assign(chief, {
                 tool: chief.tool ?? {
                   name: "handoff_create",
@@ -214,10 +217,7 @@ async function twoBots(
       });
       return { gateway, close: () => gateway.close() };
     };
-    return BotHost.open(directory, await open("default", directory), open, {
-      keyStore,
-      handoffPollMs: 20,
-    });
+    return BotHost.open(directory, open, { keyStore, handoffPollMs: 20 });
   };
   let host = await openHost(research);
   const bot = await host.create({
@@ -225,21 +225,23 @@ async function twoBots(
     description: "Study sources carefully.",
     personality: "Cite sources.",
   });
+  const first = chiefId!;
   const app = {
     host,
     research: bot,
-    chief: host.runtime("default"),
-    handoffs: host.runtime("default").handoffs!,
-    actor: host.runtime("default").gateway.actors.establish("web"),
+    chiefId: first,
+    chief: host.runtime(first),
+    handoffs: host.runtime(first).handoffs!,
+    actor: host.runtime(first).gateway.actors.establish("web"),
     /** Restarts every bot, the other one now with `options`. */
     restart: async (options: Parameters<typeof chatModel>[0] = {}) => {
       await host.close();
       host = await openHost(options);
       Object.assign(app, {
         host,
-        chief: host.runtime("default"),
-        handoffs: host.runtime("default").handoffs!,
-        actor: host.runtime("default").gateway.actors.establish("web"),
+        chief: host.runtime(first),
+        handoffs: host.runtime(first).handoffs!,
+        actor: host.runtime(first).gateway.actors.establish("web"),
       });
     },
     close: async () => {
@@ -251,7 +253,8 @@ async function twoBots(
 }
 
 test("a bot hands a task to another bot and the result returns to the session it came from", async () => {
-  const { host, research, chief, handoffs, actor, close } = await twoBots();
+  const { host, research, chiefId, chief, handoffs, actor, close } =
+    await twoBots();
   try {
     // Every other bot, including one created after this bot opened.
     expect(handoffs.targets()).toEqual([{ id: research.id, name: "Research" }]);
@@ -260,7 +263,7 @@ test("a bot hands a task to another bot and the result returns to the session it
         .runtime(research.id)
         .handoffs!.targets()
         .map((peer) => peer.id),
-    ).toEqual(["default"]);
+    ).toEqual([chiefId]);
 
     const owner = await chief.gateway.sessions.submit(actor, {
       eventId: "owner-1",
@@ -282,7 +285,7 @@ test("a bot hands a task to another bot and the result returns to the session it
     const received = await recipient.chats.state();
     expect(received.conversations).toHaveLength(1);
     expect(received.conversations[0].handedOffBy).toEqual({
-      id: "default",
+      id: chiefId,
       name: expect.any(String),
       // Where "Open" goes back to: the conversation that handed it off.
       sessionId: owner.sessionId,
@@ -295,7 +298,7 @@ test("a bot hands a task to another bot and the result returns to the session it
     expect(handoff.requests[0].fromTurnId).toBe(owner.id);
     expect(received.turns[0].handoff).toMatchObject({
       kind: "task",
-      bot: { id: "default" },
+      bot: { id: chiefId },
       title: "Compare memory backends",
     });
     expect(received.turns[0].answer).toContain("Compare Hindsight and Honcho.");
@@ -362,7 +365,7 @@ test("a bot hands a task to another bot and the result returns to the session it
           transcript(bot: string, session: string): Promise<unknown>;
         };
       }
-    ).peers("default");
+    ).peers(chiefId);
     expect(await peers.transcript(research.id, own.sessionId)).toBeUndefined();
     expect(await peers.transcript(research.id, handoff.toSessionId!)).toEqual(
       turns,
@@ -435,10 +438,8 @@ test("a handoff waiting on the other bot survives a restart of both", async () =
 test("the owner sees which bots a bot can hand off to and its handoffs, and cancels one over HTTP", async () => {
   const held = Promise.withResolvers<void>();
   const app = await twoBots({ pause: held.promise });
-  const server = await startServer(app.chief.gateway, {
-    port: 0,
-    bots: app.host,
-  });
+  const server = await startServer(app.host, { port: 0 });
+  const chief = `/api/bots/${app.chiefId}`;
   const call = (method: string, path: string, body?: unknown) =>
     fetch(server.url + path, {
       method,
@@ -450,13 +451,13 @@ test("the owner sees which bots a bot can hand off to and its handoffs, and canc
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   try {
-    expect(await (await call("GET", "/api/handoffs")).json()).toEqual({
+    expect(await (await call("GET", `${chief}/handoffs`)).json()).toEqual({
       targets: [{ id: app.research.id, name: "Research" }],
       items: [],
     });
     expect(
       await (await call("GET", `/api/bots/${app.research.id}/handoffs`)).json(),
-    ).toEqual({ targets: [{ id: "default", name: "Raphie" }], items: [] });
+    ).toEqual({ targets: [{ id: app.chiefId, name: "Raphie" }], items: [] });
 
     await app.chief.gateway.sessions.submit(app.actor, {
       eventId: "owner-1",
@@ -465,7 +466,9 @@ test("the owner sees which bots a bot can hand off to and its handoffs, and canc
     await until(
       async () => !!(await app.handoffs.read())[0]?.requests[0]?.turnId,
     );
-    const { items } = (await (await call("GET", "/api/handoffs")).json()) as {
+    const { items } = (await (
+      await call("GET", `${chief}/handoffs`)
+    ).json()) as {
       items: { id: string; status: string; toSessionId: string }[];
     };
     expect(items).toHaveLength(1);
@@ -478,11 +481,11 @@ test("the owner sees which bots a bot can hand off to and its handoffs, and canc
     ).json()) as { items: { id: string; handedOffBy?: unknown }[] };
     expect(sessions.items[0]).toMatchObject({
       id: items[0].toSessionId,
-      handedOffBy: { id: "default" },
+      handedOffBy: { id: app.chiefId },
     });
 
     expect(
-      (await call("POST", `/api/handoffs/${items[0].id}/cancel`)).status,
+      (await call("POST", `${chief}/handoffs/${items[0].id}/cancel`)).status,
     ).toBe(200);
     await until(
       async () => (await app.handoffs.read())[0]?.status === "cancelled",
@@ -500,7 +503,7 @@ test("the owner sees which bots a bot can hand off to and its handoffs, and canc
       "The owner cancelled the task before Research finished.",
     );
     expect(
-      (await call("POST", `/api/handoffs/${items[0].id}/cancel`)).status,
+      (await call("POST", `${chief}/handoffs/${items[0].id}/cancel`)).status,
     ).toBe(409);
   } finally {
     held.resolve();

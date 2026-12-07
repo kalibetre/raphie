@@ -69,11 +69,10 @@ pub fn profile(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El 
     let mut groups = vec![identity, personality, own_instructions(s, t), replies(s, t)];
     groups.extend(self_updates(s, t));
     groups.push(history);
-    // The default bot stays: the runtime refuses to delete it.
-    if bot.id != "default" {
-        groups.push(delete_section(s, bot, t));
-        delete_dialog(s, bot, look, overlays);
-    }
+    // Any bot can be deleted, the last one too: onboarding then makes the
+    // next.
+    groups.push(delete_section(s, bot, t));
+    delete_dialog(s, bot, look, overlays);
     page(
         "rd-page-profile",
         "Profile",

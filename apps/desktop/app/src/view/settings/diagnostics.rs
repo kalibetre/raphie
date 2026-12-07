@@ -1,7 +1,7 @@
 //! Settings → Diagnostics: the switch that collects diagnostic traces, and
 //! the recent traces themselves. An app-wide page, beside Account and
-//! Appearance: trace collection is one setting of the runtime and its
-//! trace store is shared by every bot.
+//! Appearance: trace collection is one of the install's own settings,
+//! which belong to no bot, and its trace store is shared by every bot.
 //!
 //! Mirrors `telemetry-settings.tsx` and `diagnostics.tsx`. The traces and
 //! the filter's rule are in the core (`raphie_core::inspection`).
@@ -18,7 +18,7 @@ use super::inspect::{Entry, empty, entry, filter_box, heading, meta};
 use super::parts::{Scope, group, page, setting};
 use crate::format::{iso_utc, time_seconds};
 use crate::icons;
-use crate::state::{BACKEND, Ui};
+use crate::state::Ui;
 use crate::theme::{Theme, font};
 use crate::view::Look;
 use crate::widgets::{Kind, Size, button, icon_button, pressable, switch};
@@ -30,20 +30,16 @@ pub fn diagnostics(s: &Ui, look: &Look) -> El {
         "Diagnostics",
         "Timings and failures from every bot’s runs. Nothing leaves this backend.",
         Scope::App,
-        vec![telemetry(s, BACKEND, t), traces(s, t)],
+        vec![telemetry(s, t), traces(s, t)],
         look,
     )
 }
 
 /// "Telemetry": the switch, what it does, and whether it is on.
-fn telemetry(s: &Ui, bot_id: &str, t: &Theme) -> El {
-    let settings = s.model.settings.get(bot_id);
+fn telemetry(s: &Ui, t: &Theme) -> El {
+    let settings = s.model.install.as_ref();
     let enabled = settings.is_some_and(|settings| settings.telemetry_enabled);
-    let failed = s
-        .model
-        .settings_error
-        .as_ref()
-        .is_some_and(|(bot, _)| bot == bot_id);
+    let failed = s.model.install_failed;
     let note = |content: &str| {
         text(content)
             .font(font(12.5, 400.0))
@@ -67,16 +63,13 @@ fn telemetry(s: &Ui, bot_id: &str, t: &Theme) -> El {
         ))
         .child(note(&state).key("rd-telemetry-state"));
     if failed && settings.is_none() {
-        let bot_id = bot_id.to_owned();
         form = form.child(
             pressable(
                 button(t, Kind::Outline, Size::Regular, None, "Retry").key("rd-telemetry-retry"),
                 true,
-                move |s: &mut Ui| {
-                    s.model.settings_error = None;
-                    s.command(Command::LoadSettings {
-                        bot_id: bot_id.clone(),
-                    });
+                |s: &mut Ui| {
+                    s.model.install_failed = false;
+                    s.command(Command::LoadInstall);
                 },
             )
             .self_start(),

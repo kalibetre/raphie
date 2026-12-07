@@ -1,8 +1,9 @@
-/** Keep the original four families as preferences; resolve collisions across the roster. */
-const preferredTone = (id: string) =>
-  id === "default"
-    ? 0
-    : id.split("").reduce((sum, c) => sum + c.charCodeAt(0), 0) % 4;
+/**
+ * Keep the original four families as preferences; resolve collisions across
+ * the roster. The first bot is always Sage.
+ */
+const preferredTone = (id: string, first: boolean) =>
+  first ? 0 : id.split("").reduce((sum, c) => sum + c.charCodeAt(0), 0) % 4;
 
 export const botPalette = [
   { name: "Sage", color: "#b5c99b" },
@@ -24,18 +25,19 @@ export function botTones(
 ) {
   const tones = new Map<string, number>();
   const usage = Array<number>(botToneCount).fill(0);
-  for (const id of ["default", ...ids]) {
+  for (const [index, id] of ids.entries()) {
     if (tones.has(id)) continue;
+    const first = index === 0;
     const chosen = custom.get(id)?.toLowerCase();
     if (chosen) {
-      const index = botPalette.findIndex((entry) => entry.color === chosen);
-      tones.set(id, index < 0 ? preferredTone(id) : index);
-      if (index >= 0) usage[index]++;
+      const picked = botPalette.findIndex((entry) => entry.color === chosen);
+      tones.set(id, picked < 0 ? preferredTone(id, first) : picked);
+      if (picked >= 0) usage[picked]++;
       continue;
     }
-    const preferred = preferredTone(id);
+    const preferred = preferredTone(id, first);
     let tone = preferred;
-    for (let offset = 1; id !== "default" && offset < botToneCount; offset++) {
+    for (let offset = 1; !first && offset < botToneCount; offset++) {
       const candidate = (preferred + offset) % botToneCount;
       if (usage[candidate] < usage[tone]) tone = candidate;
     }

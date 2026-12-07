@@ -34,7 +34,7 @@ use crate::contracts::{
     SessionSummary, SessionTurn, SubmitMessage, TelegramPairingCode, TestConnectionBody,
     UnpairTelegramBody, UpdateBotProfile,
 };
-use crate::contracts::{ActivityEvent, TelemetryBody, TraceDiagnostics};
+use crate::contracts::{ActivityEvent, InstallSettings, TelemetryBody, TraceDiagnostics};
 use crate::contracts::{AnswerSignInBody, ProviderSignIn, StartSignInBody};
 use crate::contracts::{ApprovalMode, ApprovalModeBody};
 use crate::contracts::{BotHistory, BotRevision, DeleteBotBody, NewBot};
@@ -103,15 +103,11 @@ pub enum ChannelAnswer {
     Home(ChannelHomeSettings),
 }
 
-/// The path for one bot's API. The default bot keeps the unprefixed routes,
-/// as the web workspace does; other bots live under `/api/bots/<id>/`.
+/// The path for one bot's API: every bot lives under `/api/bots/<id>/`.
+/// Routes that belong to no bot, such as traces, stay at `/api/`.
 pub fn bot_path(bot_id: &str, path: &str) -> String {
     debug_assert!(path.starts_with("/api/"), "bot paths are API paths: {path}");
-    if bot_id == "default" {
-        path.to_owned()
-    } else {
-        format!("/api/bots/{}/{}", encode(bot_id), &path["/api/".len()..])
-    }
+    format!("/api/bots/{}/{}", encode(bot_id), &path["/api/".len()..])
 }
 
 /// The path of one connection's route: `suffix` is "", "/remove" or "/test".
@@ -619,10 +615,11 @@ impl ApiClient {
             .await
     }
 
-    /// Exported traces from the last `hours` hours (1, 6 or 24).
-    pub async fn traces(&self, bot_id: &str, hours: u8) -> Result<TraceDiagnostics, ApiError> {
-        let path = format!("/api/diagnostics/traces?hours={hours}");
-        self.get_json(&bot_path(bot_id, &path)).await
+    /// The install's exported traces from the last `hours` hours (1, 6 or
+    /// 24). One trace store serves every bot, so this is no bot's route.
+    pub async fn traces(&self, hours: u8) -> Result<TraceDiagnostics, ApiError> {
+        self.get_json(&format!("/api/diagnostics/traces?hours={hours}"))
+            .await
     }
 
     /// A bot's most recent durable events, across its conversations, or
@@ -640,18 +637,18 @@ impl ApiClient {
         Ok(page.items)
     }
 
-    /// Switches the runtime's trace collection on or off and returns the
+    /// The install's own settings, which belong to no bot.
+    pub async fn install_settings(&self) -> Result<InstallSettings, ApiError> {
+        self.get_json("/api/install").await
+    }
+
+    /// Switches the install's trace collection on or off and returns its
     /// settings afterwards.
-    pub async fn set_telemetry(
-        &self,
-        bot_id: &str,
-        enabled: bool,
-    ) -> Result<RuntimeSettings, ApiError> {
+    pub async fn set_telemetry(&self, enabled: bool) -> Result<InstallSettings, ApiError> {
         let body = TelemetryBody {
             telemetry_enabled: enabled,
         };
-        self.post_json(&bot_path(bot_id, "/api/settings"), &body)
-            .await
+        self.post_json("/api/install", &body).await
     }
 
     /// A bot's scheduled jobs.
@@ -966,7 +963,7 @@ impl ApiClient {
         Ok(list.items)
     }
 
-    /// Enables, pauses, removes or imports one connection and returns the
+    /// Enables, pauses or removes one connection and returns the
     /// bot's connections as they are afterwards.
     pub async fn change_mcp(
         &self,
@@ -1376,8 +1373,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_bot_keeps_unprefixed_routes() {
-        assert_eq!(bot_path("default", "/api/sessions"), "/api/sessions");
+    fn every_bot_is_reached_under_its_id() {
+        assert_eq!(
+            bot_path("6f1c2a9e-0b7d-4c3e-9a51-2d8e4f6b7c10", "/api/sessions"),
+            "/api/bots/6f1c2a9e-0b7d-4c3e-9a51-2d8e4f6b7c10/sessions"
+        );
         assert_eq!(
             bot_path("b1 2", "/api/sessions/x/events"),
             "/api/bots/b1%202/sessions/x/events"

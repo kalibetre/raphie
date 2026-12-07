@@ -16,7 +16,7 @@ use raphie_core::flavor::Flavor;
 use rune::color::hex;
 use rune::{AppSpec, Color, Cx, El, Icon, col, el, icon, row, text};
 
-use crate::avatar::{Tone, bot_avatar};
+use crate::avatar::{MARK_FACE, Tone, bot_avatar};
 use crate::theme::font;
 
 /// The side of the drawing, in points. macOS's largest icon is 1024 px.
@@ -96,7 +96,7 @@ fn view(kind: &Kind, _cx: &mut Cx<Kind>) -> El {
     if *kind == Kind::Nightly {
         tile = night_sky(tile);
     }
-    tile = tile.child(el().child(bot_avatar("default", tone(kind.flavor()), FACE)));
+    tile = tile.child(el().child(bot_avatar(MARK_FACE, tone(kind.flavor()), FACE)));
     if *kind == Kind::Dev {
         tile = tile.child(dev_pill());
     }

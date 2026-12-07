@@ -13,7 +13,7 @@ use raphie_core::contracts::{
     MemoryPage, MemoryStatus, Page as Paged, RuntimeSettings, SandboxInfo, SessionActivity,
     SessionObservation, SessionSummary, TelegramPairingCode, WorkspaceListing,
 };
-use raphie_core::contracts::{ActivityEvent, BotRevision, TraceDiagnostics};
+use raphie_core::contracts::{ActivityEvent, BotRevision, InstallSettings, TraceDiagnostics};
 use raphie_core::contracts::{JobRun, ScheduledJob};
 use raphie_core::contracts::{PersonalityPreset, SelfUpdates};
 use raphie_core::contracts::{SkillChange, SkillDetail, SkillSummary};
@@ -31,7 +31,10 @@ use serde_json::{Value, json};
 use crate::format::{self, now_ms};
 use crate::sections::{BotSection, Page};
 use crate::skills::SkillEditor;
-use crate::state::{BACKEND, Dropdown, Ui};
+use crate::state::{Dropdown, Ui};
+
+/// The first bot's id: a UUID, as every bot's is.
+pub const FIRST_BOT: &str = "6f1c2a9e-0b7d-4c3e-9a51-2d8e4f6b7c10";
 
 /// A named change to a fresh [`Ui`], as `AppSpec::scenes` takes them.
 pub type Scene = (&'static str, fn(&mut Ui));
@@ -45,6 +48,7 @@ pub const SCENES: &[Scene] = &[
     ("onboarding-teammate", onboarding_teammate),
     ("onboarding-work", onboarding_work),
     ("onboarding-provider", onboarding_provider),
+    ("onboarding-empty", onboarding_empty),
     ("new-conversation", new_conversation),
     ("conversation-opened", conversation_opened),
     ("scheduled-failures", scheduled_failures),
@@ -120,6 +124,7 @@ pub const SCENES: &[Scene] = &[
     ("roster-rail", roster_rail),
     ("settings-about-nightly", settings_about_nightly),
     ("settings-profile", settings_profile),
+    ("settings-profile-only-bot", settings_profile_only_bot),
     ("settings-profile-edited", settings_profile_edited),
     (
         "settings-profile-instructions",
@@ -245,16 +250,16 @@ pub fn onboarding(ui: &mut Ui) {
     let origin = Origin::parse("http://127.0.0.1:24320").expect("a valid origin");
     ui.model.apply(Event::SignedIn { origin });
     ui.model.apply(Event::Bots(vec![bot(
-        "default",
+        FIRST_BOT,
         "Raphie",
         "Your personal assistant.",
         None,
     )]));
     ui.model.apply(Event::BotSelected {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
     });
     ui.model.apply(Event::Sessions {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         page: Paged {
             items: vec![],
             next: None,
@@ -265,9 +270,19 @@ pub fn onboarding(ui: &mut Ui) {
     settings.connections.clear();
     settings.models.clear();
     ui.model.apply(Event::BotSettings {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         settings: Box::new(settings),
     });
+    ui.model
+        .apply(Event::PersonalityPresets(teammate_presets()));
+}
+
+/// No bots at all, as after the last one is deleted: onboarding from the
+/// welcome, which creates the next bot.
+pub fn onboarding_empty(ui: &mut Ui) {
+    let origin = Origin::parse("http://127.0.0.1:24320").expect("a valid origin");
+    ui.model.apply(Event::SignedIn { origin });
+    ui.model.apply(Event::Bots(Vec::new()));
     ui.model
         .apply(Event::PersonalityPresets(teammate_presets()));
 }
@@ -296,11 +311,11 @@ pub fn new_conversation(ui: &mut Ui) {
     let origin = Origin::parse(ORIGIN).expect("a valid origin");
     ui.model.apply(Event::SignedIn { origin });
     ui.model.apply(Event::Bots(vec![
-        bot("default", "Raphie", "Your personal assistant.", None),
+        bot(FIRST_BOT, "Raphie", "Your personal assistant.", None),
         bot("b-research", "Research", "Reads and summarises.", None),
     ]));
     ui.model.apply(Event::BotSelected {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
     });
     let now = now_ms();
     let sessions = vec![
@@ -330,7 +345,7 @@ pub fn new_conversation(ui: &mut Ui) {
         ),
     ];
     ui.model.apply(Event::Sessions {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         page: Paged {
             items: sessions,
             next: None,
@@ -347,7 +362,7 @@ pub fn settings_account(ui: &mut Ui) {
         name: "Owner".into(),
     })));
     ui.open_settings(Some(Page::Account));
-    ui.expanded_bots.insert("default".into());
+    ui.expanded_bots.insert(FIRST_BOT.into());
 }
 
 /// Settings → Account when nothing answers at the address.
@@ -429,7 +444,19 @@ pub fn settings_about_nightly(ui: &mut Ui) {
 pub fn settings_profile(ui: &mut Ui) {
     settings_account(ui);
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
+        section: BotSection::Profile,
+    }));
+}
+
+/// Settings → Profile for the only bot left, which can be deleted too.
+pub fn settings_profile_only_bot(ui: &mut Ui) {
+    settings_account(ui);
+    let mut bots = ui.model.bots.clone();
+    bots.retain(|bot| bot.id == FIRST_BOT);
+    ui.model.apply(Event::Bots(bots));
+    ui.open_settings(Some(Page::Bot {
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Profile,
     }));
 }
@@ -439,12 +466,12 @@ pub fn settings_profile(ui: &mut Ui) {
 pub fn settings_profile_instructions(ui: &mut Ui) {
     settings_account(ui);
     let mut bots = ui.model.bots.clone();
-    if let Some(bot) = bots.iter_mut().find(|bot| bot.id == "default") {
+    if let Some(bot) = bots.iter_mut().find(|bot| bot.id == FIRST_BOT) {
         bot.instructions = "- Executor holds my calendar, mail and Jira; look there first.\n- Answer with a card when I ask about my day.".into();
     }
     ui.model.apply(Event::Bots(bots));
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Profile,
     }));
     ui.profile.instructions = TextEdit::new(format!(
@@ -492,12 +519,12 @@ fn open_memory(ui: &mut Ui, status: Option<MemoryStatus>) {
     settings_account(ui);
     if let Some(status) = status {
         ui.model.apply(Event::Memory {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             status,
         });
     }
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Memory,
     }));
 }
@@ -739,13 +766,13 @@ pub fn trace_diagnostics(export_enabled: bool) -> TraceDiagnostics {
                 "traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7",
                 "parentSpanId": null, "name": "run.turn",
                 "startedAt": 1_794_650_040_000_i64, "durationMs": 9412.6, "status": "ok",
-                "attributes": { "session.id": "0190a1b2-c3d4", "bot.id": "default" },
+                "attributes": { "session.id": "0190a1b2-c3d4", "bot.id": FIRST_BOT },
             },
             {
                 "traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "a2fb4a1d1a96d312",
                 "parentSpanId": "00f067aa0ba902b7", "name": "model.call",
                 "startedAt": 1_794_650_041_000_i64, "durationMs": 3120.4, "status": "unset",
-                "attributes": { "bot.id": "default", "model.id": "claude-fable", "model.input_tokens": 1840, "model.output_tokens": 312 },
+                "attributes": { "bot.id": FIRST_BOT, "model.id": "claude-fable", "model.input_tokens": 1840, "model.output_tokens": 312 },
             },
             {
                 "traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "c7ad6b7169203331",
@@ -831,14 +858,12 @@ pub fn settings_owner_loading(ui: &mut Ui) {
 /// Opens Settings → Diagnostics with `traces` for the last hour.
 fn open_diagnostics(ui: &mut Ui, traces: Option<TraceDiagnostics>) {
     settings_account(ui);
-    ui.model.apply(Event::BotSettings {
-        bot_id: BACKEND.to_owned(),
-        settings: Box::new(model_settings()),
-    });
+    ui.model.apply(Event::Install(InstallSettings {
+        telemetry_enabled: true,
+    }));
     ui.open_settings(Some(Page::Diagnostics));
     if let Some(data) = traces {
         ui.model.apply(Event::Traces {
-            bot_id: BACKEND.to_owned(),
             hours: 1,
             data: Box::new(data),
         });
@@ -856,21 +881,18 @@ pub fn settings_diagnostics(ui: &mut Ui) {
 /// Diagnostics while the trace backend does not answer.
 pub fn settings_diagnostics_unavailable(ui: &mut Ui) {
     open_diagnostics(ui, None);
-    ui.model.apply(Event::TracesFailed {
-        bot_id: BACKEND.to_owned(),
-        hours: 1,
-    });
+    ui.model.apply(Event::TracesFailed { hours: 1 });
 }
 
 fn open_activity(ui: &mut Ui, events: Option<Vec<ActivityEvent>>) {
     settings_account(ui);
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Activity,
     }));
     if let Some(items) = events {
         ui.model.apply(Event::BotActivity {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             run: None,
             items,
         });
@@ -899,7 +921,7 @@ pub fn settings_activity_run(ui: &mut Ui) {
     settings_account(ui);
     ui.open_run_activity("run-320", Some("call-88".into()));
     ui.model.apply(Event::BotActivity {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         run: Some("run-320".into()),
         items: bot_events(),
     });
@@ -986,12 +1008,12 @@ fn open_jobs(ui: &mut Ui, jobs: Option<Vec<ScheduledJob>>, runs: Option<Paged<Jo
     settings_account(ui);
     if let Some(items) = jobs {
         ui.model.apply(Event::Jobs {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items,
         });
     }
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Jobs,
     }));
     // The page asked for the newest runs; the answer carries its ticket.
@@ -1069,12 +1091,12 @@ pub fn work_items() -> raphie_core::model::WorkLists {
 pub fn settings_work(ui: &mut Ui) {
     settings_account(ui);
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Work,
     }));
     let lists = work_items();
     ui.model.apply(Event::Work {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         open: lists.open,
         closed: lists.closed,
     });
@@ -1095,10 +1117,10 @@ pub fn settings_work_job(ui: &mut Ui) {
     }))
     .expect("the scene's job matches the contract");
     ui.model.apply(Event::Jobs {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         items: vec![job],
     });
-    if let Some(lists) = ui.model.work.get_mut("default")
+    if let Some(lists) = ui.model.work.get_mut(FIRST_BOT)
         && let Some(item) = lists.open.iter_mut().find(|item| item.id == "w-5")
     {
         item.notes = LONG_PROMPT.into();
@@ -1133,7 +1155,7 @@ pub fn settings_work_linked(ui: &mut Ui) {
         "updatedAt": 1_794_670_000_000_i64,
     }))
     .expect("the scene's linked item matches the contract");
-    if let Some(lists) = ui.model.work.get_mut("default") {
+    if let Some(lists) = ui.model.work.get_mut(FIRST_BOT) {
         lists.open.insert(0, linked);
     }
     ui.work_view.open = Some("w-7".into());
@@ -1142,7 +1164,7 @@ pub fn settings_work_linked(ui: &mut Ui) {
 /// Work with its first item running in the background.
 pub fn settings_work_running(ui: &mut Ui) {
     settings_work(ui);
-    if let Some(lists) = ui.model.work.get_mut("default") {
+    if let Some(lists) = ui.model.work.get_mut(FIRST_BOT) {
         lists.open[0].run = Some(raphie_core::contracts::WorkRun {
             started_at: now_ms() - 60_000,
             turn_id: Some("t-run".into()),
@@ -1279,18 +1301,18 @@ pub fn workspace_listing(folder: bool) -> WorkspaceListing {
 fn open_workspace(ui: &mut Ui, listing: Option<WorkspaceListing>) {
     settings_account(ui);
     ui.model.apply(Event::Sandbox {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         info: Box::new(sandbox_info(false)),
     });
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Workspace,
     }));
     if let Some(listing) = listing {
         // A listing of a folder below the top means the owner opened it.
-        ui.model.files.open("default", &listing.path);
+        ui.model.files.open(FIRST_BOT, &listing.path);
         ui.model.apply(Event::WorkspaceFiles {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             listing,
         });
     }
@@ -1361,12 +1383,12 @@ fn open_sandbox(ui: &mut Ui, info: Option<SandboxInfo>) {
     settings_account(ui);
     if let Some(info) = info {
         ui.model.apply(Event::Sandbox {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             info: Box::new(info),
         });
     }
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Sandbox,
     }));
 }
@@ -1430,16 +1452,16 @@ fn open_channels(ui: &mut Ui, settings: Option<ChannelSettings>, home: ChannelHo
     settings_account(ui);
     if let Some(settings) = settings {
         ui.model.apply(Event::Channels {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             settings,
         });
         ui.model.apply(Event::ChannelHome {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             home,
         });
     }
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Channels,
     }));
 }
@@ -1495,7 +1517,7 @@ pub fn settings_channels_telegram(ui: &mut Ui) {
     open_channels(ui, Some(channel_settings(true)), channel_home(false));
     ui.toggle_telegram();
     ui.model.telegram_pairing = Some((
-        "default".into(),
+        FIRST_BOT.into(),
         TelegramPairingCode {
             code: "K7Q2-M9XD".into(),
             expires_at: PAIRING_EXPIRES,
@@ -1527,32 +1549,27 @@ pub fn settings_channels_loading(ui: &mut Ui) {
 }
 
 /// Made-up MCP connections in each state a row can show: connected, waiting
-/// for authorization, paused, and one set by the host's environment.
+/// for authorization, and paused.
 pub fn mcp_connections() -> Vec<McpConnection> {
     serde_json::from_value(json!([
         {
-            "source": "saved", "id": "mcp-calendar", "name": "Calendar",
+            "id": "mcp-calendar", "name": "Calendar",
             "summary": "Calendars, events and free time.",
             "transport": "http", "address": "https://calendar.example.com/mcp",
             "enabled": true, "connected": true, "toolCount": 12, "credentialConfigured": true,
         },
         {
-            "source": "saved", "id": "mcp-docs", "name": "Team docs",
+            "id": "mcp-docs", "name": "Team docs",
             "summary": "Search and read the team's documents.",
             "transport": "http", "address": "https://docs.example.com/mcp",
             "enabled": true, "connected": false, "toolCount": 0, "credentialConfigured": false,
             "authorizationUrl": "https://docs.example.com/oauth/authorize?state=made-up",
         },
         {
-            "source": "saved", "id": "mcp-files", "name": "Project files",
+            "id": "mcp-files", "name": "Project files",
             "summary": "A kanban tracker. An account has boards; a board holds cards in columns. A new card starts in triage until someone moves it to a column.",
             "transport": "stdio", "address": "npx",
             "enabled": false, "connected": false, "toolCount": 0, "credentialConfigured": false,
-        },
-        {
-            "source": "environment", "id": "env-search", "name": "Search",
-            "transport": "stdio", "address": "uvx",
-            "enabled": true, "connected": true, "toolCount": 4, "credentialConfigured": false,
         },
     ]))
     .expect("the scene's MCP connections match the contract")
@@ -1601,12 +1618,12 @@ fn open_skills(ui: &mut Ui, items: Option<Vec<SkillSummary>>) {
     settings_account(ui);
     if let Some(items) = items {
         ui.model.apply(Event::Skills {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items,
         });
     }
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Skills,
     }));
 }
@@ -1632,7 +1649,7 @@ pub fn conversation_skill(ui: &mut Ui) {
         ),
     );
     ui.model.apply(Event::Skills {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         items: skill_list(),
     });
 }
@@ -1717,7 +1734,7 @@ pub fn conversation_self_updates(ui: &mut Ui) {
         }))
     };
     ui.model.apply(Event::BotHistory {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         items: vec![
             revision(
                 4,
@@ -1806,7 +1823,7 @@ pub fn conversation_skill_notes(ui: &mut Ui) {
         });
     }
     ui.model.apply(Event::Skills {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         items: bot_skill_list(),
     });
 }
@@ -1840,7 +1857,7 @@ pub fn bot_skill_list() -> Vec<SkillSummary> {
 pub fn composer_slash(ui: &mut Ui) {
     new_conversation(ui);
     ui.model.apply(Event::Skills {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         items: skill_list(),
     });
     ui.composer = TextEdit::new("/");
@@ -1863,7 +1880,7 @@ pub fn settings_skills_editor(ui: &mut Ui) {
     open_skills(ui, Some(skill_list()));
     ui.open_skill("weekly-report");
     ui.model.apply(Event::Skill {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         detail: Box::new(skill_detail()),
     });
     ui.skills.editor = Some(SkillEditor::of(&skill_detail()));
@@ -1891,12 +1908,12 @@ fn open_mcp(ui: &mut Ui, connections: Option<Vec<McpConnection>>) {
     settings_account(ui);
     if let Some(items) = connections {
         ui.model.apply(Event::Mcp {
-            bot_id: "default".into(),
+            bot_id: FIRST_BOT.into(),
             items,
         });
     }
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Mcp,
     }));
 }
@@ -1959,11 +1976,11 @@ pub fn memory_evidence() -> Vec<MemoryEvidence> {
 fn open_memories(ui: &mut Ui, hindsight: bool, page: Option<MemoryPage>) {
     settings_account(ui);
     ui.model.apply(Event::Memory {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         status: memory_status(hindsight),
     });
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::MemoryBrowse,
     }));
     // The page asked for the first page; the answer carries its ticket.
@@ -2028,11 +2045,11 @@ pub fn settings_memories_empty(ui: &mut Ui) {
 pub fn settings_providers(ui: &mut Ui) {
     settings_account(ui);
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Providers,
     }));
     ui.model.apply(Event::BotSettings {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         settings: Box::new(model_settings()),
     });
 }
@@ -2097,7 +2114,7 @@ pub fn settings_providers_edit(ui: &mut Ui) {
 /// Settings → Providers while adding a connection, with a key typed.
 pub fn settings_providers_add(ui: &mut Ui) {
     settings_providers(ui);
-    ui.add_connection("default");
+    ui.add_connection(FIRST_BOT);
     ui.providers.name = TextEdit::new("Side project");
     // A made-up key. The field is secure, so the snapshot shows dots.
     ui.providers.key = TextEdit::new("sk-not-a-real-key").secure();
@@ -2121,13 +2138,13 @@ fn subscription_settings() -> RuntimeSettings {
 pub fn settings_providers_sign_in(ui: &mut Ui) {
     settings_providers(ui);
     ui.model.apply(Event::BotSettings {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         settings: Box::new(subscription_settings()),
     });
-    ui.add_connection("default");
+    ui.add_connection(FIRST_BOT);
     ui.choose_connection_provider("openai");
     ui.model.apply(Event::ProviderSignIn {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         sign_in: from_json(json!({
             "id": "sign-in-1", "provider": "openai", "name": "OpenAI 1", "status": "waiting",
             "events": [{ "type": "auth_url", "url": "https://auth.openai.com/oauth/authorize?state=x",
@@ -2148,7 +2165,7 @@ pub fn settings_providers_subscription(ui: &mut Ui) {
         "auth": "subscription", "needsSignIn": true
     })));
     ui.model.apply(Event::BotSettings {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         settings: Box::new(settings),
     });
 }
@@ -2157,11 +2174,11 @@ pub fn settings_providers_subscription(ui: &mut Ui) {
 pub fn settings_models(ui: &mut Ui) {
     settings_account(ui);
     ui.open_settings(Some(Page::Bot {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         section: BotSection::Models,
     }));
     ui.model.apply(Event::BotSettings {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         settings: Box::new(model_settings()),
     });
 }
@@ -2189,7 +2206,7 @@ pub fn model_settings() -> RuntimeSettings {
     };
     let (router, direct) = (("c-router", "Work"), ("c-direct", "Personal"));
     from_json(json!({
-        "telemetryEnabled": true, "provider": "c-direct", "providerEnabled": true,
+        "provider": "c-direct", "providerEnabled": true,
         "credentialSource": "saved", "modelId": "claude-fable",
         "providers": [{ "id": "anthropic", "name": "Anthropic" }, { "id": "openrouter", "name": "OpenRouter" }],
         "connections": [
@@ -2231,8 +2248,8 @@ pub fn unread(ui: &mut Ui) {
         .as_ref()
         .map(|origin| origin.as_str().to_owned());
     if let Some(origin) = origin {
-        ui.read_replies.read(&origin, "default", "s-1", 1);
-        ui.read_replies.read(&origin, "default", "s-3", 1);
+        ui.read_replies.read(&origin, FIRST_BOT, "s-1", 1);
+        ui.read_replies.read(&origin, FIRST_BOT, "s-3", 1);
     }
 }
 
@@ -2264,7 +2281,7 @@ pub fn inbox(ui: &mut Ui) {
             }))
         };
     ui.model.apply(Event::JobUpdates {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         updates: JobUpdates {
             runs: vec![run(
                 "run-2",
@@ -2428,7 +2445,7 @@ pub fn compaction_open(ui: &mut Ui) {
 pub fn permissions(ui: &mut Ui) {
     conversation(ui);
     ui.model.apply(Event::BotSettings {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         settings: Box::new(model_settings()),
     });
     ui.model.command_mode.open("s-1");
@@ -2443,7 +2460,7 @@ pub fn permissions(ui: &mut Ui) {
 pub fn composer(ui: &mut Ui) {
     conversation(ui);
     ui.model.apply(Event::BotSettings {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         settings: Box::new(model_settings()),
     });
     ui.model.command_mode.open("s-1");
@@ -2495,7 +2512,7 @@ pub fn composer_nearly_full(ui: &mut Ui) {
 pub fn model_picker(ui: &mut Ui) {
     conversation(ui);
     ui.model.apply(Event::BotSettings {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         settings: Box::new(model_settings()),
     });
     ui.favorites = vec!["c-router:openai/gpt-next".into()];
@@ -2548,7 +2565,7 @@ pub fn attachments(ui: &mut Ui) {
         "s-1",
         observation("Renovation quote", vec![sent], None, "idle", vec![], vec![]),
     );
-    let bot_id = ui.model.bot_id.clone().unwrap_or_else(|| "default".into());
+    let bot_id = ui.model.bot_id.clone().unwrap_or_else(|| FIRST_BOT.into());
     ui.model.attachments.begin(&bot_id, 2);
     for waiting in [
         file("c", "site-photo.png", 2_306_867, "image/png"),
@@ -2572,7 +2589,7 @@ pub fn attachments(ui: &mut Ui) {
 /// The floor plan from `attachments`, shown enlarged.
 pub fn image_viewer(ui: &mut Ui) {
     attachments(ui);
-    let bot_id = ui.model.bot_id.clone().unwrap_or_else(|| "default".into());
+    let bot_id = ui.model.bot_id.clone().unwrap_or_else(|| FIRST_BOT.into());
     ui.open_viewer(&bot_id, &"a".repeat(64), "floor-plan.png");
 }
 
@@ -2604,7 +2621,7 @@ pub fn reply_files(ui: &mut Ui) {
     );
     // A narrow window shows the conversation, not the roster.
     ui.narrow_home = false;
-    let bot_id = ui.model.bot_id.clone().unwrap_or_else(|| "default".into());
+    let bot_id = ui.model.bot_id.clone().unwrap_or_else(|| FIRST_BOT.into());
     let id = "e".repeat(64);
     ui.model.previews.begin(&bot_id, &id);
     ui.model
@@ -2775,7 +2792,7 @@ pub fn tools_connected(ui: &mut Ui) {
     conversation_with(ui, events);
     let bot_id = ui.model.bot_id.clone().unwrap_or_default();
     let jira = from_json(json!({
-        "id": "0a575b9a-efcd-4d5b-a880-b653eed0dada", "name": "Jira", "source": "saved",
+        "id": "0a575b9a-efcd-4d5b-a880-b653eed0dada", "name": "Jira",
         "transport": "http", "address": "https://example.test/mcp", "enabled": true,
         "connected": true, "toolCount": 3
     }));
@@ -3999,7 +4016,7 @@ fn handoff(id: &str, bot: (&str, &str), title: &str, from_turn: &str, waiting: b
 
 fn handoffs(ui: &mut Ui, items: Vec<Value>) {
     ui.model.apply(Event::Handoffs {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         list: from_json(json!({
             "targets": [
                 { "id": "b-research", "name": "Research" },
@@ -4030,13 +4047,13 @@ fn handed_off(ui: &mut Ui, extra: Vec<Value>) {
         observation("Memory backend choice", turns, None, "idle", vec![], vec![]),
     );
     ui.model.apply(Event::Bots(vec![
-        bot("default", "Raphie", "Your personal assistant.", None),
+        bot(FIRST_BOT, "Raphie", "Your personal assistant.", None),
         bot("b-research", "Research", "Reads and summarises.", None),
         bot("b-writer", "Writer", "Drafts and edits.", None),
         bot("b-finance", "Finance", "Budgets and spend.", None),
     ]));
     ui.model.apply(Event::BotSettings {
-        bot_id: "default".into(),
+        bot_id: FIRST_BOT.into(),
         settings: Box::new(model_settings()),
     });
     ui.model.command_mode.open("s-1");
@@ -4192,7 +4209,7 @@ pub fn handoff_task(ui: &mut Ui) {
     );
     brief["handoff"] = json!({
         "id": "h-1", "kind": "task",
-        "bot": { "id": "default", "name": "Raphie" },
+        "bot": { "id": FIRST_BOT, "name": "Raphie" },
         "title": "Compare Hindsight and Honcho"
     });
     let mut observation = observation(
@@ -4204,7 +4221,7 @@ pub fn handoff_task(ui: &mut Ui) {
         vec![],
     );
     observation.session.handed_off_by = Some(raphie_core::contracts::HandedOffBy {
-        id: "default".into(),
+        id: FIRST_BOT.into(),
         name: "Raphie".into(),
         session_id: Some("s-asked".into()),
     });

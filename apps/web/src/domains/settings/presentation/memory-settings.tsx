@@ -96,8 +96,7 @@ function MemoryConfiguration({
                   ...previous,
                   view: "settings",
                   section: "memory-browse",
-                  bot:
-                    workspace.botId === "default" ? undefined : workspace.botId,
+                  bot: workspace.botId,
                 }),
               })
             }

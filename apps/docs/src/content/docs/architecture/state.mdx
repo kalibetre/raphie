@@ -25,33 +25,31 @@ A bot is the ownership boundary for configuration, sessions, memory, tools and f
   </Row>
   <Arrow />
   <Row>
-    <Box title="Default bot">
-      data directory root · harness, settings, memory, MCP, channels, jobs,
-      workspace
+    <Box title="Bot">
+      `bots/<id>/` · harness, settings, memory, MCP, channels, jobs, workspace
     </Box>
-    <Box title="Named bot">its own folder under `bots/` · the same stack</Box>
+    <Box title="Another bot">its own folder under `bots/` · the same stack</Box>
   </Row>
 </Flow>
 
 | Part        | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Default bot | Built first. It keeps the original flat data layout at the data directory root, and it cannot be deleted (409). Unprefixed `/api/*` routes address it.                                                                                                                                                                                                                                                                                                                                                 |
-| Named bots  | Get runtime-issued UUIDs and a private directory under `bots/<id>/`. They start with no inherited tools, keys or channels.                                                                                                                                                                                                                                                                                                                                                                             |
-| Routing     | `/api/bots/:botId/*` resolves exactly one bot and rewrites to that bot's route table. Each route factory receives one bot's runtime and cannot resolve its peers. An unavailable bot returns 503.                                                                                                                                                                                                                                                                                                      |
+| Bots        | Every bot gets a runtime-issued UUID and a private directory under `bots/<id>/`. A fresh install's first start creates the first bot like any other, once. Bots start with no inherited tools, keys or channels. Any bot can be deleted, the last one too, which leaves the runtime with no bots until onboarding creates one.                                                                                                                                                                         |
+| Routing     | `/api/bots/:botId/*` resolves exactly one bot and rewrites to that bot's route table; there are no unprefixed bot routes. Each route factory receives one bot's runtime and cannot resolve its peers. An unavailable bot returns 503.                                                                                                                                                                                                                                                                  |
 | Actors      | Each bot has its own actor authority. A request context is a frozen object registered with that authority, so it cannot be forged, rebuilt from JSON or reused for another bot.                                                                                                                                                                                                                                                                                                                        |
 | Personality | Name, description, personality, instructions and self-update switches are stored with optimistic revisions; the last 50 are retrievable, each marked with who saved it (owner or bot) and the built-in personality it matches, if any. Owner edits are refused (409) while the bot has pending turns. The bot's own `update_personality` and `update_instructions` save during its turn and applies from the next one; unchanged text saves nothing. Each turn snapshots the personality at admission. |
 | Startup     | All bots attach before any harness resumes, so recovered tasks always find their tools. A deleted bot's directory is removed only after its work is idle; an interrupted deletion finishes on the next start.                                                                                                                                                                                                                                                                                          |
 
 ### What is and isn't isolated
 
-| Property                                                               | Holds?  | Mechanism                                                                                                                                      |
-| ---------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Separate sessions, approvals, activity                                 | Yes     | One `gateway.sqlite` and harness per bot                                                                                                       |
-| Separate provider keys, memory, MCP grants, channel config             | Yes     | Per-bot stores; each ciphertext is bound to its record                                                                                         |
-| Model cannot select another bot                                        | Yes     | Tools close over their bot when they are built; bot identity never comes from tool arguments                                                   |
-| A Discord application, Slack app or Telegram bot serves one Raphie bot | Yes     | The host reserves it before connecting. In older data with duplicates, the first bot to attach (the default bot, then profile order) keeps it. |
-| Concurrency                                                            | Per bot | Each bot has its own configuration gate and workspace queue; different bots run in parallel                                                    |
-| Process and OS isolation                                               | No      | Same process, OS user, filesystem permissions and network. A bug in shared code, or the owner, crosses bots.                                   |
+| Property                                                               | Holds?  | Mechanism                                                                                                                   |
+| ---------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Separate sessions, approvals, activity                                 | Yes     | One `gateway.sqlite` and harness per bot                                                                                    |
+| Separate provider keys, memory, MCP grants, channel config             | Yes     | Per-bot stores; each ciphertext is bound to its record                                                                      |
+| Model cannot select another bot                                        | Yes     | Tools close over their bot when they are built; bot identity never comes from tool arguments                                |
+| A Discord application, Slack app or Telegram bot serves one Raphie bot | Yes     | The host reserves it before connecting. In older data with duplicates, the first bot to attach, in profile order, keeps it. |
+| Concurrency                                                            | Per bot | Each bot has its own configuration gate and workspace queue; different bots run in parallel                                 |
+| Process and OS isolation                                               | No      | Same process, OS user, filesystem permissions and network. A bug in shared code, or the owner, crosses bots.                |
 
 Bot management (create, edit, delete) is an owner HTTP surface only. No model tool can change a bot profile. See [security](/architecture/security/) for the trust boundaries around this.
 
@@ -92,7 +90,7 @@ All memory tools are `replay: "unsafe"`: after a crash they are never re-run, so
 | **Built-in** (default) | `memory.sqlite` with a receipts table (a seen ID is a no-op) and two FTS5 indexes. Recall queries exact terms first, then fills remaining slots from a Porter-stemmed index. Runs with `secure_delete` on.                                                 |
 | **Hindsight**          | Writes are synchronous and must be confirmed, or they count as failed (outcome unknown, not retried). Evidence is tagged per scope. A saved key is only ever sent to the endpoint and bank it was saved for. Revise and forget happen in Hindsight itself. |
 
-Configuration is one row per bot: enabled (default on), backend, and scope (default `owner`). Named bots' scopes are prefixed with their bot ID. Changing configuration waits for idle and is refused while turns are pending; memory reads and writes run outside that gate, so a slow backend never blocks chat. Switching backend never migrates data and never falls back silently.
+Configuration is one row per bot: enabled (default on), backend, and scope (default `owner`). Each bot's scope is stored as `bot_<id>_<scope>`, except for a bot moved out of the top of the data directory on upgrade, which keeps its memory under the scope as saved. Changing configuration waits for idle and is refused while turns are pending; memory reads and writes run outside that gate, so a slow backend never blocks chat. Switching backend never migrates data and never falls back silently.
 
 ## Workspaces: files durable, compute replaceable
 
@@ -168,7 +166,7 @@ Saving sandbox settings runs under the workspace gate and is refused (409) while
 | Store                         | Contents                                                                                                                            |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `gateway.sqlite`              | Pi Durable journal and every `raphie.*` document: sessions, turns, approvals, activity, deliveries, bindings, schedules, work items |
-| `settings.sqlite`             | Provider connections, default model, encrypted keys; the default bot's copy also holds the host-wide telemetry switch               |
+| `settings.sqlite`             | Provider connections, default model, encrypted keys                                                                                 |
 | `memory.sqlite`               | Memory configuration, built-in evidence and search indexes                                                                          |
 | `mcp.sqlite`                  | Encrypted MCP connections, including tokens and OAuth grants                                                                        |
 | `channels.sqlite`             | Encrypted Discord configuration, including its token                                                                                |
@@ -180,7 +178,7 @@ Saving sandbox settings runs under the workspace gate and is refused (409) while
 | `workspace/files/`            | The disk view of `/workspace`                                                                                                       |
 | `backups/`                    | Copies of `gateway.sqlite` taken before removing conversations from before chats; delete them when no longer needed                 |
 
-The default bot keeps these at the root of the data directory; each named bot has the same layout under `bots/<id>/`. See [storage](/architecture/storage-and-telemetry/) for host-level stores.
+Each bot keeps these under `bots/<id>/`, with a copy of the install's `workspace-identity.json`. See [storage](/architecture/storage-and-telemetry/) for install-wide stores.
 
 ## Limits
 

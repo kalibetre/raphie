@@ -137,7 +137,7 @@ export function MemoryEvidenceCard({
             to="/sessions/$sessionId"
             params={{ sessionId: session }}
             search={{
-              bot: workspace.botId === "default" ? undefined : workspace.botId,
+              bot: workspace.botId,
             }}
           >
             Open source session

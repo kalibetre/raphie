@@ -50,7 +50,11 @@ export function SettingsPage({
           <p>{lede}</p>
         </div>
         <span className="settings-scope-tag">
-          <BotAvatar id={bot?.id ?? "default"} />
+          {bot ? (
+            <BotAvatar id={bot.id} />
+          ) : (
+            <BotAvatar id="raphie" color="#b5c99b" />
+          )}
           {bot ? `${bot.name} only` : scope}
         </span>
       </header>

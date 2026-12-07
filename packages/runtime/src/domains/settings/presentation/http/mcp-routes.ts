@@ -47,9 +47,7 @@ export function mcpRoutes(mcp: BotMcp) {
       "/:id",
       limitBody(1024),
       jsonInput(
-        z
-          .object({ action: z.enum(["enable", "disable", "remove", "import"]) })
-          .strict(),
+        z.object({ action: z.enum(["enable", "disable", "remove"]) }).strict(),
       ),
       async (c) =>
         c.json({

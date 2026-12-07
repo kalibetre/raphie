@@ -88,7 +88,6 @@ test("v3 migration preserves IDs, disabled/empty entries and per-connection auth
   try {
     assert.equal(settings.model!.provider, "stable_work");
     assert.equal(settings.key, credentials[1]);
-    assert.equal(settings.telemetryEnabled, false);
     for (const [index, id] of ["stable_personal", "stable_work"].entries()) {
       const auth = await config.models.getAuth(id);
       assert.equal(auth?.auth.apiKey, credentials[index]);

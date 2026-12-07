@@ -14,7 +14,7 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/e
 import type { JsonObject } from "@earendil-works/pi-durable";
 
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
-import { BotHost } from "../src/bootstrap/bot-host.ts";
+import { BotHost, type BotRuntime } from "../src/bootstrap/bot-host.ts";
 import { startServer } from "../src/bootstrap/http-server.ts";
 import {
   Activity,
@@ -34,6 +34,7 @@ import { newSessionId } from "../src/domains/conversations/infrastructure/sessio
 import { openLocalOtlp } from "../src/domains/diagnostics/infrastructure/local-otlp.ts";
 import { RuntimeMemory } from "../src/domains/memory/infrastructure/runtime-memory.ts";
 import { Jobs } from "../src/domains/schedules/infrastructure/bot-jobs.ts";
+import { InstallSettingsStore } from "../src/domains/settings/infrastructure/install-settings.ts";
 import { BackendSettings } from "../src/domains/settings/infrastructure/runtime-settings.ts";
 import { cardNodes } from "../src/domains/ui-blocks/domain/from-card.ts";
 import { WorkItems } from "../src/domains/work/infrastructure/work-store.ts";
@@ -1045,9 +1046,19 @@ models.setProvider({
   streamSimple: reply,
 });
 const fixtureProvider = models.getProvider("openrouter")!;
-const settings = await BackendSettings.open(
-  join(directory, "settings.sqlite"),
-  {
+const install = new InstallSettingsStore(join(directory, "install.sqlite"));
+const collector = await openLocalOtlp(join(directory, "traces.sqlite"));
+const exporter = await createTelemetry({ endpoint: collector.endpoint });
+const telemetry = switchableTelemetry(exporter, () => install.telemetryEnabled);
+const identity = {
+  ...(await appDataIdentity(directory)),
+  kind: "fixture" as const,
+};
+// The first bot, the one the fixture's data and tools are for.
+let app!: Gateway;
+
+async function openFirst(botId: string, path: string): Promise<BotRuntime> {
+  const settings = await BackendSettings.open(join(path, "settings.sqlite"), {
     models,
     credentialKeyStore: memoryCredentialKeyStore(),
     defaultModel: model.id,
@@ -1055,434 +1066,444 @@ const settings = await BackendSettings.open(
       if (key !== "fixture" && key !== "fixture-browser-key")
         throw new Error("Invalid fixture key");
     },
-  },
-);
-await settings.addConnection({
-  provider: "openrouter",
-  name: "Fixture",
-  apiKey: "fixture",
-});
-const collector = await openLocalOtlp(join(directory, "traces.sqlite"));
-const exporter = await createTelemetry({ endpoint: collector.endpoint });
-const telemetry = switchableTelemetry(
-  exporter,
-  () => settings.telemetryEnabled,
-);
-const memory = new RuntimeMemory(
-  join(directory, "memory.sqlite"),
-  settings,
-  settings.connectionGate,
-);
-// Opt-in inventory for browsing/pagination acceptance; always disposable data.
-if (process.env.RAPHIE_FIXTURE_MEMORY_HISTORY === "true") {
-  for (let index = 1; index <= 60; index++) {
-    const suffix = String(index).padStart(3, "0");
-    await memory.retain({
-      id: `fixture-memory-${suffix}`,
-      content:
-        index === 7
-          ? "Fixture preference: jasmine tea"
-          : `Fixture memory ${suffix}: a synthetic preference for browsing acceptance.`,
-      kind: index % 2 ? "fact" : "experience",
-      source: `fixture:memory-${suffix}`,
-      eventTime: Date.now() - index * 1000,
-    });
+  });
+  await settings.addConnection({
+    provider: "openrouter",
+    name: "Fixture",
+    apiKey: "fixture",
+  });
+  const memory = new RuntimeMemory(
+    join(path, "memory.sqlite"),
+    settings,
+    settings.connectionGate,
+    botId,
+  );
+  // Opt-in inventory for browsing/pagination acceptance; always disposable data.
+  if (process.env.RAPHIE_FIXTURE_MEMORY_HISTORY === "true") {
+    for (let index = 1; index <= 60; index++) {
+      const suffix = String(index).padStart(3, "0");
+      await memory.retain({
+        id: `fixture-memory-${suffix}`,
+        content:
+          index === 7
+            ? "Fixture preference: jasmine tea"
+            : `Fixture memory ${suffix}: a synthetic preference for browsing acceptance.`,
+        kind: index % 2 ? "fact" : "experience",
+        source: `fixture:memory-${suffix}`,
+        eventTime: Date.now() - index * 1000,
+      });
+    }
   }
-}
-const app = await Gateway.open({
-  containerNamePrefix: "raphie-test",
-  identity: { ...(await appDataIdentity(directory)), kind: "fixture" },
-  deferResume: true,
-  // Linked work is checked often, so a launched thread finishes in view.
-  linkedWorkEveryMs: 5_000,
-  memory,
-  modelConnectionGate: settings.connectionGate,
-  directory,
-  models,
-  model: settings.model,
-  telemetry: botTelemetry(telemetry, "default"),
-  mcp: {
-    identity: "acceptance",
-    client: {
-      server: { name: "fixture", version: "1" },
-      tools: [
-        {
-          name: "execute",
-          description: "Fixture calendar lookup",
-          inputSchema: {
-            type: "object",
-            properties: { code: { type: "string" } },
+  app = await Gateway.open({
+    containerNamePrefix: "raphie-test",
+    identity,
+    deferResume: true,
+    // Linked work is checked often, so a launched thread finishes in view.
+    linkedWorkEveryMs: 5_000,
+    memory,
+    modelConnectionGate: settings.connectionGate,
+    directory: path,
+    botId,
+    models,
+    model: settings.model,
+    telemetry: botTelemetry(telemetry, botId),
+    mcp: {
+      identity: "acceptance",
+      client: {
+        server: { name: "fixture", version: "1" },
+        tools: [
+          {
+            name: "execute",
+            description: "Fixture calendar lookup",
+            inputSchema: {
+              type: "object",
+              properties: { code: { type: "string" } },
+            },
           },
-        },
-        // T3 Code's thread tools, so a launch links to a work item.
-        ...["t3_thread_launch", "t3_thread_read", "t3_thread_wait"].map(
-          (name) => ({
-            name,
-            description: `T3 Code ${name.replaceAll("_", " ")}`,
-            inputSchema: { type: "object" as const, properties: {} },
-          }),
-        ),
-      ],
-      call: async (name) =>
-        name === "t3_thread_read"
-          ? {
-              content: [
-                { type: "text", text: JSON.stringify(fixtureThread()) },
-              ],
-            }
-          : name === "t3_thread_launch"
+          // T3 Code's thread tools, so a launch links to a work item.
+          ...["t3_thread_launch", "t3_thread_read", "t3_thread_wait"].map(
+            (name) => ({
+              name,
+              description: `T3 Code ${name.replaceAll("_", " ")}`,
+              inputSchema: { type: "object" as const, properties: {} },
+            }),
+          ),
+        ],
+        call: async (name) =>
+          name === "t3_thread_read"
             ? {
                 content: [
-                  {
-                    type: "text",
-                    text: JSON.stringify({
-                      threadId: "5f1c2a90",
-                      title: "Reproduce the checkout timeout",
-                      link: "[Reproduce the checkout timeout](t3-thread://v2/fixture/5f1c2a90)",
-                      status: "starting",
-                    }),
-                  },
+                  { type: "text", text: JSON.stringify(fixtureThread()) },
                 ],
               }
-            : {
-                content: [
-                  {
-                    type: "text",
-                    text: "Calendar checked. You have a planning session at 10:00 and the afternoon is clear.",
-                  },
-                ],
-              },
-      close: async () => {},
+            : name === "t3_thread_launch"
+              ? {
+                  content: [
+                    {
+                      type: "text",
+                      text: JSON.stringify({
+                        threadId: "5f1c2a90",
+                        title: "Reproduce the checkout timeout",
+                        link: "[Reproduce the checkout timeout](t3-thread://v2/fixture/5f1c2a90)",
+                        status: "starting",
+                      }),
+                    },
+                  ],
+                }
+              : {
+                  content: [
+                    {
+                      type: "text",
+                      text: "Calendar checked. You have a planning session at 10:00 and the afternoon is clear.",
+                    },
+                  ],
+                },
+        close: async () => {},
+      },
     },
-  },
-});
-// "send this to telegram" reaches a private Telegram chat the fixture
-// knows, as if the owner had written from it; nothing is really sent. It
-// counts as connected once the bot host has wired the real check, below.
-await app.root.commit(async (tx) => {
-  rememberDirectChat(await tx.doc(ChannelHomes), {
-    provider: "telegram",
-    owner: "owner",
-    connectionId: "telegram:fixture",
-    conversation: "telegram:7300112233",
-    userId: "7300112233",
   });
-}, durableContext);
-// "send me the chart" and "send me the report" send these.
-await app.workspace
-  .putFile("/workspace/fixture/weekly-chart.png", fixtureChart())
-  .catch(() => {});
-await app.workspace
-  .putFile(
-    "/workspace/fixture/weekly-report.pdf",
-    new TextEncoder().encode("%PDF-1.4\n% Fixture weekly report\n%%EOF\n"),
-  )
-  .catch(() => {});
-if (process.env.RAPHIE_FIXTURE_WORKSPACE_FILES === "true") {
-  await app.workspace.execute(
-    "fixture",
-    "workspace-seed",
-    "mkdir reports; echo 'A workspace report' > reports/summary.txt; echo AP8= | base64 -d > sample.bin; echo '<h1>Download only</h1>' > 'report 中文.html'; ln -s reports/summary.txt latest",
-  );
-}
-if (nativeWorkspace) {
-  await app.saveSandboxSettings({
-    ...(await app.workspace.info()).settings,
-    provider: "container",
-    hostNetworkAcknowledged: true,
-  });
-  await app.workspace
-    .env("fixture-seed")
-    .exec(
-      "mkdir -p reports; echo 'Live container report' > reports/summary.txt; ln -s reports/summary.txt latest",
-      {},
-      durableContext,
-    );
-}
-// Opt-in dense UI fixture: synthetic history stays inside the disposable database.
-if (process.env.RAPHIE_FIXTURE_LONG_HISTORY === "true") {
+  // "send this to telegram" reaches a private Telegram chat the fixture
+  // knows, as if the owner had written from it; nothing is really sent. It
+  // counts as connected once the bot host has wired the real check, below.
   await app.root.commit(async (tx) => {
-    const created = await tx.createConversation({
-      ownership: { kind: "ownerless" },
+    rememberDirectChat(await tx.doc(ChannelHomes), {
+      provider: "telegram",
+      owner: "owner",
+      connectionId: "telegram:fixture",
+      conversation: "telegram:7300112233",
+      userId: "7300112233",
     });
-    const state = await tx.doc(Chats);
-    const now = Date.now();
-    state.conversations.push({
-      id: created.id,
-      sessionId: newSessionId(),
-      title: "Scroll layout acceptance",
-      createdAt: now,
-      chat: true,
-    });
-    for (let n = 0; n < 60; n++) {
-      const id = crypto.randomUUID();
-      state.turns.push({
-        id,
-        requestKey: `fixture:${n}`,
-        fingerprint: "fixture",
-        conversationId: created.id,
-        source: "web",
-        text: `Question ${n + 1}: review the plan`,
-        createdAt: now + n,
-        status: "done",
-        ...(n === 56
-          ? {
-              compaction: {
-                at: now + n,
-                reason: "threshold" as const,
-                summary:
-                  "## Goal\nReview the launch plan question by question.\n\n## Constraints & Preferences\n- Keep replies short; tables over prose.\n\n## Progress\n### Done\n- [x] Questions 1–55 reviewed\n\n### In Progress\n- [ ] The remaining questions\n\n## Key Decisions\n- **Ship Thursday**: the owner confirmed the date in question 12.\n\n## Next Steps\n1. Answer question 57\n\n## Critical Context\n- (none)",
-              },
-            }
-          : {}),
-        answer: `Reply ${n + 1}. Here is a longer response to exercise transcript scrolling.\n\n${"A useful paragraph with enough detail to wrap across the available width. ".repeat(6)}\n\n\`\`\`ts\n${"const value = 'a deliberately wide code sample for horizontal scrolling'; ".repeat(8)}\n\`\`\`\n\n| Step | Result |\n| --- | --- |\n| Check | Passed |`,
-      });
-      record(
-        await tx.doc(Activity),
-        "run.completed",
-        `Fixture reply ${n + 1}`,
-        {
-          conversationId: created.id,
-          runId: id,
-          details: {
-            rows: Array.from({ length: 40 }, (_, index) => ({
-              index,
-              value: "Detailed fixture data",
-            })),
-          },
-        },
-      );
-    }
   }, durableContext);
-}
-// Opt-in work items: one running in the background, and results that came
-// back to the chat, completed and cancelled.
-if (process.env.RAPHIE_FIXTURE_WORK === "true") {
-  await app.root.commit(async (tx) => {
-    const state = await tx.doc(Chats);
-    let chat = state.conversations.find((c) => c.chat);
-    if (!chat) {
+  // "send me the chart" and "send me the report" send these.
+  await app.workspace
+    .putFile("/workspace/fixture/weekly-chart.png", fixtureChart())
+    .catch(() => {});
+  await app.workspace
+    .putFile(
+      "/workspace/fixture/weekly-report.pdf",
+      new TextEncoder().encode("%PDF-1.4\n% Fixture weekly report\n%%EOF\n"),
+    )
+    .catch(() => {});
+  if (process.env.RAPHIE_FIXTURE_WORKSPACE_FILES === "true") {
+    await app.workspace.execute(
+      "fixture",
+      "workspace-seed",
+      "mkdir reports; echo 'A workspace report' > reports/summary.txt; echo AP8= | base64 -d > sample.bin; echo '<h1>Download only</h1>' > 'report 中文.html'; ln -s reports/summary.txt latest",
+    );
+  }
+  if (nativeWorkspace) {
+    await app.saveSandboxSettings({
+      ...(await app.workspace.info()).settings,
+      provider: "container",
+      hostNetworkAcknowledged: true,
+    });
+    await app.workspace
+      .env("fixture-seed")
+      .exec(
+        "mkdir -p reports; echo 'Live container report' > reports/summary.txt; ln -s reports/summary.txt latest",
+        {},
+        durableContext,
+      );
+  }
+  // Opt-in dense UI fixture: synthetic history stays inside the disposable database.
+  if (process.env.RAPHIE_FIXTURE_LONG_HISTORY === "true") {
+    await app.root.commit(async (tx) => {
       const created = await tx.createConversation({
         ownership: { kind: "ownerless" },
       });
-      chat = {
+      const state = await tx.doc(Chats);
+      const now = Date.now();
+      state.conversations.push({
         id: created.id,
         sessionId: newSessionId(),
-        title: "Chat",
-        createdAt: Date.now(),
+        title: "Scroll layout acceptance",
+        createdAt: now,
         chat: true,
-      };
-      state.conversations.push(chat);
-    }
-    const now = Date.now();
-    const turn = (
-      id: string,
-      at: number,
-      text: string,
-      answer: string,
-      work?: {
-        itemId: string;
-        title: string;
-        outcome: "completed" | "cancelled";
-        request?: string;
-      },
-    ) =>
+      });
+      for (let n = 0; n < 60; n++) {
+        const id = crypto.randomUUID();
+        state.turns.push({
+          id,
+          requestKey: `fixture:${n}`,
+          fingerprint: "fixture",
+          conversationId: created.id,
+          source: "web",
+          text: `Question ${n + 1}: review the plan`,
+          createdAt: now + n,
+          status: "done",
+          ...(n === 56
+            ? {
+                compaction: {
+                  at: now + n,
+                  reason: "threshold" as const,
+                  summary:
+                    "## Goal\nReview the launch plan question by question.\n\n## Constraints & Preferences\n- Keep replies short; tables over prose.\n\n## Progress\n### Done\n- [x] Questions 1–55 reviewed\n\n### In Progress\n- [ ] The remaining questions\n\n## Key Decisions\n- **Ship Thursday**: the owner confirmed the date in question 12.\n\n## Next Steps\n1. Answer question 57\n\n## Critical Context\n- (none)",
+                },
+              }
+            : {}),
+          answer: `Reply ${n + 1}. Here is a longer response to exercise transcript scrolling.\n\n${"A useful paragraph with enough detail to wrap across the available width. ".repeat(6)}\n\n\`\`\`ts\n${"const value = 'a deliberately wide code sample for horizontal scrolling'; ".repeat(8)}\n\`\`\`\n\n| Step | Result |\n| --- | --- |\n| Check | Passed |`,
+        });
+        record(
+          await tx.doc(Activity),
+          "run.completed",
+          `Fixture reply ${n + 1}`,
+          {
+            conversationId: created.id,
+            runId: id,
+            details: {
+              rows: Array.from({ length: 40 }, (_, index) => ({
+                index,
+                value: "Detailed fixture data",
+              })),
+            },
+          },
+        );
+      }
+    }, durableContext);
+  }
+  // Opt-in work items: one running in the background, and results that came
+  // back to the chat, completed and cancelled.
+  if (process.env.RAPHIE_FIXTURE_WORK === "true") {
+    await app.root.commit(async (tx) => {
+      const state = await tx.doc(Chats);
+      let chat = state.conversations.find((c) => c.chat);
+      if (!chat) {
+        const created = await tx.createConversation({
+          ownership: { kind: "ownerless" },
+        });
+        chat = {
+          id: created.id,
+          sessionId: newSessionId(),
+          title: "Chat",
+          createdAt: Date.now(),
+          chat: true,
+        };
+        state.conversations.push(chat);
+      }
+      const now = Date.now();
+      const turn = (
+        id: string,
+        at: number,
+        text: string,
+        answer: string,
+        work?: {
+          itemId: string;
+          title: string;
+          outcome: "completed" | "cancelled";
+          request?: string;
+        },
+      ) =>
+        state.turns.push({
+          id,
+          requestKey: `fixture:${id}`,
+          fingerprint: "fixture",
+          conversationId: chat.id,
+          source: "web",
+          text,
+          createdAt: at,
+          status: "done",
+          answer,
+          ...(work ? { work: { ...work, kind: "result" as const } } : {}),
+        });
+      turn(
+        "work-ask",
+        now - 600_000,
+        "Can you look into venues for the offsite, and check the catering quotes?",
+        "On it. I've started both in the background and will tell you what comes back.",
+      );
+      turn(
+        "work-venues",
+        now - 300_000,
+        "Your background work on w-2 ended.",
+        "Three venues have the second week of December free: two in Lisbon and one in Porto. The Porto one is cheapest and has a meeting room for 30.",
+        {
+          itemId: "w-2",
+          title: "Venue research",
+          outcome: "completed",
+          request:
+            "Can you look into venues for the offsite, and check the catering quotes?",
+        },
+      );
+      turn(
+        "work-catering",
+        now - 120_000,
+        "Your background work on w-3 ended.",
+        "I stopped the catering comparison, as you asked. Nothing was booked.",
+        {
+          itemId: "w-3",
+          title: "Catering quotes",
+          outcome: "cancelled",
+          // Both opened by the same message.
+          request:
+            "Can you look into venues for the offsite, and check the catering quotes?",
+        },
+      );
+      // A scheduled job's run, posted to the chat as the bot's message.
       state.turns.push({
-        id,
-        requestKey: `fixture:${id}`,
+        id: "work-job",
+        requestKey: "fixture:work-job",
         fingerprint: "fixture",
         conversationId: chat.id,
         source: "web",
-        text,
-        createdAt: at,
+        text: "",
+        createdAt: now - 60_000,
         status: "done",
-        answer,
-        ...(work ? { work: { ...work, kind: "result" as const } } : {}),
+        answer:
+          "Good morning. You have two meetings today, and the venue shortlist is waiting for your pick.",
+        scheduled: { name: "Morning brief" },
+        work: {
+          itemId: "w-4",
+          title: "Morning brief",
+          kind: "result",
+          outcome: "completed",
+        },
       });
-    turn(
-      "work-ask",
-      now - 600_000,
-      "Can you look into venues for the offsite, and check the catering quotes?",
-      "On it. I've started both in the background and will tell you what comes back.",
-    );
-    turn(
-      "work-venues",
-      now - 300_000,
-      "Your background work on w-2 ended.",
-      "Three venues have the second week of December free: two in Lisbon and one in Porto. The Porto one is cheapest and has a meeting room for 30.",
-      {
-        itemId: "w-2",
-        title: "Venue research",
-        outcome: "completed",
-        request:
-          "Can you look into venues for the offsite, and check the catering quotes?",
-      },
-    );
-    turn(
-      "work-catering",
-      now - 120_000,
-      "Your background work on w-3 ended.",
-      "I stopped the catering comparison, as you asked. Nothing was booked.",
-      {
-        itemId: "w-3",
-        title: "Catering quotes",
-        outcome: "cancelled",
-        // Both opened by the same message.
-        request:
-          "Can you look into venues for the offsite, and check the catering quotes?",
-      },
-    );
-    // A scheduled job's run, posted to the chat as the bot's message.
-    state.turns.push({
-      id: "work-job",
-      requestKey: "fixture:work-job",
-      fingerprint: "fixture",
-      conversationId: chat.id,
-      source: "web",
-      text: "",
-      createdAt: now - 60_000,
-      status: "done",
-      answer:
-        "Good morning. You have two meetings today, and the venue shortlist is waiting for your pick.",
-      scheduled: { name: "Morning brief" },
-      work: {
-        itemId: "w-4",
-        title: "Morning brief",
-        kind: "result",
-        outcome: "completed",
-      },
-    });
-    const work = await tx.doc(WorkItems);
-    const item = (
-      id: string,
-      title: string,
-      extra: Record<string, unknown>,
-    ) => ({
-      id,
-      title,
-      status: "active" as const,
-      notes: "",
-      opened: { at: now - 600_000, by: "bot" as const },
-      updatedAt: now - 60_000,
-      ...extra,
-    });
-    work.items.push(
-      item("w-1", "Flights to Lisbon", {
-        notes: "Comparing direct flights for the first week of December.",
-        run: { startedAt: now - 60_000, turnId: "fixture-running" },
-      }),
-      item("w-2", "Venue research", {
-        result: {
-          text: "Three venues have the second week of December free.",
-          at: now - 300_000,
-          turnId: "work-venues",
-        },
-      }),
-      item("w-5", "Compare memory backends", {
-        status: "waiting",
-        waitingOn: "Research to finish",
-        notes: "Compare Hindsight and Honcho and recommend one.",
-        origin: {
-          kind: "handoff-sent",
-          handoffId: "fixture-handoff",
-          bot: { id: "research", name: "Research" },
-        },
-        run: { id: "handoff:fixture-handoff:0", startedAt: now - 30_000 },
-      }),
-      item("w-4", "Morning brief", {
-        notes: "Summarise today's calendar and open work.",
-        origin: { kind: "job", jobId: "fixture-job" },
-        nextAt: now + 20 * 3_600_000,
-        result: {
-          text: "Good morning. You have two meetings today.",
-          at: now - 60_000,
-          turnId: "work-job",
-        },
-      }),
-    );
-    work.items.push(
-      item("w-6", "Tidy the reports folder", {
-        notes: "Remove reports older than a month.",
-      }),
-      item("w-11", "Clean up the inbox", {
-        notes: "Clear out old newsletters.",
-      }),
-    );
-    // Jobs that ran more recently than the items above: the Work page and
-    // the bot's list still put them last, the running one first among them.
-    const jobs = [
-      "Newsletter digest",
-      "Backup check",
-      "Price watch: flights to Lisbon",
-      "Weekly expenses",
-    ];
-    jobs.forEach((title, n) =>
+      const work = await tx.doc(WorkItems);
+      const item = (
+        id: string,
+        title: string,
+        extra: Record<string, unknown>,
+      ) => ({
+        id,
+        title,
+        status: "active" as const,
+        notes: "",
+        opened: { at: now - 600_000, by: "bot" as const },
+        updatedAt: now - 60_000,
+        ...extra,
+      });
       work.items.push(
-        item(`w-${7 + n}`, title, {
-          origin: { kind: "job", jobId: `fixture-job-${n}` },
-          nextAt: now + (n + 1) * 3_600_000,
-          updatedAt: now - n * 1_000,
-          ...(n === 2
-            ? { run: { id: "fixture-job-run", startedAt: now - 5_000 } }
-            : {}),
+        item("w-1", "Flights to Lisbon", {
+          notes: "Comparing direct flights for the first week of December.",
+          run: { startedAt: now - 60_000, turnId: "fixture-running" },
         }),
-      ),
-    );
-    // Enough for the Work page to group, fold and search: one waiting on
-    // the owner with a reminder, parked ones, and a long run of closed ones.
-    work.items.push(
-      item("w-12", "Kitchen renovation quotes", {
-        status: "waiting",
-        waitingOn: "your budget ceiling",
-        reminderAt: now + 26 * 3_600_000,
-        notes:
-          "Asked five contractors for quotes on the kitchen: cabinets, counters and moving the sink.\n\n- Ortega: €16.8k, six weeks\n- Haus+: €14.2k, ten weeks\n- Vela: €15.1k, excludes plumbing\n\nWaiting on Brandt and Kuchenwerk.",
-        result: {
-          text: "Three of five contractors replied; the cheapest is €14.2k.",
-          at: now - 86_400_000,
-        },
-        opened: { at: now - 7 * 86_400_000, by: "owner" },
-      }),
-      item("w-13", "Renew the car registration", {
-        status: "deferred",
-        notes: "Due in March; nothing to do before February.",
-      }),
-      item("w-14", "Book a dentist appointment", { status: "deferred" }),
-    );
-    for (let n = 0; n < 26; n++)
-      work.items.push(
-        item(`w-${15 + n}`, `Closed task ${n + 1}`, {
-          status: n % 5 === 4 ? "dropped" : "done",
-          notes: "Finished in an earlier week.",
-          closed: { at: now - (n + 1) * 86_400_000, by: "bot" },
-          updatedAt: now - (n + 1) * 86_400_000,
+        item("w-2", "Venue research", {
+          result: {
+            text: "Three venues have the second week of December free.",
+            at: now - 300_000,
+            turnId: "work-venues",
+          },
+        }),
+        item("w-5", "Compare memory backends", {
+          status: "waiting",
+          waitingOn: "Research to finish",
+          notes: "Compare Hindsight and Honcho and recommend one.",
+          origin: {
+            kind: "handoff-sent",
+            handoffId: "fixture-handoff",
+            bot: { id: "research", name: "Research" },
+          },
+          run: { id: "handoff:fixture-handoff:0", startedAt: now - 30_000 },
+        }),
+        item("w-4", "Morning brief", {
+          notes: "Summarise today's calendar and open work.",
+          origin: { kind: "job", jobId: "fixture-job" },
+          nextAt: now + 20 * 3_600_000,
+          result: {
+            text: "Good morning. You have two meetings today.",
+            at: now - 60_000,
+            turnId: "work-job",
+          },
         }),
       );
-    work.next = 41;
-    // A real run, which stops for an approval: the chat shows it.
-    await app.workRuns.start(
-      tx,
-      "w-6",
-      "Remove the reports older than a month from the reports folder.",
-    );
-    // And one that stops for a question: answered, it leaves a receipt.
-    await app.workRuns.start(
-      tx,
-      "w-11",
-      "Clean up the inbox: old newsletters can go.",
-    );
-  }, durableContext);
+      work.items.push(
+        item("w-6", "Tidy the reports folder", {
+          notes: "Remove reports older than a month.",
+        }),
+        item("w-11", "Clean up the inbox", {
+          notes: "Clear out old newsletters.",
+        }),
+      );
+      // Jobs that ran more recently than the items above: the Work page and
+      // the bot's list still put them last, the running one first among them.
+      const jobs = [
+        "Newsletter digest",
+        "Backup check",
+        "Price watch: flights to Lisbon",
+        "Weekly expenses",
+      ];
+      jobs.forEach((title, n) =>
+        work.items.push(
+          item(`w-${7 + n}`, title, {
+            origin: { kind: "job", jobId: `fixture-job-${n}` },
+            nextAt: now + (n + 1) * 3_600_000,
+            updatedAt: now - n * 1_000,
+            ...(n === 2
+              ? { run: { id: "fixture-job-run", startedAt: now - 5_000 } }
+              : {}),
+          }),
+        ),
+      );
+      // Enough for the Work page to group, fold and search: one waiting on
+      // the owner with a reminder, parked ones, and a long run of closed ones.
+      work.items.push(
+        item("w-12", "Kitchen renovation quotes", {
+          status: "waiting",
+          waitingOn: "your budget ceiling",
+          reminderAt: now + 26 * 3_600_000,
+          notes:
+            "Asked five contractors for quotes on the kitchen: cabinets, counters and moving the sink.\n\n- Ortega: €16.8k, six weeks\n- Haus+: €14.2k, ten weeks\n- Vela: €15.1k, excludes plumbing\n\nWaiting on Brandt and Kuchenwerk.",
+          result: {
+            text: "Three of five contractors replied; the cheapest is €14.2k.",
+            at: now - 86_400_000,
+          },
+          opened: { at: now - 7 * 86_400_000, by: "owner" },
+        }),
+        item("w-13", "Renew the car registration", {
+          status: "deferred",
+          notes: "Due in March; nothing to do before February.",
+        }),
+        item("w-14", "Book a dentist appointment", { status: "deferred" }),
+      );
+      for (let n = 0; n < 26; n++)
+        work.items.push(
+          item(`w-${15 + n}`, `Closed task ${n + 1}`, {
+            status: n % 5 === 4 ? "dropped" : "done",
+            notes: "Finished in an earlier week.",
+            closed: { at: now - (n + 1) * 86_400_000, by: "bot" },
+            updatedAt: now - (n + 1) * 86_400_000,
+          }),
+        );
+      work.next = 41;
+      // A real run, which stops for an approval: the chat shows it.
+      await app.workRuns.start(
+        tx,
+        "w-6",
+        "Remove the reports older than a month from the reports folder.",
+      );
+      // And one that stops for a question: answered, it leaves a receipt.
+      await app.workRuns.start(
+        tx,
+        "w-11",
+        "Clean up the inbox: old newsletters can go.",
+      );
+    }, durableContext);
+  }
+  settings.onChange = () => {
+    app.chats.model = settings.model;
+  };
+  memory.isBusy = settings.isBusy = async () =>
+    (await app.chats.state()).turns.some((turn) => turn.status === "pending");
+  return {
+    gateway: app,
+    settings,
+    memory,
+    close: async () => {
+      await app.close();
+      memory.close();
+      settings.close();
+    },
+  };
 }
-settings.onChange = () => {
-  app.chats.model = settings.model;
-};
-memory.isBusy = settings.isBusy = async () =>
-  (await app.chats.state()).turns.some((turn) => turn.status === "pending");
+
 const telegram = new FakeTelegram();
+let first: string | undefined;
 const bots = await BotHost.open(
   directory,
-  { gateway: app, settings, memory },
   async (botId, path) => {
+    // The host seeds and opens the first bot before any other.
+    first ??= botId;
+    if (botId === first) return openFirst(botId, path);
     const botModels = createModels();
     botModels.setProvider(fixtureProvider);
     const botSettings = await BackendSettings.open(
@@ -1534,11 +1555,12 @@ const bots = await BotHost.open(
     // Telegram traffic goes to a local fake; the fixture never contacts Telegram.
     telegram: { apiBase: telegram.url, pollSeconds: 1 },
   },
+  { identity, settings: install },
 );
 // A job saved before Raphie recorded who makes a job: Settings asks the
 // owner to confirm it.
 {
-  const jobs = bots.runtime("default").jobs!;
+  const jobs = bots.runtime(first!).jobs!;
   const [legacy] = await jobs.add({
     name: "Morning brief",
     prompt: "Summarize my calendar and unread mail.",
@@ -1552,7 +1574,7 @@ const bots = await BotHost.open(
 }
 // A job with a page-long prompt, for the Work page to clamp.
 if (process.env.RAPHIE_FIXTURE_WORK === "true")
-  await bots.runtime("default").jobs!.add({
+  await bots.runtime(first!).jobs!.add({
     name: "Weekly competitor pricing report",
     prompt: [
       "## What to check",
@@ -1589,10 +1611,10 @@ if (process.env.RAPHIE_FIXTURE_WORK === "true")
 const realAvailable = app.home.available;
 app.home.available = (address) =>
   address.provider === "telegram" || realAvailable(address);
-const server = await startServer(app, {
-  bots,
-  settings,
-  memory,
+const server = await startServer(bots, {
+  install,
+  identity,
+  telemetry,
   diagnostics: collector.traces,
   port: Number(process.env.RAPHIE_FIXTURE_PORT ?? 4317),
   webOrigin: process.env.RAPHIE_FIXTURE_WEB_ORIGIN ?? "http://127.0.0.1:4321",
@@ -1608,11 +1630,9 @@ await new Promise<void>((done) => {
 await server.close();
 await bots.close();
 await telegram.stop();
-await app.close();
 await exporter.close();
 await collector.close();
-memory.close();
-settings.close();
+install.close();
 await rm(directory, { recursive: true, force: true });
 
 /** A 640×360 bar chart as a PNG, drawn without any image library. */

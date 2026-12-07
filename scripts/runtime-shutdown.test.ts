@@ -5,6 +5,11 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { BotProfileStore } from "../packages/runtime/src/domains/bots/infrastructure/bot-profiles.ts";
+import { BotMcp } from "../packages/runtime/src/domains/settings/infrastructure/bot-mcp.ts";
+import { fileCredentialKeyStore } from "../packages/runtime/src/domains/settings/infrastructure/file-credential-key-store.ts";
+import { ModelConnectionGate } from "../packages/runtime/src/shared/infrastructure/model-connection-gate.ts";
+
 /** A loopback port that is free now. */
 function freePort() {
   const listener = Bun.listen({
@@ -25,12 +30,13 @@ test("the runtime finishes its shutdown when a second signal follows the first, 
   await chmod(key, 0o600);
   // An MCP server that is slow to close its session, so the runtime's
   // shutdown takes a moment, as it can over a slow network.
+  let slow = false;
   const mcp = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       if (request.method === "DELETE") {
-        await Bun.sleep(5000);
+        if (slow) await Bun.sleep(5000);
         return new Response(null);
       }
       if (request.method === "GET") return new Response(null, { status: 405 });
@@ -56,6 +62,27 @@ test("the runtime finishes its shutdown when a second signal follows the first, 
       );
     },
   });
+  // The first bot is connected to it.
+  const data = join(temp, "data");
+  const profiles = new BotProfileStore(join(data, "bots.sqlite"));
+  const bot = profiles.seedFirst()!;
+  profiles.close();
+  const connections = await BotMcp.open(
+    join(data, "bots", bot.id, "mcp.sqlite"),
+    {
+      keyStore: fileCredentialKeyStore(key),
+      gate: new ModelConnectionGate(),
+      busy: async () => false,
+      publish: () => {},
+    },
+  );
+  await connections.add({
+    name: "Slow",
+    transport: "http",
+    url: `http://127.0.0.1:${mcp.port}/mcp`,
+  });
+  await connections.close();
+  slow = true;
   const port = freePort();
   const runtime = Bun.spawn(
     [process.execPath, resolve("packages/runtime/src/main.ts")],
@@ -63,11 +90,10 @@ test("the runtime finishes its shutdown when a second signal follows the first, 
       env: {
         PATH: process.env.PATH,
         HOME: process.env.HOME,
-        DATA_DIRECTORY: join(temp, "data"),
+        DATA_DIRECTORY: data,
         RAPHIE_CREDENTIAL_KEY_FILE: key,
         PORT: String(port),
         RAPHIE_WEB_ORIGIN: `http://127.0.0.1:${freePort()}`,
-        MCP_URL: `http://127.0.0.1:${mcp.port}/mcp`,
       },
       stdout: "pipe",
       stderr: "pipe",

@@ -236,3 +236,35 @@ test("binary downloads stay pinned to their bot/backend and retired downloads ca
     globalThis.fetch = original;
   }
 });
+
+test("a bot's requests go under its prefix, and the install's own routes stay where they are", async () => {
+  const original = globalThis.fetch;
+  const workspace = new BackendWorkspace("http://127.0.0.1:16316", "research");
+  const asked: string[] = [];
+  globalThis.fetch = (async (path: string) => {
+    asked.push(path);
+    return Response.json({});
+  }) as typeof fetch;
+  try {
+    for (const path of [
+      "/api/settings",
+      "/api/bots",
+      "/api/bots/personalities",
+      "/api/owner",
+      "/api/install",
+      "/api/diagnostics/traces",
+    ])
+      await workspace.api(path);
+    assert.deepEqual(asked, [
+      "/api/bots/research/settings",
+      "/api/bots",
+      "/api/bots/personalities",
+      "/api/owner",
+      "/api/install",
+      "/api/diagnostics/traces",
+    ]);
+  } finally {
+    workspace.dispose();
+    globalThis.fetch = original;
+  }
+});

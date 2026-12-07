@@ -94,13 +94,14 @@ Pass the same directory to `auth` commands that the running Raphie uses, or the 
 
 The CLI reads these when checking or configuring a running Raphie. The background services set them for you. On a user install the `raphie` command always uses the saved ports, whatever `PORT` and `RAPHIE_WEB_PORT` say, and sets `RAPHIE_WEB_ORIGIN` to `http://127.0.0.1:WEB_PORT`.
 
-| Variable                     | Default (source checkout) | Used by                                            |
-| ---------------------------- | ------------------------- | -------------------------------------------------- |
-| `PORT`                       | `4316`                    | Runtime port for `status`, `health` and `port`     |
-| `RAPHIE_WEB_PORT`            | `4320`                    | Web port for `health` and `port`                   |
-| `RAPHIE_WEB_ORIGIN`          | `http://127.0.0.1:4320`   | Primary browser origin                             |
-| `RAPHIE_WEB_ALLOWED_ORIGINS` | empty                     | Extra browser origins, comma-separated             |
-| `RAPHIE_CREDENTIAL_KEY_FILE` | unset (OS store)          | Headless master-key file path, read by the runtime |
+| Variable                     | Default (source checkout)    | Used by                                                  |
+| ---------------------------- | ---------------------------- | -------------------------------------------------------- |
+| `PORT`                       | `4316`                       | Runtime port for `status`, `health` and `port`           |
+| `RAPHIE_WEB_PORT`            | `4320`                       | Web port for `health` and `port`                         |
+| `RAPHIE_WEB_ORIGIN`          | `http://127.0.0.1:4320`      | Primary browser origin                                   |
+| `RAPHIE_WEB_ALLOWED_ORIGINS` | empty                        | Extra browser origins, comma-separated                   |
+| `RAPHIE_CREDENTIAL_KEY_FILE` | unset (OS store)             | Headless master-key file path, read by the runtime       |
+| `RAPHIE_MODEL`               | `anthropic/claude-haiku-5.5` | The starting model of every new bot, read by the runtime |
 
 ## Installer flags
 

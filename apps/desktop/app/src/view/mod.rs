@@ -96,6 +96,8 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     // `&mut` lends the list to the views so they can add to it.
     let mut overlays: Vec<El> = Vec::new();
     let base = match &s.model.auth {
+        // With no bots at all, onboarding creates one, whatever was open.
+        AuthState::SignedIn if s.empty_roster() => onboarding::onboarding(s, &look),
         AuthState::SignedIn => match &s.screen {
             // A fresh install starts with onboarding, in place of the workspace.
             Screen::Workspace if s.shows_onboarding() => onboarding::onboarding(s, &look),
