@@ -111,7 +111,9 @@ export function createSelfTools(self: SelfProfile) {
             about: args.about?.trim() ?? owner.about,
           };
           self.saveOwner(next);
-          return text("Saved. Every bot sees it from its next message.");
+          return text(
+            "Saved. You read it from your next message; other bots keep their own.",
+          );
         },
       }),
       defineTool({

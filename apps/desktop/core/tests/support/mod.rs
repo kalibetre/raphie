@@ -1624,11 +1624,15 @@ async fn runtime_info(State(fake): State<Fake>, headers: HeaderMap) -> Response 
         )
             .into_response();
     }
-    Json(json!({ "identity": { "id": "workspace-1" } })).into_response()
+    Json(json!({
+        "identity": { "id": "workspace-1" },
+        "everyBotInstructions": EVERY_BOT_INSTRUCTIONS,
+    }))
+    .into_response()
 }
 
-/// What the runtime a bot runs on says about itself, with Raphie's
-/// instructions for every bot.
+/// What the runtime says about itself under one bot: no instructions for
+/// every bot, which only the install's `/api/runtime` reports.
 async fn bot_runtime_info(
     State(fake): State<Fake>,
     uri: axum::http::Uri,
@@ -1638,11 +1642,7 @@ async fn bot_runtime_info(
     if let Some(refused) = refuse(&fake, &headers) {
         return refused;
     }
-    Json(json!({
-        "identity": { "id": "workspace-1" },
-        "everyBotInstructions": EVERY_BOT_INSTRUCTIONS,
-    }))
-    .into_response()
+    Json(json!({ "identity": { "id": "workspace-1" } })).into_response()
 }
 
 /// Raphie's instructions for every bot, as the fake's runtime ships them.

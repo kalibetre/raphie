@@ -448,8 +448,9 @@ pub fn settings_profile(ui: &mut Ui) {
         bot_id: FIRST_BOT.into(),
         section: BotSection::Profile,
     }));
+    let origin = ui.model.origin.clone().expect("a signed-in scene");
     ui.model.apply(Event::RuntimeInfo {
-        bot_id: FIRST_BOT.into(),
+        origin,
         info: RuntimeInfo {
             every_bot_instructions: EVERY_BOT_INSTRUCTIONS.into(),
         },

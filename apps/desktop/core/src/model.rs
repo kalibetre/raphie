@@ -180,6 +180,7 @@ pub enum Event {
         owner: OwnerProfile,
     },
     OwnerSaveFailed {
+        bot_id: String,
         message: String,
     },
     /// A bot's sandbox settings, provider, limits and usage.
@@ -187,9 +188,10 @@ pub enum Event {
         bot_id: String,
         info: Box<SandboxInfo>,
     },
-    /// What the runtime a bot runs on says about itself.
+    /// What the signed-in backend's runtime says about itself, as
+    /// `GET /api/runtime` answers at `origin`.
     RuntimeInfo {
-        bot_id: String,
+        origin: Origin,
         info: RuntimeInfo,
     },
     SandboxFailed {
@@ -867,14 +869,15 @@ pub struct Model {
     pub owners: HashMap<String, OwnerProfile>,
     /// The bot whose owner profile could not be loaded, and why.
     pub owner_error: Option<(String, String)>,
-    /// What the runtime each bot runs on says about itself, once loaded.
-    pub runtime_info: HashMap<String, RuntimeInfo>,
+    /// What the signed-in backend's runtime says about itself, with the
+    /// address it came from: one answer for every bot of that backend.
+    pub runtime_info: Option<(Origin, RuntimeInfo)>,
     /// A save of the owner profile is on its way.
-    pub saving_owner: bool,
+    pub saving_owner: HashSet<String>,
     /// Why the last save of the owner profile failed, until the next attempt.
-    pub owner_save_error: Option<String>,
+    pub owner_save_error: HashMap<String, String>,
     /// What the last save of the owner profile said.
-    pub owner_message: Option<String>,
+    pub owner_message: HashMap<String, String>,
     /// Each bot's sandbox details, once loaded.
     pub sandbox: HashMap<String, SandboxInfo>,
     /// The bot whose sandbox details could not be loaded, and why. Details
@@ -1068,10 +1071,10 @@ impl Default for Model {
             skill_message: None,
             owners: HashMap::new(),
             owner_error: None,
-            runtime_info: HashMap::new(),
-            saving_owner: false,
-            owner_save_error: None,
-            owner_message: None,
+            runtime_info: None,
+            saving_owner: HashSet::new(),
+            owner_save_error: HashMap::new(),
+            owner_message: HashMap::new(),
             sandbox: HashMap::new(),
             sandbox_error: None,
             saving_sandbox: false,
@@ -1353,23 +1356,24 @@ impl Model {
             }
             Event::OwnerFailed { bot_id, message } => self.owner_error = Some((bot_id, message)),
             Event::OwnerSaved { bot_id, owner } => {
-                self.saving_owner = false;
-                self.owner_save_error = None;
+                self.saving_owner.remove(&bot_id);
+                self.owner_save_error.remove(&bot_id);
                 let name = self
                     .bots
                     .iter()
                     .find(|bot| bot.id == bot_id)
                     .map_or("It", |bot| bot.name.as_str());
-                self.owner_message = Some(format!("Saved. {name} uses it from its next reply."));
+                let message = format!("Saved. {name} uses it from its next reply.");
+                self.owner_message.insert(bot_id.clone(), message);
                 self.owners.insert(bot_id.clone(), owner);
                 return vec![Effect::OwnerSaved(bot_id)];
             }
-            Event::RuntimeInfo { bot_id, info } => {
-                self.runtime_info.insert(bot_id, info);
+            Event::RuntimeInfo { origin, info } => {
+                self.runtime_info = Some((origin, info));
             }
-            Event::OwnerSaveFailed { message } => {
-                self.saving_owner = false;
-                self.owner_save_error = Some(message);
+            Event::OwnerSaveFailed { bot_id, message } => {
+                self.saving_owner.remove(&bot_id);
+                self.owner_save_error.insert(bot_id, message);
             }
             Event::Sandbox { bot_id, info } => {
                 self.sandbox_error = None;
@@ -1964,16 +1968,23 @@ impl Model {
         true
     }
 
-    /// The owner saved their profile. Returns false while a save is
-    /// already on its way.
-    pub fn begin_save_owner(&mut self) -> bool {
-        if self.saving_owner {
+    /// The owner saved what `bot_id` knows about them. Returns false while
+    /// a save for that bot is already on its way.
+    pub fn begin_save_owner(&mut self, bot_id: &str) -> bool {
+        if !self.saving_owner.insert(bot_id.to_owned()) {
             return false;
         }
-        self.saving_owner = true;
-        self.owner_save_error = None;
-        self.owner_message = None;
+        self.owner_save_error.remove(bot_id);
+        self.owner_message.remove(bot_id);
         true
+    }
+
+    /// Raphie's instructions for every bot of the signed-in backend, once
+    /// its runtime has said; `None` before that, and for an answer from
+    /// another address.
+    pub fn every_bot_instructions(&self) -> Option<&str> {
+        let (origin, info) = self.runtime_info.as_ref()?;
+        (self.origin.as_ref() == Some(origin)).then_some(info.every_bot_instructions.as_str())
     }
 
     /// The owner saved sandbox settings. Returns false while a save is

@@ -1364,12 +1364,12 @@ fn each_bot_keeps_its_own_owner_profile_and_a_new_bot_can_copy_one() {
     assert_eq!((empty.name.as_str(), empty.updated_at), ("", None));
 
     let save = |driver: &mut Driver, owner: SaveOwnerProfile| {
-        assert!(driver.model.begin_save_owner());
+        assert!(driver.model.begin_save_owner(FIRST_BOT));
         driver.send(Command::SaveOwner {
             bot_id: FIRST_BOT.into(),
             owner,
         });
-        driver.until("the save", |m, _| !m.saving_owner);
+        driver.until("the save", |m, _| m.saving_owner.is_empty());
     };
     let owner = |time_zone: &str| SaveOwnerProfile {
         name: "Hana Girma".into(),
@@ -1379,8 +1379,9 @@ fn each_bot_keeps_its_own_owner_profile_and_a_new_bot_can_copy_one() {
     };
 
     save(&mut driver, owner("Mars/Olympus"));
-    let error = driver.model.owner_save_error.clone().unwrap_or_default();
+    let error = driver.model.owner_save_error[FIRST_BOT].clone();
     assert!(error.contains("time zone"), "{error}");
+    assert!(!driver.model.owner_save_error.contains_key("b-research"));
     assert_eq!(driver.model.owners[FIRST_BOT].name, "");
 
     save(&mut driver, owner("Africa/Addis_Ababa"));
@@ -1388,7 +1389,11 @@ fn each_bot_keeps_its_own_owner_profile_and_a_new_bot_can_copy_one() {
     assert_eq!(saved.time_zone, "Africa/Addis_Ababa");
     assert!(saved.updated_at.is_some());
     assert_eq!(
-        driver.model.owner_message.as_deref(),
+        driver
+            .model
+            .owner_message
+            .get(FIRST_BOT)
+            .map(String::as_str),
         Some("Saved. Raphie uses it from its next reply.")
     );
     // The profile is the bot's: read and saved under its own path, and
@@ -1440,24 +1445,29 @@ fn each_bot_keeps_its_own_owner_profile_and_a_new_bot_can_copy_one() {
 }
 
 #[test]
-fn every_bot_instructions_come_from_the_bots_runtime() {
+fn every_bot_instructions_come_once_from_the_installs_runtime() {
     let host = FakeHost::start();
     let (mut driver, _) = signed_in(&host);
-    driver.send(Command::LoadRuntimeInfo {
-        bot_id: FIRST_BOT.into(),
-    });
-    driver.until("the runtime info", |m, _| {
-        m.runtime_info.contains_key(FIRST_BOT)
-    });
+    let before = host.requests("/api/runtime").len();
+    driver.send(Command::LoadRuntimeInfo);
+    driver.until("the runtime info", |m, _| m.runtime_info.is_some());
     assert_eq!(
-        driver.model.runtime_info[FIRST_BOT].every_bot_instructions,
-        support::EVERY_BOT_INSTRUCTIONS
+        driver.model.every_bot_instructions(),
+        Some(support::EVERY_BOT_INSTRUCTIONS)
     );
-    assert_eq!(
+    // Asked at the install's own route, never under a bot.
+    assert_eq!(host.requests("/api/runtime").len(), before + 1);
+    assert!(
         host.requests(&format!("/api/bots/{FIRST_BOT}/runtime"))
-            .len(),
-        1
+            .is_empty()
     );
+    // An answer from another address is not this backend's.
+    let (origin, info) = driver.model.runtime_info.clone().unwrap();
+    driver.model.origin = Some(raphie_core::origin::Origin::parse("http://127.0.0.1:1").unwrap());
+    assert_eq!(driver.model.every_bot_instructions(), None);
+    driver.model.runtime_info = Some((origin.clone(), info));
+    driver.model.origin = Some(origin);
+    assert!(driver.model.every_bot_instructions().is_some());
 }
 
 #[test]

@@ -116,9 +116,9 @@ pub fn settings(s: &Ui, page: &Page, look: &Look, overlays: &mut Vec<El>) -> El 
             ..
         } => profile::save_bar(s, look),
         Page::Bot {
+            bot_id,
             section: BotSection::Owner,
-            ..
-        } => owner::owner_save_bar(s, look),
+        } => owner::owner_save_bar(s, bot_id, look),
         Page::Bot {
             section: BotSection::Skills,
             ..

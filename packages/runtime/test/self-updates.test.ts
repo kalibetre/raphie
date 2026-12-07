@@ -160,14 +160,15 @@ test("the tools change only what the owner allows, and keep what they are not se
   expect(
     (await on.run("update_owner_profile", { timeZone: "Mars/Olympus" })).error,
   ).toBe(true);
-  expect(
-    (
-      await on.run("update_owner_profile", {
-        timeZone: "Africa/Addis_Ababa",
-        callMe: "Hana",
-      })
-    ).error,
-  ).toBe(false);
+  const saved = await on.run("update_owner_profile", {
+    timeZone: "Africa/Addis_Ababa",
+    callMe: "Hana",
+  });
+  expect(saved.error).toBe(false);
+  // The bot is not told its save reaches any other bot.
+  expect(saved.text).toBe(
+    "Saved. You read it from your next message; other bots keep their own.",
+  );
   expect(on.owner()).toMatchObject({
     name: "Hana Girma",
     callMe: "Hana",

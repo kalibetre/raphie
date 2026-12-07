@@ -179,8 +179,15 @@ export class BotHost implements BotProfiles {
   }
 
   async create({ ownerFrom, ...input }: CreateBotProfile) {
-    // Read first, so a bot that isn't there refuses the create.
-    const owner = ownerFrom === undefined ? undefined : this.owner(ownerFrom);
+    // Checked first, so a bot that isn't there opens nothing.
+    if (
+      ownerFrom !== undefined &&
+      !this.profiles.list().some((bot) => bot.id === ownerFrom)
+    )
+      throw new InputError(
+        "The bot to copy what it knows about you from is gone. Choose another.",
+        400,
+      );
     const profile = this.profiles.draft(input);
     const directory = join(this.directory, "bots", profile.id);
     const runtime = await this.attach(
@@ -192,8 +199,7 @@ export class BotHost implements BotProfiles {
         recursive: true,
         mode: 0o700,
       });
-      this.profiles.insert(profile);
-      if (owner) this.profiles.saveOwner(profile.id, owner);
+      this.profiles.insert(profile, ownerFrom);
       this.bind(runtime.gateway, profile.id);
       this.runtimes.set(profile.id, runtime);
       this.refreshHandoffs();

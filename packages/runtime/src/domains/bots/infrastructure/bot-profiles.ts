@@ -164,19 +164,6 @@ export class BotProfileStore {
     };
   }
 
-  insert(profile: BotProfile) {
-    const value = JSON.stringify(profile);
-    this.db.transaction(() => {
-      this.db
-        .query("INSERT INTO bot_profiles(id,value) VALUES(?,?)")
-        .run(profile.id, value);
-      this.db
-        .query("INSERT INTO bot_revisions(id,revision,value) VALUES(?,?,?)")
-        .run(profile.id, profile.revision, value);
-    })();
-    return profile;
-  }
-
   update(id: string, input: UpdateBotProfile) {
     return this.db.transaction(() => {
       const previous = this.read(id);
@@ -260,8 +247,43 @@ export class BotProfileStore {
     return { name, callMe, timeZone, about, updatedAt };
   }
 
+  /** Whether the one profile every bot once shared is still kept. */
+  private sharedOwner() {
+    return !!this.db
+      .query(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='owner_profile'",
+      )
+      .get();
+  }
+
+  /**
+   * Adds bot `profile`, knowing the owner as bot `ownerFrom` does, or as the
+   * profile every bot once shared when an install kept one; one write.
+   */
+  insert(profile: BotProfile, ownerFrom?: string) {
+    const value = JSON.stringify(profile);
+    this.db.transaction(() => {
+      const owner = ownerFrom === undefined ? undefined : this.owner(ownerFrom);
+      this.db
+        .query("INSERT INTO bot_profiles(id,value) VALUES(?,?)")
+        .run(profile.id, value);
+      this.db
+        .query("INSERT INTO bot_revisions(id,revision,value) VALUES(?,?,?)")
+        .run(profile.id, profile.revision, value);
+      // A copy of a profile the owner never filled in stays unsaid.
+      if (owner?.updatedAt) this.writeOwner(profile.id, owner);
+      if (this.sharedOwner()) this.copySharedOwner();
+    })();
+    return profile;
+  }
+
   saveOwner(id: string, input: SaveOwnerProfile): OwnerProfile {
     this.read(id);
+    this.writeOwner(id, input);
+    return this.owner(id);
+  }
+
+  private writeOwner(id: string, input: SaveOwnerProfile) {
     // Fields are picked, so a whole profile sent back stores only these.
     const owner: OwnerProfile = {
       name: input.name,
@@ -275,26 +297,24 @@ export class BotProfileStore {
         "INSERT INTO bot_owners(id,value) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
       )
       .run(id, JSON.stringify(owner));
-    return this.owner(id);
   }
 
   /**
    * The one owner profile every bot once shared becomes each bot's own, once:
-   * every bot then starts from the same copy.
+   * every bot then starts from the same copy. An install with no bot keeps
+   * it until one is created, so the next bot still starts from it.
    */
   private shareOutOwner() {
-    const shared = this.db
-      .query<{ name: string }, []>(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name='owner_profile'",
-      )
-      .get();
-    if (!shared) return;
-    this.db.transaction(() => {
-      this.db.exec(
-        "INSERT OR IGNORE INTO bot_owners(id,value) SELECT bot_profiles.id, owner_profile.value FROM bot_profiles, owner_profile",
-      );
-      this.db.exec("DROP TABLE owner_profile");
-    })();
+    if (!this.sharedOwner() || this.empty()) return;
+    this.db.transaction(() => this.copySharedOwner())();
+  }
+
+  /** Copies the shared owner profile into every bot that has none, then drops it. */
+  private copySharedOwner() {
+    this.db.exec(
+      "INSERT OR IGNORE INTO bot_owners(id,value) SELECT bot_profiles.id, owner_profile.value FROM bot_profiles, owner_profile",
+    );
+    this.db.exec("DROP TABLE owner_profile");
   }
 
   /**

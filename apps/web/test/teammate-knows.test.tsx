@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { WorkStep } from "../src/presentation/workspace/teammate-steps";
+import {
+  createRequest,
+  newTeammate,
+  WorkStep,
+} from "../src/presentation/workspace/teammate-steps";
 
 const draft = {
   name: "Scout",
@@ -37,4 +41,25 @@ test("a new teammate can start knowing what another bot knows of the owner", () 
 test("with no other bot, or when editing one, there is nothing to copy", () => {
   assert.doesNotMatch(step({ knows: [] }), /knows about you/);
   assert.doesNotMatch(step({}), /knows about you/);
+});
+
+test("a new teammate starts from the first bot, and the create asks for that copy", () => {
+  const added = newTeammate(
+    [{ id: "juniper" }, { id: "research" }],
+    "Be brief.",
+  );
+  assert.equal(added.ownerFrom, "juniper");
+  assert.deepEqual(createRequest({ ...added, name: " Scout " }), {
+    name: "Scout",
+    description: "",
+    personality: "Be brief.",
+    color: added.color,
+    ownerFrom: "juniper",
+  });
+  // Nothing chosen, or no bot to copy from: nothing is asked for.
+  assert.equal(
+    "ownerFrom" in createRequest({ ...added, ownerFrom: "" }),
+    false,
+  );
+  assert.equal(newTeammate([], "Be brief.").ownerFrom, "");
 });

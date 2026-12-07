@@ -3,14 +3,18 @@ import { useQuery } from "@tanstack/react-query";
 
 import { useBackend } from "../../../infrastructure/http/backend-context";
 
-/** What the selected bot's runtime says about itself. */
+/**
+ * What the runtime says about itself, the same for every bot it runs. It
+ * changes only with a release, so it is asked for once.
+ */
 export function useRuntimeInfo() {
-  const { workspace } = useBackend();
+  const { backend } = useBackend();
   return useQuery(
     {
-      queryKey: ["runtime-info"],
-      queryFn: () => workspace.api<RuntimeInfo>("/api/runtime"),
+      queryKey: ["install-runtime"],
+      queryFn: () => backend.api<RuntimeInfo>("/api/runtime"),
+      staleTime: Infinity,
     },
-    workspace.queries,
+    backend.queries,
   );
 }

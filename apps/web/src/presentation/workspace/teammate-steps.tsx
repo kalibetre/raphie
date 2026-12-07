@@ -1,7 +1,10 @@
-import type { PersonalityPreset } from "@raphie/contracts";
+import type { CreateBotProfile, PersonalityPreset } from "@raphie/contracts";
 import type { ReactNode } from "react";
 
-import { botPalette } from "../../domains/settings/application/bot-tone";
+import {
+  botColors,
+  botPalette,
+} from "../../domains/settings/application/bot-tone";
 import { BotAvatar } from "../../domains/settings/presentation/bot-avatar";
 import { Input } from "../../shared/ui/input";
 import {
@@ -23,6 +26,36 @@ export type TeammateDraft = {
 };
 
 const KNOWS_NOTHING = "nothing";
+
+/**
+ * A teammate about to be added: a colour no teammate wears yet, and knowing
+ * what the first bot knows of the owner; none to copy without another bot.
+ */
+export function newTeammate(
+  bots: readonly { id: string; color?: string | null }[],
+  personality: string,
+): TeammateDraft {
+  return {
+    name: "",
+    description: "",
+    color:
+      botColors([...bots, { id: "new-bot" }]).get("new-bot") ??
+      botPalette[1].color,
+    personality,
+    ownerFrom: bots[0]?.id ?? "",
+  };
+}
+
+/** What adding `draft` asks the runtime for. */
+export function createRequest(draft: TeammateDraft): CreateBotProfile {
+  return {
+    name: draft.name.trim(),
+    description: draft.description.trim(),
+    personality: draft.personality.trim(),
+    color: draft.color,
+    ...(draft.ownerFrom ? { ownerFrom: draft.ownerFrom } : {}),
+  };
+}
 
 /**
  * Meeting a teammate: a name, what it will handle and a colour. Onboarding

@@ -113,7 +113,8 @@ export type RuntimeInfo = Pick<
   identity?: { id: string; directory: string; kind?: "fixture" };
   /**
    * Raphie's instructions every bot of this runtime follows, on the tools
-   * every bot has. Fixed by the runtime's release: read-only.
+   * every bot has. Fixed by the runtime's release: read-only. Only the
+   * runtime's own `/api/runtime` reports them, not a bot's.
    */
   everyBotInstructions?: string;
 };

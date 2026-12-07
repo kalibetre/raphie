@@ -20,7 +20,6 @@ import type { McpTools } from "../../domains/approvals/infrastructure/mcp-approv
 import type { ToolApprovalService } from "../../domains/approvals/infrastructure/pi-tool-approvals.ts";
 import type { Ask } from "../../domains/asks/domain/ask.ts";
 import type { AskService } from "../../domains/asks/infrastructure/pi-asks.ts";
-import { EVERY_BOT_INSTRUCTIONS } from "../../domains/bots/domain/instructions.ts";
 import type { StoredCard } from "../../domains/cards/domain/card.ts";
 import type { CardService } from "../../domains/cards/infrastructure/pi-cards.ts";
 import { ChannelBindings } from "../../domains/channels/infrastructure/pi-bindings.ts";
@@ -208,7 +207,6 @@ export class PiClientQueries implements ClientQueries {
     return {
       model: this.app.chats.model ?? null,
       identity: this.app.options.identity,
-      everyBotInstructions: EVERY_BOT_INSTRUCTIONS,
       mcp: {
         connected: connections.length > 0,
         error: this.app.options.mcpError ?? false,

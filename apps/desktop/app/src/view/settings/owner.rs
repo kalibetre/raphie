@@ -60,7 +60,7 @@ pub fn owner(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El {
 /// "You": name, what the bot calls the owner, and their time zone.
 fn you(s: &Ui, bot: &str, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
-    let busy = s.model.saving_owner;
+    let busy = s.saving_owner();
     let draft = &s.owner;
     let first_name = draft.name.text.split_whitespace().next().unwrap_or("");
     let call_me_hint = if first_name.is_empty() {
@@ -123,7 +123,7 @@ fn you(s: &Ui, bot: &str, look: &Look, overlays: &mut Vec<El>) -> El {
 /// The searchable list of time zones, and a button for this machine's.
 fn time_zone(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
-    let busy = s.model.saving_owner;
+    let busy = s.saving_owner();
     let chosen = &s.owner.time_zone;
     let mut options = vec![ComboboxOption::new(NOT_SET, "Not set")];
     // A saved zone this machine does not list stays choosable.
@@ -160,7 +160,7 @@ fn time_zone(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
         } else {
             id.to_owned()
         };
-        s.model.owner_message = None;
+        s.forget_owner_message();
     })
     .build(&look.kit, overlays);
     // A narrow window puts the machine's zone under the list.
@@ -172,7 +172,7 @@ fn time_zone(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
             !busy,
             move |s: &mut Ui| {
                 s.owner.time_zone = here.clone();
-                s.model.owner_message = None;
+                s.forget_owner_message();
             },
         ));
     }
@@ -181,7 +181,7 @@ fn time_zone(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
 
 /// "About you": a few lines in the owner's words.
 fn about(s: &Ui, bot: &str, t: &Theme) -> El {
-    let busy = s.model.saving_owner;
+    let busy = s.saving_owner();
     let mut editor = text_input(&s.owner.about, font(13.0, 400.0).lh(22.0))
         .key("rd-owner-about")
         .label("About you")
@@ -252,18 +252,21 @@ fn thousands(n: usize) -> String {
 
 /// The bar docked under the page while there is something to save or to
 /// say.
-pub fn owner_save_bar(s: &Ui, look: &Look) -> Option<El> {
-    s.owner.saved.as_ref()?;
+pub fn owner_save_bar(s: &Ui, bot_id: &str, look: &Look) -> Option<El> {
+    // Only the shown bot's form, save and news.
+    if s.owner.bot_id() != Some(bot_id) {
+        return None;
+    }
     let dirty = s.owner.is_dirty();
-    let saving = s.model.saving_owner;
-    let error = if let Some(error) = &s.model.owner_save_error {
+    let saving = s.model.saving_owner.contains(bot_id);
+    let error = if let Some(error) = s.model.owner_save_error.get(bot_id) {
         Some(error.clone())
     } else if dirty {
         s.owner.problem()
     } else {
         None
     };
-    let message = s.model.owner_message.as_ref();
+    let message = s.model.owner_message.get(bot_id);
     if !(dirty || saving || message.is_some() || error.is_some()) {
         return None;
     }

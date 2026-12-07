@@ -70,7 +70,7 @@ pub fn profile(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El 
         .self_start()
     };
     let mut groups = vec![identity, personality, own_instructions(s, t)];
-    groups.extend(every_bot_instructions(s, &bot.id, t));
+    groups.extend(every_bot_instructions(s, t));
     groups.push(replies(s, t));
     groups.extend(self_updates(s, t));
     groups.push(history);
@@ -241,15 +241,13 @@ fn own_instructions(s: &Ui, t: &Theme) -> El {
     )
 }
 
-/// "Instructions for every bot": Raphie's, as the runtime this bot runs on
-/// ships them, read-only in the frame of the personality's editor. Left
+/// "Instructions for every bot": Raphie's, as the backend's runtime ships
+/// them, the same for each of its bots, read-only in the frame of the personality's editor. Left
 /// out until they arrive, and for a runtime that sends none.
-fn every_bot_instructions(s: &Ui, bot_id: &str, t: &Theme) -> Option<El> {
+fn every_bot_instructions(s: &Ui, t: &Theme) -> Option<El> {
     let shipped = s
         .model
-        .runtime_info
-        .get(bot_id)
-        .map(|info| info.every_bot_instructions.as_str())
+        .every_bot_instructions()
         .filter(|text| !text.is_empty())?;
     Some(section(
         t,

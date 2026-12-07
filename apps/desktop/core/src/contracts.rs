@@ -305,13 +305,13 @@ pub struct UpdateBotProfile {
     pub revision: u32,
 }
 
-/// `RuntimeInfo` in `packages/contracts/src/sessions/views.ts`, as
-/// `GET /api/bots/<id>/runtime` answers. Only what the app reads is
+/// `RuntimeInfo` in `packages/contracts/src/sessions/views.ts`, as the
+/// install's `GET /api/runtime` answers. Only what the app reads is
 /// mirrored.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeInfo {
-    /// Raphie's instructions every bot of this runtime follows, on the
+    /// Raphie's instructions every bot of this backend follows, on the
     /// tools every bot has. Fixed by the runtime's release and read-only;
     /// none from a runtime that does not send them.
     #[serde(default)]

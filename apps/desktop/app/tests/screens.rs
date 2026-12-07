@@ -1557,17 +1557,9 @@ fn a_profile_is_edited_saved_and_shown_at_its_new_revision() {
     for dark in [false, true] {
         let mut rt = render(research_profile, dark);
         // Opening the page asks the host for the latest bots, and the
-        // bot's runtime for Raphie's instructions for every bot.
+        // backend's runtime for Raphie's instructions for every bot.
         let asked = &rt.state.sent[rt.state.sent.len() - 2..];
-        assert_eq!(
-            asked,
-            [
-                Command::RefreshBots,
-                Command::LoadRuntimeInfo {
-                    bot_id: "b-research".into()
-                }
-            ]
-        );
+        assert_eq!(asked, [Command::RefreshBots, Command::LoadRuntimeInfo]);
         assert!(rt.find("rd-save-bar").is_none(), "a clean page is quiet");
         assert_eq!(
             element(&rt, "rd-profile-revision").text.as_deref(),
@@ -6356,6 +6348,7 @@ fn a_failed_owner_save_says_why_and_keeps_the_draft() {
     deliver(
         &mut rt,
         Event::OwnerSaveFailed {
+            bot_id: FIRST_BOT.into(),
             message: "Raphie refused the profile.".into(),
         },
     );
@@ -7073,10 +7066,8 @@ fn a_connection_shows_what_it_holds_and_asks_nothing_about_its_use() {
 #[test]
 fn raphies_instructions_for_every_bot_are_shown_read_only_on_profile() {
     let mut rt = render_sized(scenes::settings_profile, false, (1280.0, 2800.0));
-    // Opening Profile asks the bot's runtime for them.
-    assert!(rt.state.sent.contains(&Command::LoadRuntimeInfo {
-        bot_id: FIRST_BOT.into()
-    }));
+    // Opening Profile asks the backend's runtime for them.
+    assert!(rt.state.sent.contains(&Command::LoadRuntimeInfo));
     let shown = screen_text(&rt);
     assert!(shown.contains("Instructions for every bot"));
     assert!(shown.contains("Read-only · updated with each release"));
@@ -7095,7 +7086,9 @@ fn raphies_instructions_for_every_bot_are_shown_read_only_on_profile() {
     let own = element(&rt, "rd-profile-instructions");
     let every = element(&rt, "rd-every-bot-instructions");
     assert!(own.rect[1] < every.rect[1]);
-    // Another bot's runtime has not answered: its Profile leaves them out.
+    // They are the backend's, so another bot's Profile shows the same
+    // without asking again.
+    let asked = rt.state.sent.len();
     rt.update(|ui, _| {
         ui.open_settings(Some(Page::Bot {
             bot_id: "b-research".into(),
@@ -7103,10 +7096,11 @@ fn raphies_instructions_for_every_bot_are_shown_read_only_on_profile() {
         }))
     });
     settle(&mut rt);
-    assert!(!screen_text(&rt).contains("Instructions for every bot"));
-    assert!(rt.state.sent.contains(&Command::LoadRuntimeInfo {
-        bot_id: "b-research".into()
-    }));
+    assert!(screen_text(&rt).contains("Instructions for every bot"));
+    assert!(
+        !rt.state.sent[asked..].contains(&Command::LoadRuntimeInfo),
+        "asked once per backend"
+    );
 }
 
 #[test]
@@ -7998,4 +7992,146 @@ fn a_bot_named_nothing_is_chosen_by_its_id_not_mistaken_for_nothing() {
         panic!("the bot is sent");
     };
     assert_eq!(bot.owner_from, None);
+}
+
+/// Opens `bot_id`'s You page, with what it knows about the owner loaded.
+fn open_owner_of(rt: &mut Runtime<Ui>, bot_id: &str, owner: raphie_core::contracts::OwnerProfile) {
+    let id = bot_id.to_owned();
+    rt.update(move |ui, _| {
+        ui.open_settings(Some(Page::Bot {
+            bot_id: id.clone(),
+            section: BotSection::Owner,
+        }))
+    });
+    settle(rt);
+    deliver(
+        rt,
+        Event::Owner {
+            bot_id: bot_id.into(),
+            owner,
+        },
+    );
+}
+
+#[test]
+fn unsaved_you_edits_wait_while_another_bots_you_page_shows() {
+    let mut rt = render(scenes::settings_owner_edited, false);
+    assert_eq!(rt.state.owner.time_zone, "Europe/Berlin");
+    let research = raphie_core::contracts::OwnerProfile {
+        name: "H. Girma".into(),
+        ..scenes::owner_profile()
+    };
+    open_owner_of(&mut rt, "b-research", research);
+    // Research's own, untouched.
+    assert_eq!(rt.state.owner.bot_id(), Some("b-research"));
+    assert_eq!(rt.state.owner.name.text, "H. Girma");
+    assert!(!rt.state.owner.is_dirty());
+    assert!(rt.find("rd-save-bar").is_none());
+    // Back on Raphie's, its edit is still there to save.
+    open_owner_of(&mut rt, FIRST_BOT, scenes::owner_profile());
+    assert_eq!(rt.state.owner.bot_id(), Some(FIRST_BOT));
+    assert_eq!(rt.state.owner.time_zone, "Europe/Berlin");
+    assert!(rt.state.owner.is_dirty());
+    assert_eq!(
+        element(&rt, "rd-owner-status").text.as_deref(),
+        Some("Unsaved changes")
+    );
+    // Discard ends it for good.
+    click(&mut rt, "rd-owner-discard");
+    open_owner_of(&mut rt, "b-research", scenes::owner_profile());
+    open_owner_of(&mut rt, FIRST_BOT, scenes::owner_profile());
+    assert!(!rt.state.owner.is_dirty());
+}
+
+#[test]
+fn a_save_on_one_bots_you_page_leaves_another_bots_page_alone() {
+    let mut rt = render(scenes::settings_owner_edited, false);
+    click(&mut rt, "rd-owner-save");
+    assert!(rt.state.model.saving_owner.contains(FIRST_BOT));
+    open_owner_of(&mut rt, "b-research", scenes::owner_profile());
+    // Research's fields take typing and its bar is clean.
+    assert!(!rt.state.saving_owner());
+    assert!(rt.find("rd-save-bar").is_none(), "nothing of Raphie's save");
+    click(&mut rt, "rd-owner-call-me-input");
+    rt.key(KeyEvent {
+        key: Key::Text("!".into()),
+        mods: Default::default(),
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.owner.call_me.text, "Hana!");
+    assert!(rt.state.can_save_owner());
+    // Raphie's refusal is not told on Research's page.
+    deliver(
+        &mut rt,
+        Event::OwnerSaveFailed {
+            bot_id: FIRST_BOT.into(),
+            message: "Raphie refused the profile.".into(),
+        },
+    );
+    assert!(rt.find("rd-owner-error").is_none());
+    assert_eq!(
+        element(&rt, "rd-owner-status").text.as_deref(),
+        Some("Unsaved changes")
+    );
+    // It is on Raphie's, with the edit that was refused.
+    open_owner_of(&mut rt, FIRST_BOT, scenes::owner_profile());
+    assert_eq!(
+        element(&rt, "rd-owner-error").text.as_deref(),
+        Some("Raphie refused the profile.")
+    );
+    assert_eq!(rt.state.owner.time_zone, "Europe/Berlin");
+    // A save of Raphie's says so only on Raphie's page.
+    click(&mut rt, "rd-owner-save");
+    let mut saved = scenes::owner_profile();
+    saved.time_zone = "Europe/Berlin".into();
+    open_owner_of(&mut rt, "b-research", scenes::owner_profile());
+    deliver(
+        &mut rt,
+        Event::OwnerSaved {
+            bot_id: FIRST_BOT.into(),
+            owner: saved,
+        },
+    );
+    assert_eq!(
+        element(&rt, "rd-owner-status").text.as_deref(),
+        Some("Unsaved changes"),
+        "Research's own edit, not Raphie's news"
+    );
+    let research_draft = rt.state.owner.call_me.text.clone();
+    assert_eq!(research_draft, "Hana!");
+}
+
+#[test]
+fn a_new_teammate_never_copies_from_a_bot_that_is_gone() {
+    // Deleted while the flow is open: the field and the request say nothing.
+    let mut rt = render(scenes::add_teammate_work, false);
+    assert_eq!(rt.state.profile.owner_from.as_deref(), Some(FIRST_BOT));
+    let mut bots = rt.state.model.bots.clone();
+    bots.retain(|bot| bot.id != FIRST_BOT);
+    deliver(&mut rt, Event::Bots(bots.clone()));
+    assert_eq!(rt.state.profile.owner_from, None);
+    let shown = screen_text(&rt);
+    assert!(shown.lines().any(|line| line == "Nothing"), "{shown}");
+    click(&mut rt, "rd-add-create");
+    let Some(Command::CreateBot { bot }) = rt.state.sent.last().cloned() else {
+        panic!("the bot is sent");
+    };
+    assert_eq!(bot.owner_from, None);
+
+    // Deleted while the unfinished flow was put aside.
+    let mut rt = render(scenes::add_teammate_work, false);
+    rt.update(|ui, _| {
+        ui.open_settings(Some(Page::Bot {
+            bot_id: "b-research".into(),
+            section: BotSection::Profile,
+        }))
+    });
+    settle(&mut rt);
+    let mut bots = rt.state.model.bots.clone();
+    bots.retain(|bot| bot.id != FIRST_BOT);
+    deliver(&mut rt, Event::Bots(bots));
+    rt.update(|ui, _| ui.open_settings(Some(Page::NewBot)));
+    settle(&mut rt);
+    assert_eq!(rt.state.profile.name.text, "Travel", "the draft came back");
+    assert_eq!(rt.state.profile.owner_from, None);
 }

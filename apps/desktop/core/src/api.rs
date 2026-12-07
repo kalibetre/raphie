@@ -418,10 +418,11 @@ impl ApiClient {
         self.put_json(&bot_path(bot_id, "/api/owner"), owner).await
     }
 
-    /// What the runtime a bot runs on says about itself, such as Raphie's
-    /// instructions for every bot.
-    pub async fn runtime_info(&self, bot_id: &str) -> Result<RuntimeInfo, ApiError> {
-        self.get_json(&bot_path(bot_id, "/api/runtime")).await
+    /// What the backend's runtime says about itself, such as Raphie's
+    /// instructions for every bot: the install's own `/api/runtime`, the
+    /// same for every bot.
+    pub async fn runtime_info(&self) -> Result<RuntimeInfo, ApiError> {
+        self.get_json("/api/runtime").await
     }
 
     /// Saves a bot's profile and returns it at its new revision. Fails with
