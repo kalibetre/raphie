@@ -1,3 +1,5 @@
+import type { HandoffBot } from "./handoffs.ts";
+
 /** Who opened, changed or closed a work item. */
 export type WorkActor = "bot" | "owner";
 
@@ -80,7 +82,7 @@ export type WorkItem = {
         kind: "handoff-sent" | "handoff-received";
         handoffId: string;
         /** The other bot: the one it was handed to, or the one it came from. */
-        bot: { id: string; name: string };
+        bot: HandoffBot;
       };
   /** The work it follows in another agent app, once it has started there. */
   link?: WorkLink;

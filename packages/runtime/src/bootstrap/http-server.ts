@@ -11,6 +11,8 @@ import {
   type TraceReader,
 } from "../domains/diagnostics/application/trace-reader.ts";
 import { diagnosticsRoutes } from "../domains/diagnostics/presentation/http/routes.ts";
+import { handoffLinkAdminRoutes } from "../domains/handoffs/presentation/http/link-admin-routes.ts";
+import { handoffLinkRoutes } from "../domains/handoffs/presentation/http/link-routes.ts";
 import type { MemoryService } from "../domains/memory/application/ports.ts";
 import type { SettingsService } from "../domains/settings/application/ports.ts";
 import type { InstallSettingsStore } from "../domains/settings/infrastructure/install-settings.ts";
@@ -152,6 +154,15 @@ export async function startServer(
         builtInInstructions: BUILT_IN_INSTRUCTIONS,
       }),
     );
+    if (bots.links) {
+      app.route(
+        "/api/runtime/handoff-links",
+        handoffLinkAdminRoutes(bots.links),
+      );
+      // Reached by another runtime with a link token; the web host lets that
+      // token through to these routes alone.
+      app.route("/api/handoff-link/v1", handoffLinkRoutes(bots.inbound()));
+    }
     app.route("/api/bots", botRoutes(bots));
     // Cached routes must not keep a deleted bot's closed runtime alive.
     const scoped = new WeakMap<

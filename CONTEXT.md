@@ -190,9 +190,16 @@ with Raphie, such as Discord or Telegram.
 **Runtime**: One running Raphie install on one of the owner's machines,
 which runs bots and does their work. A bot runs on exactly one runtime, which
 keeps all of that bot's state. The owner may run several, and each is
-independent: it knows nothing of the others.
+independent: apart from its handoff links, it knows nothing of the others.
 _Avoid_: Server, node or host as names for it; runtime as a synonym for a bot;
 hub, primary or linked runtime, since no runtime is joined to another.
+
+**Handoff link**: What lets one runtime's bots hand tasks to another
+runtime's bots. It goes one way, the receiving runtime grants it, and it
+reaches only the handoffs the sending runtime started. The owner turns it on
+from a client paired with both runtimes, and either runtime can end it.
+_Avoid_: Runtime link, peering or pairing as names for it, since it joins
+nothing but handoffs and isn't a client's pairing.
 
 **Offline** (of a bot): The bot's runtime can't be reached from the client the
 owner is using. The bot is listed but can't be talked to there; on its own

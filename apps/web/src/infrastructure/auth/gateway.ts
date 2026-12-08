@@ -20,6 +20,9 @@ export type DeviceApp = "desktop" | "web-host";
  * never can. */
 export const APP_HEADER = "x-raphie-app";
 
+/** The routes another runtime reaches with a handoff link's token. */
+export const HANDOFF_LINK_ROUTES = "/api/handoff-link/";
+
 /** The name a web host gives itself when it pairs with another runtime. */
 export const WEB_HOST_AGENT = "Raphie web host";
 
@@ -362,6 +365,13 @@ export function createGateway(options: {
         )
           return { cookies: [], stillValid: null };
         if (!configured) return denyUnauthenticated(request, url, true);
+        // Another runtime's handoff link. Its runtime checks the token, and
+        // nothing but these routes accepts it: everywhere else it is no
+        // device's session.
+        if (path.startsWith(HANDOFF_LINK_ROUTES))
+          return native
+            ? { cookies: [], stillValid: null }
+            : json({ error: "Unrecognized link." }, 401);
         if (request.headers.has("authorization") && !native)
           return json({ error: "Unrecognized credentials." }, 403);
         const session = await service.session(request.headers, publicOrigin);

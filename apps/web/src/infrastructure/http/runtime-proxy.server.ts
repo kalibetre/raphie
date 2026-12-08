@@ -1,5 +1,5 @@
 import { webOrigins } from "../auth/auth-storage";
-import { APP_HEADER } from "../auth/gateway";
+import { APP_HEADER, HANDOFF_LINK_ROUTES } from "../auth/gateway";
 import { backendAddress } from "./backend-connection.server";
 import {
   forwardPairedRuntime,
@@ -70,6 +70,7 @@ export async function proxyRuntime(request: Request) {
       runtimes,
       origins,
       localRuntime: async () => localRuntimeId(backendAddress(request)),
+      localBase: () => backendAddress(request),
     });
   }
   let base: string;
@@ -96,7 +97,16 @@ export async function proxyRuntime(request: Request) {
   incoming.searchParams.delete("_raphie_backend");
   const target = new URL(incoming.pathname + incoming.search, base);
   const headers = new Headers();
-  for (const key of ["content-type", "x-raphie-client", "origin", APP_HEADER]) {
+  // A handoff link's token goes to the runtime, which checks it; no other
+  // route ever receives a credential.
+  const link = incoming.pathname.startsWith(HANDOFF_LINK_ROUTES);
+  for (const key of [
+    "content-type",
+    "x-raphie-client",
+    "origin",
+    APP_HEADER,
+    ...(link ? ["authorization", "x-raphie-runtime"] : []),
+  ]) {
     const value = request.headers.get(key);
     if (value) headers.set(key, value);
   }

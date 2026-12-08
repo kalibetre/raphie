@@ -11,7 +11,11 @@ import { obj, str } from "@earendil-works/pi-schema";
 import type { Handoff } from "@raphie/contracts";
 
 import { Chats } from "../../conversations/infrastructure/pi-conversation-service.ts";
-import type { BotHandoffs, TranscriptTurn } from "./bot-handoffs.ts";
+import {
+  type BotHandoffs,
+  peerLabel,
+  type TranscriptTurn,
+} from "./bot-handoffs.ts";
 
 const Receipt = defineDoc<{ text: string | null }>({
   kind: "raphie.handoff-mutation",
@@ -66,7 +70,7 @@ async function mutate(
 const view = (handoff: Handoff) =>
   JSON.stringify({
     id: handoff.id,
-    bot: handoff.to.name,
+    bot: peerLabel(handoff.to),
     title: handoff.title,
     status: handoff.status,
   });
@@ -128,8 +132,13 @@ export function createHandoffTools(handoffs: BotHandoffs) {
           "You can hand tasks to these other bots of the owner's. Each has its own memory and workspace files. Web search and the connections listed are its only outside access.",
           ...bots.map(
             (bot) =>
-              `- ${bot.name}: ${bot.description || "No description."} Web search: ${bot.webSearch ? "yes" : "no, so it cannot reach the web"}. Connections: ${bot.connections.length ? bot.connections.join(", ") : "none"}.`,
+              `- ${peerLabel(bot)}: ${bot.description || "No description."} Web search: ${bot.webSearch ? "yes" : "no, so it cannot reach the web"}. Connections: ${bot.connections.length ? bot.connections.join(", ") : "none"}.${bot.reachable === false ? ` Its runtime, ${bot.runtime?.name}, can't be reached right now: a task handed to it waits until it is back.` : ""}`,
           ),
+          ...(bots.some((bot) => bot.runtime)
+            ? [
+                "A bot with a runtime in brackets runs on another of the owner's machines. Name it as listed, with the runtime, when two bots share a name.",
+              ]
+            : []),
           "Hand a task off when the owner asks, or when it clearly suits one of them better, and only to a bot that can do it. If none can, for example the task needs the web and no bot has a connection for it, tell the owner what is missing instead of handing it off.",
           "When the owner names one of these bots with @, as in @Research, they want that bot to do the task: hand it off with handoff_create instead of doing it yourself. Write the brief from what you know of this conversation, since the other bot cannot see it. If the named bot cannot do it, say so before handing it off.",
           "Each task gets its own session on the other bot's side, which sees none of your earlier tasks, so make every brief stand on its own. A follow-up on a task continues in that task's session.",
