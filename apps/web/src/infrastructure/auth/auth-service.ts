@@ -316,14 +316,16 @@ export async function openAuthService(options: {
         // A browser session token is not a device credential, even if supplied
         // via Better Auth's bearer plugin. Only issued devices are revocable and
         // invalidated when the signing secret changes.
-        if (
-          headers.has("authorization") &&
-          !database
-            .query("SELECT 1 FROM raphie_device_session WHERE session_id = ?")
-            .get(result.response.session.id)
-        )
-          return null;
+        const device = headers.has("authorization")
+          ? (database
+              .query(
+                "SELECT name FROM raphie_device_session WHERE session_id = ?",
+              )
+              .get(result.response.session.id) as { name: string } | null)
+          : undefined;
+        if (device === null) return null;
         return {
+          ...(device ? { device: device.name } : {}),
           cookies: result.headers.getSetCookie(),
           account: {
             email: result.response.user.email,

@@ -320,6 +320,9 @@ export type {
   SignInEvent,
   ProviderSignIn,
   StartProviderSignIn,
+  PairedRuntimeView,
+  RuntimePairingStart,
+  RuntimePairingPoll,
 } from "./settings/views.ts";
 
 export type {

@@ -120,3 +120,37 @@ export type UpdateRuntimeSettings = {
   modelId?: string;
   apiKey?: string | null;
 };
+
+/**
+ * Another runtime this web host is paired with, from
+ * `GET /api/web/paired-runtimes`. The host keeps the token; the browser never
+ * sees it.
+ */
+export type PairedRuntimeView = {
+  /** The paired runtime's identity. */
+  id: string;
+  /** What the runtime calls itself. */
+  name: string;
+  /** Its web host, such as `https://homelab.tailnet.ts.net`. */
+  address: string;
+  /** False once that runtime refused this host: pair it again. */
+  paired: boolean;
+  pairedAt: number;
+};
+
+/** `POST /api/web/paired-runtimes/pairings`: approve `userCode` on the other
+ * runtime's web host, at `verificationUrl`, then poll `pairing`. */
+export type RuntimePairingStart = {
+  pairing: string;
+  userCode: string;
+  verificationUrl: string;
+  /** Seconds between polls. */
+  interval: number;
+  /** Seconds until the code expires. */
+  expiresIn: number;
+};
+
+/** `POST /api/web/paired-runtimes/pairings/:pairing`: one poll's answer. */
+export type RuntimePairingPoll =
+  | { status: "pending" | "slow_down" | "denied" | "expired" }
+  | { status: "paired"; runtime: PairedRuntimeView };

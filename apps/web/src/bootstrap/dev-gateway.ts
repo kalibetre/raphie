@@ -9,7 +9,15 @@ import {
   authDirectory,
   webOrigins,
 } from "../infrastructure/auth/auth-storage.ts";
-import { APP_HEADER, createGateway } from "../infrastructure/auth/gateway.ts";
+import {
+  APP_HEADER,
+  createGateway,
+  markApp,
+} from "../infrastructure/auth/gateway.ts";
+import {
+  openPairedRuntimes,
+  providePairedRuntimes,
+} from "../infrastructure/http/paired-runtimes.server.ts";
 
 type DevRequest = IncomingMessage & { originalUrl?: string };
 
@@ -75,7 +83,12 @@ export function developmentGateway(): Plugin {
         role: "server",
       });
       server.config.logger.info(`Authentication store: ${directory}`);
-      server.httpServer?.once("close", () => auth.close());
+      const pairedRuntimes = openPairedRuntimes(directory);
+      providePairedRuntimes(pairedRuntimes);
+      server.httpServer?.once("close", () => {
+        auth.close();
+        pairedRuntimes.close();
+      });
       const gateway = createGateway({
         service: auth,
         origins,
@@ -107,8 +120,18 @@ export function developmentGateway(): Plugin {
           }
           const admission = await gateway.check(request);
           if (admission instanceof Response) return send(res, admission);
+          // Set both views of the headers: what reads them later may use either.
+          const app = markApp(new Headers(), admission).get(APP_HEADER);
           delete req.headers[APP_HEADER];
-          if (admission.native) req.headers[APP_HEADER] = "desktop";
+          const raw: string[] = [];
+          for (let index = 0; index < req.rawHeaders.length; index += 2)
+            if (req.rawHeaders[index]?.toLowerCase() !== APP_HEADER)
+              raw.push(req.rawHeaders[index]!, req.rawHeaders[index + 1]!);
+          if (app) {
+            req.headers[APP_HEADER] = app;
+            raw.push(APP_HEADER, app);
+          }
+          req.rawHeaders = raw;
           for (const cookie of admission.cookies)
             res.appendHeader("set-cookie", cookie);
           if (admission.stillValid) {

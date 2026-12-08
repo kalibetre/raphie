@@ -45,7 +45,7 @@ The directory is created with mode `0700`; the ownership lock, installation ID, 
   <Box title="Open stores">recover, attach every bot, resume</Box>
 </Flow>
 
-Ownership is taken before any product store is opened, which is what prevents two executors writing the same journal. The web host is a second process on the same directory, but it opens only its own `auth.sqlite`.
+Ownership is taken before any product store is opened, which is what prevents two executors writing the same journal. The web host is a second process on the same directory, but it opens only its own `auth.sqlite` and `paired-runtimes.sqlite`.
 
 ## What is in it
 
@@ -59,6 +59,7 @@ Ownership is taken before any product store is opened, which is what prevents tw
   - traces.sqlite
   - auth.sqlite
   - auth.secret
+  - paired-runtimes.sqlite
   - bots/
     - bot-id/ one folder per bot
       - workspace-identity.json
@@ -85,6 +86,7 @@ Ownership is taken before any product store is opened, which is what prevents tw
 | `install.sqlite`                                     | Host     | The install's settings: the telemetry switch and the runtime's name                                               | `synchronous=FULL`                                           |
 | `traces.sqlite`                                      | Host     | OTLP trace spans                                                                                                  | Best-effort; may be lost                                     |
 | `auth.sqlite`, `auth.secret`                         | Web host | Administrator, sessions, passkeys, devices; the session signing secret                                            | Only the web host opens these                                |
+| `paired-runtimes.sqlite`                             | Web host | Paired runtimes and the device token each one issued to this host                                                 | Mode `0600`; only the web host opens it                      |
 | `bots/<id>/workspace-identity.json`                  | Per bot  | The bot's workspace ID; for a first bot moved from the top level, the installation ID                             | Lets cleanup confirm the bot's containers belong to this bot |
 | `gateway.sqlite`                                     | Per bot  | Pi Durable journal and every `raphie.*` document                                                                  | One writer connection, WAL                                   |
 | `settings.sqlite`                                    | Per bot  | Provider connections, default model, encrypted keys                                                               | `secure_delete` on, rollback journal (not WAL)               |
