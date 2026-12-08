@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Clients reach every runtime; runtimes stay independent

@@ -7,7 +7,9 @@ sidebar:
 
 import { Arrow, Box, Flow, Row } from "~/components/diagram";
 
-Raphie is a single-owner, self-hosted assistant platform. One long-running **runtime** process owns every bot, session, tool call and side effect. Everything else (the web host, the desktop app, the Discord, Slack and Telegram bridges) is a thin adapter that calls the runtime's application operations.
+Raphie is a single-owner, self-hosted assistant platform. A long-running **runtime** process owns its bots and their sessions, tool calls and side effects. Everything else (the web host, the desktop app, the Discord, Slack and Telegram bridges) is a thin adapter that calls the runtime's application operations.
+
+An owner can run several runtimes, one per machine. They stay independent and never call each other: the web workspace and the desktop app pair with each one and show all their bots together. See [several runtimes](/guides/runtimes/).
 
 ## The whole system
 
