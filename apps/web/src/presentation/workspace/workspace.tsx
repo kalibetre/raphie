@@ -670,6 +670,7 @@ export function Workspace({
                       )}
                       <Composer
                         key={`composer-${conversationId ?? "new"}`}
+                        botName={botProfile?.name}
                         handoffs={handoffs}
                         mentionables={handoffQuery.data?.targets}
                         handedOffBy={conversation?.handedOffBy}
