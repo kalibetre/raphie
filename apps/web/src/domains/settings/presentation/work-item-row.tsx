@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { Button } from "../../../shared/ui/button";
+import { botLabel } from "../../conversations/application/handoffs";
 import { markdownComponents } from "../../conversations/presentation/markdown-components";
 import type { WorkChange } from "../application/work-draft";
 import {
@@ -176,8 +177,8 @@ function Source({ item }: { item: WorkItem }) {
       {origin.kind === "job"
         ? "Job"
         : origin.kind === "handoff-sent"
-          ? `To ${origin.bot.name}`
-          : `From ${origin.bot.name}`}
+          ? `To ${botLabel(origin.bot)}`
+          : `From ${botLabel(origin.bot)}`}
     </span>
   );
 }
@@ -235,11 +236,11 @@ function OpenItem({
     },
     item.origin?.kind === "handoff-sent" && {
       key: "handoff",
-      text: `Handed to ${item.origin.bot.name} · its result comes back to the chat`,
+      text: `Handed to ${botLabel(item.origin.bot)} · its result comes back to the chat`,
     },
     item.origin?.kind === "handoff-received" && {
       key: "handoff",
-      text: `A task from ${item.origin.bot.name} · the result goes back to it`,
+      text: `A task from ${botLabel(item.origin.bot)} · the result goes back to it`,
     },
     {
       key: "opened",

@@ -1,4 +1,9 @@
-import type { Handoff, HandoffRequest } from "@raphie/contracts";
+import type {
+  Handoff,
+  HandoffBot,
+  HandoffRequest,
+  RuntimeRef,
+} from "@raphie/contracts";
 
 /** The open handoffs a session started, for the bots working on them. */
 export function openHandoffs(items: readonly Handoff[], sessionId?: string) {
@@ -75,3 +80,23 @@ export const statusLabel = {
   failed: "Failed",
   cancelled: "Cancelled",
 } as const;
+
+/** A bot's name, with its runtime when it runs on another one. */
+export const botLabel = (bot: HandoffBot) =>
+  bot.runtime ? `${bot.name} (${bot.runtime.name})` : bot.name;
+
+/**
+ * Which runtime a client opens a handoff's other bot on: the one in view
+ * when it runs beside this bot, `""` for this host's own runtime, a paired
+ * runtime's id, or null when this client isn't paired with it.
+ */
+export function runtimeKey(
+  runtime: RuntimeRef | undefined,
+  current: string,
+  localId: string | undefined,
+  paired: readonly string[],
+): string | null {
+  if (!runtime) return current;
+  if (runtime.id === localId) return "";
+  return paired.includes(runtime.id) ? runtime.id : null;
+}

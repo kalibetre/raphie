@@ -1,4 +1,4 @@
-import type { Handoff } from "@raphie/contracts";
+import type { Handoff, HandoffBot } from "@raphie/contracts";
 import { type CSSProperties, useState } from "react";
 
 import { Button } from "../../../../shared/ui/button";
@@ -10,12 +10,13 @@ import {
 import { BotAvatar } from "../../../settings/presentation/bot-avatar";
 import { useBotStyle } from "../../../settings/presentation/bot-tones";
 import {
+  botLabel,
   delegateGroups,
   delegateLabel,
   openHandoffs,
   statusLabel,
 } from "../../application/handoffs";
-import { handoffAnchor, useOpenSession } from "./handoff-cards";
+import { handoffAnchor, useOpenSession, useReaches } from "./handoff-cards";
 
 const SHOWN = 3;
 
@@ -86,7 +87,7 @@ export function HandoffDelegates({
           <section key={group.bot.id} className="handoff-popover-group">
             <h3>
               <BotAvatar id={group.bot.id} />
-              {group.bot.name}
+              {botLabel(group.bot)}
               <small>
                 {group.handoffs.length}{" "}
                 {group.handoffs.length === 1 ? "task" : "tasks"}
@@ -143,15 +144,16 @@ export function HandoffDelegates({
 export function HandoffNote({
   from,
 }: {
-  from: { id: string; name: string; sessionId?: string };
+  from: HandoffBot & { sessionId?: string };
 }) {
   const openSession = useOpenSession();
+  const reaches = useReaches();
   return (
     <div className="handoff-note" role="note">
       <BotAvatar id={from.id} />
       <p>
-        <strong>{from.name}</strong> handed off this task and gets the results
-        of its requests. What you write here stays here.
+        <strong>{botLabel(from)}</strong> handed off this task and gets the
+        results of its requests. What you write here stays here.
       </p>
       <Button
         size="xs"
@@ -159,7 +161,8 @@ export function HandoffNote({
         type="button"
         // Back to the conversation that handed the task off. Sessions from
         // before it was recorded open the bot's last conversation.
-        onClick={() => void openSession(from.id, from.sessionId)}
+        disabled={!reaches(from.runtime)}
+        onClick={() => void openSession(from.id, from.sessionId, from.runtime)}
       >
         Open {from.name}
       </Button>

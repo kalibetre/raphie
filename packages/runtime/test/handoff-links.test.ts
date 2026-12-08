@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import type { JsonObject } from "@earendil-works/pi-durable";
+
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import { BotHost } from "../src/bootstrap/bot-host.ts";
 import { startServer } from "../src/bootstrap/http-server.ts";
@@ -38,7 +40,7 @@ async function runtime(id: string, name: string, bot = "Research") {
         botId,
         deferResume: true,
         ...chatModel({
-          toolFor: (text) =>
+          toolFor: (text): { name: string; args: JsonObject } | undefined =>
             text.startsWith("Ask")
               ? {
                   name: "handoff_create",

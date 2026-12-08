@@ -1,4 +1,9 @@
-import type { Handoff, ReadSession, TurnHandoff } from "@raphie/contracts";
+import type {
+  Handoff,
+  ReadSession,
+  RuntimeRef,
+  TurnHandoff,
+} from "@raphie/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ChevronDown,
@@ -14,11 +19,15 @@ import remarkGfm from "remark-gfm";
 import { useBackend } from "../../../../infrastructure/http/backend-context";
 import { Button } from "../../../../shared/ui/button";
 import { useIsMobile } from "../../../../shared/ui/use-mobile";
+import { usePairedRuntimes } from "../../../settings/infrastructure/use-paired-runtimes";
+import { useRuntimeInfo } from "../../../settings/infrastructure/use-runtime-info";
 import { BotAvatar } from "../../../settings/presentation/bot-avatar";
 import { useBotStyle } from "../../../settings/presentation/bot-tones";
 import {
+  botLabel,
   requestsFromTurn,
   requestStatus,
+  runtimeKey,
   type SentRequest,
   statusLabel,
 } from "../../application/handoffs";
@@ -46,9 +55,12 @@ export function useOpenSession() {
   const navigate = useNavigate();
   const lastSession = useLastSession();
   const mobile = useIsMobile();
-  // Handoffs stay on one runtime: the other bot runs beside this one.
-  const runtime = useBackend().workspace.runtime || undefined;
-  return (botId: string, requested?: string | null) => {
+  const where = useRuntimeKey();
+  return (botId: string, requested?: string | null, on?: RuntimeRef) => {
+    const key = where(on);
+    // A runtime this client isn't paired with can't be opened here.
+    if (key === null) return Promise.resolve();
+    const runtime = key || undefined;
     const sessionId = requested ?? (mobile ? null : lastSession(botId));
     return sessionId
       ? navigate({
@@ -61,6 +73,26 @@ export function useOpenSession() {
           search: { bot: botId, runtime },
         });
   };
+}
+
+/** Whether this client can open a bot on that runtime: it's this one, or paired. */
+export function useReaches() {
+  const where = useRuntimeKey();
+  return (on?: RuntimeRef) => where(on) !== null;
+}
+
+/** Which runtime a handoff's other bot opens on from the bot in view; null when not paired. */
+function useRuntimeKey() {
+  const current = useBackend().workspace.runtime;
+  const local = useRuntimeInfo().data?.identity?.id;
+  const paired = usePairedRuntimes().data;
+  return (on?: RuntimeRef) =>
+    runtimeKey(
+      on,
+      current,
+      local,
+      (paired ?? []).filter((item) => item.paired).map((item) => item.id),
+    );
 }
 
 export const handoffAnchor = (id: string, index: number) =>
@@ -104,6 +136,7 @@ function RequestCard({
   sent: SentRequest;
   onCancel: (id: string) => Promise<unknown>;
 }) {
+  const reaches = useReaches();
   const open = useOpenSession();
   const [error, setError] = useState<string>();
   const [cancelling, setCancelling] = useState(false);
@@ -131,25 +164,34 @@ function RequestCard({
     <article
       className="handoff-card"
       id={handoffAnchor(handoff.id, index)}
-      aria-label={`Handoff to ${handoff.to.name}`}
+      aria-label={`Handoff to ${botLabel(handoff.to)}`}
     >
       <header className="handoff-card-head">
         <BotAvatar id={handoff.to.id} />
         <span className="handoff-card-label">
-          {index === 0 ? "Asked" : "Follow-up to"} {handoff.to.name}
+          {index === 0 ? "Asked" : "Follow-up to"} {botLabel(handoff.to)}
         </span>
         <span className="handoff-card-title">{handoff.title}</span>
         <Status status={status} />
       </header>
       <p className="handoff-brief">{request.brief}</p>
+      {handoff.unreachable && active && (
+        <p className="handoff-waiting">
+          <ShieldAlert size={14} aria-hidden="true" />
+          Can’t reach {handoff.to.runtime?.name} right now. The task waits until
+          it’s back.
+        </p>
+      )}
       {status === "waiting" && (
         <p className="handoff-waiting">
           <ShieldAlert size={14} aria-hidden="true" />
-          {handoff.to.name} is waiting for your approval.
+          {botLabel(handoff.to)} is waiting for your approval.
           <Button
             size="sm"
             variant="outline"
-            onClick={() => void open(handoff.to.id, handoff.toSessionId)}
+            onClick={() =>
+              void open(handoff.to.id, handoff.toSessionId, handoff.to.runtime)
+            }
           >
             Review
           </Button>
@@ -181,10 +223,12 @@ function RequestCard({
         <Button
           size="sm"
           variant="outline"
-          disabled={!handoff.toSessionId}
-          onClick={() => void open(handoff.to.id, handoff.toSessionId)}
+          disabled={!handoff.toSessionId || !reaches(handoff.to.runtime)}
+          onClick={() =>
+            void open(handoff.to.id, handoff.toSessionId, handoff.to.runtime)
+          }
         >
-          View in {handoff.to.name}
+          View in {botLabel(handoff.to)}
           <ChevronRight size={14} aria-hidden="true" />
         </Button>
       </footer>
@@ -194,7 +238,7 @@ function RequestCard({
 
 function SharedCard({ sent }: { sent: SentRequest[] }) {
   const open = useOpenSession();
-  const bots = [...new Set(sent.map((s) => s.handoff.to.name))];
+  const bots = [...new Set(sent.map((s) => botLabel(s.handoff.to)))];
   return (
     <article
       className="handoff-card"
@@ -214,7 +258,7 @@ function SharedCard({ sent }: { sent: SentRequest[] }) {
           >
             <BotAvatar id={item.handoff.to.id} />
             <span className="handoff-list-text">
-              <strong>{item.handoff.to.name}</strong>
+              <strong>{botLabel(item.handoff.to)}</strong>
               <span title={item.request.brief}>{item.handoff.title}</span>
             </span>
             <Status status={requestStatus(item)} />
@@ -223,7 +267,11 @@ function SharedCard({ sent }: { sent: SentRequest[] }) {
               variant="ghost"
               disabled={!item.handoff.toSessionId}
               onClick={() =>
-                void open(item.handoff.to.id, item.handoff.toSessionId)
+                void open(
+                  item.handoff.to.id,
+                  item.handoff.toSessionId,
+                  item.handoff.to.runtime,
+                )
               }
             >
               Open
@@ -249,6 +297,7 @@ export function HandoffResult({
   /** The sending bot's record, for opening the other bot's session. */
   record?: Handoff;
 }) {
+  const reaches = useReaches();
   const open = useOpenSession();
   const [expanded, setExpanded] = useState(false);
   const outcome = handoff.outcome ?? "completed";
@@ -261,13 +310,13 @@ export function HandoffResult({
   return (
     <article
       className="handoff-card handoff-result"
-      aria-label={`Result from ${handoff.bot.name}`}
+      aria-label={`Result from ${botLabel(handoff.bot)}`}
     >
       <header className="handoff-card-head">
         <BotAvatar id={handoff.bot.id} />
         <CornerDownLeft size={14} aria-hidden="true" />
         <span className="handoff-card-label">
-          {handoff.bot.name} {verb}
+          {botLabel(handoff.bot)} {verb}
         </span>
         <span className="handoff-card-title">{handoff.title}</span>
         <Status status={outcome} />
@@ -303,13 +352,15 @@ export function HandoffResult({
             className={expanded ? "rotate-180" : undefined}
           />
         </Button>
-        {record?.toSessionId && (
+        {record?.toSessionId && reaches(handoff.bot.runtime) && (
           <Button
             size="sm"
             variant="outline"
-            onClick={() => void open(handoff.bot.id, record.toSessionId)}
+            onClick={() =>
+              void open(handoff.bot.id, record.toSessionId, handoff.bot.runtime)
+            }
           >
-            View in {handoff.bot.name}
+            View in {botLabel(handoff.bot)}
             <ChevronRight size={14} aria-hidden="true" />
           </Button>
         )}
@@ -334,16 +385,18 @@ export function HandoffSources({ read }: { read: readonly ReadSession[] }) {
             type="button"
             className="handoff-source"
             style={botStyle(session.bot.id)}
-            aria-label={`View in ${session.bot.name}: ${session.title}`}
-            onClick={() => void open(session.bot.id, session.sessionId)}
+            aria-label={`View in ${botLabel(session.bot)}: ${session.title}`}
+            onClick={() =>
+              void open(session.bot.id, session.sessionId, session.bot.runtime)
+            }
           >
             <BotAvatar id={session.bot.id} />
             <span className="handoff-source-text">
-              Read from <strong>{session.bot.name}</strong>
+              Read from <strong>{botLabel(session.bot)}</strong>
               <span className="handoff-source-title">{session.title}</span>
             </span>
             <span className="handoff-source-action">
-              View in {session.bot.name}
+              View in {botLabel(session.bot)}
               <ChevronRight size={14} aria-hidden="true" />
             </span>
           </button>
@@ -371,17 +424,17 @@ export function HandoffBrief({
         <CornerUpRight size={13} aria-hidden="true" />
         <span>
           {followUp ? "Follow-up from" : "Handed off by"}{" "}
-          <strong>{handoff.bot.name}</strong>
+          <strong>{botLabel(handoff.bot)}</strong>
         </span>
         <time dateTime={new Date(at).toISOString()}>{time(at)}</time>
       </p>
       <article
         className="handoff-brief-card"
-        aria-label={`Brief from ${handoff.bot.name}`}
+        aria-label={`Brief from ${botLabel(handoff.bot)}`}
       >
         <span className="handoff-brief-from">
           <BotAvatar id={handoff.bot.id} />
-          <strong>{handoff.bot.name}</strong> asked
+          <strong>{botLabel(handoff.bot)}</strong> asked
         </span>
         <div className="markdown">
           <ReactMarkdown

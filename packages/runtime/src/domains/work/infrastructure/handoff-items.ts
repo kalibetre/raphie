@@ -1,5 +1,10 @@
 import type { Tx } from "@earendil-works/pi-durable";
-import type { Handoff, TurnHandoff, WorkItem } from "@raphie/contracts";
+import type {
+  Handoff,
+  HandoffBot,
+  TurnHandoff,
+  WorkItem,
+} from "@raphie/contracts";
 
 import { clip, isOpen, LIMITS, workId } from "../domain/work-item.ts";
 import { WorkItems, type WorkState } from "./work-store.ts";
@@ -22,7 +27,7 @@ function openItem(
   input: {
     side: Side;
     handoffId: string;
-    bot: { id: string; name: string };
+    bot: HandoffBot;
     title: string;
     notes: string;
   },
