@@ -12,16 +12,20 @@ import { useBackend } from "../../infrastructure/http/backend-context";
 import { Button } from "../../shared/ui/button";
 import type { NotificationBot, NotificationItem } from "./notification-items";
 
+/** Job runs to look at, for the bots of the selected bot's runtime. */
 export function useJobNotifications(bots: NotificationBot[]) {
-  const { backend } = useBackend();
+  const { backend, workspace } = useBackend();
+  const runtime = workspace.runtime;
   const queries = useQueries(
     {
       queries: bots.map((bot) => ({
-        queryKey: ["job-notifications", bot.id],
+        queryKey: ["job-notifications", runtime, bot.id],
         queryFn: () =>
-          backend.api<Page<ScheduledJobRun> & { total: number }>(
-            `/api/bots/${encodeURIComponent(bot.id)}/jobs/notifications`,
-          ),
+          backend
+            .paired(runtime)
+            .api<Page<ScheduledJobRun> & { total: number }>(
+              `/api/bots/${encodeURIComponent(bot.id)}/jobs/notifications`,
+            ),
         refetchInterval: 15000,
       })),
     },
@@ -52,19 +56,22 @@ export function Notifications({
   /** Opens a bot's session, at one of its messages when there is one. */
   onOpen: (botId: string, sessionId: string, turnId?: string) => void;
 }) {
-  const { backend } = useBackend();
+  const { backend, workspace } = useBackend();
+  const runtime = workspace.runtime;
   const [filter, setFilter] = useState<"all" | NotificationItem["kind"]>("all");
   const [error, setError] = useState(false);
   const acknowledge = useMutation({
     mutationFn: ({ botId, id }: { botId: string; id: string }) =>
-      backend.api(
-        `/api/bots/${encodeURIComponent(botId)}/jobs/runs/${encodeURIComponent(id)}/read`,
-        {},
-      ),
+      backend
+        .paired(runtime)
+        .api(
+          `/api/bots/${encodeURIComponent(botId)}/jobs/runs/${encodeURIComponent(id)}/read`,
+          {},
+        ),
     onSuccess: (_result, { botId }) => {
       setError(false);
       void backend.queries.invalidateQueries({
-        queryKey: ["job-notifications", botId],
+        queryKey: ["job-notifications", runtime, botId],
       });
     },
     onError: () => setError(true),
