@@ -116,6 +116,9 @@ export function Workspace({
   } = useLiveState(sessionId, legacyConversationId);
   const inbox = useBotInbox(data?.conversations);
   const notificationBots = inbox.bots.data?.items ?? [];
+  // Every runtime's bots, reachable or not, so a paired bot keeps its own
+  // colour, as the desktop's tones do.
+  const teamBots = inbox.team.flatMap((roster) => roster.bots);
   const skillItems = useSkills().list.data?.items;
   // Skills a message can invoke, so "/name" at its start shows as a skill.
   const skillNames = useMemo(
@@ -789,7 +792,7 @@ export function Workspace({
   // the window until the bot can reply or the owner leaves it.
   if (flow)
     return (
-      <BotTonesProvider bots={inbox.bots.data?.items ?? []}>
+      <BotTonesProvider bots={teamBots}>
         <TeammateFlow
           key={flow.kind === "new" ? "new" : flow.bot.id}
           mode={flow}
@@ -808,9 +811,5 @@ export function Workspace({
         />
       </BotTonesProvider>
     );
-  return (
-    <BotTonesProvider bots={inbox.bots.data?.items ?? []}>
-      {content}
-    </BotTonesProvider>
-  );
+  return <BotTonesProvider bots={teamBots}>{content}</BotTonesProvider>;
 }
