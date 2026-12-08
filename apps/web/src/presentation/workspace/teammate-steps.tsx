@@ -68,6 +68,7 @@ export function MeetStep({
   lede,
   onChange,
   onNext,
+  place,
   actions,
 }: {
   botId: string;
@@ -76,6 +77,8 @@ export function MeetStep({
   lede: string;
   onChange: (change: Partial<TeammateDraft>) => void;
   onNext: () => void;
+  /** Which runtime they run on, when there is a choice. */
+  place?: ReactNode;
   /** Back or Cancel, and Next. */
   actions: ReactNode;
 }) {
@@ -128,6 +131,7 @@ export function MeetStep({
           />
         ))}
       </div>
+      {place}
       {actions}
     </form>
   );

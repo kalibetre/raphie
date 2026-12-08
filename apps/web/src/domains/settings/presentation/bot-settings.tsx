@@ -1,6 +1,7 @@
 import { useBackend } from "../../../infrastructure/http/backend-context";
 import { useBots } from "../infrastructure/use-bots";
 import { BotForm } from "./bot-profile-form";
+import { BotRuntime } from "./bot-runtime";
 import { PersonalityHistory } from "./personality-history";
 import { SettingsStatus } from "./settings-status";
 
@@ -33,5 +34,10 @@ export function BotSettings({ mode = "profile" }: { mode?: Mode }) {
       />
     );
   if (mode === "history") return <PersonalityHistory profile={profile} />;
-  return <BotForm key={profile.id} profile={profile} />;
+  return (
+    <>
+      <BotRuntime />
+      <BotForm key={profile.id} profile={profile} />
+    </>
+  );
 }

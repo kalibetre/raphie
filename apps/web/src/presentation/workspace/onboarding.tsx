@@ -1,17 +1,31 @@
 import type { BotProfile } from "@raphie/contracts";
+import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, X } from "lucide-react";
 import { useState } from "react";
 
 import { botPalette } from "../../domains/settings/application/bot-tone";
 import { runtimePlace } from "../../domains/settings/application/team-presence";
 import {
+  botsKey,
   useBots,
   usePersonalityPresets,
 } from "../../domains/settings/infrastructure/use-bots";
 import { useRuntimeInfo } from "../../domains/settings/infrastructure/use-runtime-info";
+import {
+  type TeamRoster,
+  useTeam,
+} from "../../domains/settings/infrastructure/use-runtime-roster";
 import { BotSetup } from "../../domains/settings/presentation/bot-setup";
+import { useBackend } from "../../infrastructure/http/backend-context";
 import brandMark from "../../shared/favicon.svg?inline";
 import { Button } from "../../shared/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../shared/ui/select";
 import {
   createRequest,
   MeetStep,
@@ -22,6 +36,11 @@ import {
 } from "./teammate-steps";
 
 type Step = "welcome" | "meet" | "work" | "provider";
+
+/** A runtime's name to choose it by, or its kind when it has not said. */
+const placeName = (team: TeamRoster[], runtime: string) =>
+  team.find((roster) => roster.runtime === runtime)?.name ??
+  (runtime ? "A paired runtime" : "This runtime");
 
 /** Used when the runtime offers no built-in personalities. */
 const starterPersonality =
@@ -57,9 +76,21 @@ export function TeammateFlow({
   onProviders: () => void;
   /** Leaves the flow: skips setting the bot up, or cancels adding one. Not offered on `start`, which has nothing to go back to. */
   onClose?: () => void;
-  onCreated: (botId: string) => void;
+  /** The new bot, and the paired runtime it runs on (`""`: this host's own). */
+  onCreated: (botId: string, runtime: string) => void;
 }) {
   const bots = useBots();
+  const { workspace, backend } = useBackend();
+  const { team } = useTeam();
+  // With several runtimes, a new teammate may run on any of them; it starts
+  // on the open bot's.
+  const [runsOn, setRunsOn] = useState(workspace.runtime);
+  const elsewhere = useMutation({
+    mutationFn: (input: ReturnType<typeof createRequest>) =>
+      backend.paired(runsOn).api<BotProfile>("/api/bots", input),
+    onSuccess: () =>
+      void backend.queries.invalidateQueries({ queryKey: botsKey(runsOn) }),
+  });
   const presets = usePersonalityPresets().data?.items;
   const bot = "bot" in mode ? mode.bot : undefined;
   const botId = bot?.id ?? "new-bot";
@@ -90,15 +121,20 @@ export function TeammateFlow({
   const change = (next: Partial<TeammateDraft>) =>
     setDraft((current) => ({ ...current, ...next }));
   const at = steps.indexOf(step);
-  const pending = bots.save.isPending || bots.create.isPending;
-  const error = (bots.save.error ?? bots.create.error)?.message;
+  const pending =
+    bots.save.isPending || bots.create.isPending || elsewhere.isPending;
+  const error = (bots.save.error ?? bots.create.error ?? elsewhere.error)
+    ?.message;
 
   /** Leaving "how they work": creates the new bot, or saves what changed. */
   async function finishWork() {
     const { ownerFrom: _, ...input } = createRequest(draft);
     if (!bot) {
-      const created = await bots.create.mutateAsync(createRequest(draft));
-      onCreated(created.id);
+      const created =
+        runsOn === workspace.runtime
+          ? await bots.create.mutateAsync(createRequest(draft))
+          : await elsewhere.mutateAsync(createRequest(draft));
+      onCreated(created.id, runsOn);
       return;
     }
     const changed =
@@ -142,6 +178,28 @@ export function TeammateFlow({
             heading="Meet your new teammate"
             lede="Give them a name, a colour and something to look after."
             onChange={change}
+            place={
+              mode.kind === "new" && team.length > 1 ? (
+                <label className="onboarding-field">
+                  <span>Runs on</span>
+                  <Select
+                    value={runsOn}
+                    onValueChange={(value) => setRunsOn(value ?? "")}
+                  >
+                    <SelectTrigger aria-label="Runs on">
+                      <SelectValue>{placeName(team, runsOn)}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {team.map((roster) => (
+                        <SelectItem key={roster.runtime} value={roster.runtime}>
+                          {placeName(team, roster.runtime)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+              ) : undefined
+            }
             onNext={() => {
               change({
                 personality: startingPersonality(draft.personality, presets),

@@ -799,8 +799,11 @@ export function Workspace({
               ? select(conversationId)
               : setSkippedOnboarding(true)
           }
-          onCreated={(id) =>
-            void navigate({ to: "/", search: { bot: id, runtime } })
+          onCreated={(id, place) =>
+            void navigate({
+              to: "/",
+              search: { bot: id, runtime: place || undefined },
+            })
           }
         />
       </BotTonesProvider>
