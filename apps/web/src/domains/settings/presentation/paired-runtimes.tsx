@@ -49,7 +49,7 @@ export function PairedRuntimes() {
   return (
     <Group
       title="Other runtimes"
-      note="Pair your other Raphie machines to use their bots here. Anyone who can sign in to this web host can use them too."
+      note="Your other Raphie machines, paired with this web host. Anyone who can sign in here can use them too."
       action={
         <Button
           variant="outline"
@@ -73,10 +73,7 @@ export function PairedRuntimes() {
         />
       )}
       {runtimes.data?.length === 0 && (
-        <Row
-          title="None paired"
-          description="Runtimes you pair appear here, and their bots join your team."
-        />
+        <Row title="None paired" description="Runtimes you pair appear here." />
       )}
       {runtimes.data?.map((runtime) => (
         <Row
@@ -226,13 +223,16 @@ function PairRuntime({
           <DialogTitle>Pair a runtime</DialogTitle>
           <DialogDescription>
             {state.step === "approve"
-              ? `Approve this web host on ${addressHost(state.address)}, signed in there. This window finishes by itself.`
+              ? "Approve it there; this finishes by itself."
               : "Enter the address of the other Raphie machine’s web workspace."}
           </DialogDescription>
         </DialogHeader>
         {state.step === "approve" ? (
           <div className="runtime-pairing-code">
-            <p className="runtime-pairing-label">Code</p>
+            <p className="runtime-pairing-label">
+              Open {addressHost(state.address)} signed in, and check that it
+              shows this code:
+            </p>
             <p className="runtime-pairing-value" aria-label="Pairing code">
               {state.start.userCode}
             </p>
