@@ -17,6 +17,9 @@ export function useBots() {
       queryKey: ["bots"],
       queryFn: () => backend.api<{ items: BotProfile[] }>("/api/bots"),
       retry: false,
+      // A failed list stays failed until the next check: refetching it as a
+      // view mounts would report it pending and unmount the workspace.
+      retryOnMount: false,
       refetchInterval: 30000,
     },
     client,

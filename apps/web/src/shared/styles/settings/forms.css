@@ -77,6 +77,32 @@
     font-size: 11px;
     color: var(--faint);
   }
+  /* Settings → Account: the runtime's name and its Save button. */
+  .runtime-name-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: min(100%, 320px);
+  }
+  /* The row's own width decides, so the docked navigation counts too. */
+  .runtime-name-form {
+    container-type: inline-size;
+  }
+  /* Too narrow for both: the name and its button go under the row's text. */
+  @container (max-width: 572px) {
+    .runtime-name-form .settings-row {
+      flex-wrap: wrap;
+    }
+    .runtime-name-form .settings-row-text {
+      flex-basis: 100%;
+    }
+    .runtime-name-form .runtime-name-field {
+      width: 100%;
+    }
+  }
+  .runtime-name-error {
+    color: var(--error);
+  }
   .settings-value {
     display: inline-flex;
     align-items: center;

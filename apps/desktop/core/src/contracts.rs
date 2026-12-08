@@ -316,6 +316,10 @@ pub struct RuntimeInfo {
     /// none from a runtime that does not send them.
     #[serde(default)]
     pub built_in_instructions: String,
+    /// The runtime's own name, which its owner can change; none from a
+    /// runtime that does not send it.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// `RuntimeSettings` in `packages/contracts/src/settings/views.ts`: one bot's
@@ -344,6 +348,10 @@ pub struct RuntimeSettings {
 pub struct InstallSettings {
     /// Whether the runtime records diagnostic traces.
     pub telemetry_enabled: bool,
+    /// What the runtime is called beside its bots: this machine's name
+    /// until the owner renames it. Empty from a runtime that sends none.
+    #[serde(default)]
+    pub name: String,
 }
 
 /// `ProviderConnection` in the same file: a named set of credentials for
@@ -2338,6 +2346,13 @@ pub struct ActivityEvent {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TelemetryBody {
     pub telemetry_enabled: bool,
+}
+
+/// The body of `POST /api/install` that renames the runtime
+/// (`UpdateInstallSettings`).
+#[derive(Serialize)]
+pub(crate) struct RuntimeNameBody<'a> {
+    pub name: &'a str,
 }
 
 /// One saved version of a bot's profile, as `GET /api/bots/<id>/history`

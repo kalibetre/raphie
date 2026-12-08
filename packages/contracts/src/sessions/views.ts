@@ -111,6 +111,8 @@ export type RuntimeInfo = Pick<
   "model" | "mcp" | "uncertainToolDeliveries"
 > & {
   identity?: { id: string; directory: string; kind?: "fixture" };
+  /** What the runtime is called, from its install settings. */
+  name?: string;
   /**
    * Raphie's instructions every bot of this runtime follows, on the tools
    * every bot has. Fixed by the runtime's release: read-only. Only the

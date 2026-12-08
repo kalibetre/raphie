@@ -32,6 +32,7 @@ use raphie_core::model_library::{self, ModelFilter, PickerFilter};
 use raphie_core::origin::Origin;
 use raphie_core::projections::tool_steps;
 use raphie_core::replies::ReadReplies;
+use raphie_core::rosters::RosterCopies;
 use raphie_core::self_updates::{SelfUpdateKind, SelfUpdateNote, self_update_notes};
 use raphie_core::settings::{Settings, ThemeChoice};
 use raphie_core::slash::{SlashItem, SlashKind, insert_skill, slash_matches, slash_query};
@@ -185,6 +186,10 @@ impl Default for ModelsView {
 /// How long typing must pause before a live search is sent, in seconds
 /// (the web waits 300 ms too).
 const SEARCH_PAUSE: f64 = 0.3;
+
+/// The longest name a runtime takes, as the runtime checks it
+/// (`MAX_RUNTIME_NAME` in `packages/contracts/src/settings/install.ts`).
+pub const RUNTIME_NAME_LIMIT: usize = 40;
 
 /// How often the MCP page asks again how its connections are doing,
 /// in seconds (the web's interval). A connection's state changes on its
@@ -430,6 +435,8 @@ pub struct Ui {
     pub posted: Vec<Announcement>,
     /// How many of each conversation's replies were read on this computer.
     pub read_replies: ReadReplies,
+    /// Each Raphie's last bot list, shown while it cannot be reached.
+    pub rosters: RosterCopies,
     /// The conversation on screen is scrolled to its end.
     pub at_bottom: bool,
     /// This window is the one in front.
@@ -456,6 +463,10 @@ pub struct Ui {
     /// and what was typed to confirm it.
     pub deleting_bot: bool,
     pub delete_confirmation: TextEdit,
+    /// Settings → Account: the runtime's name as typed, and the saved name
+    /// it started from (`None` until the name has loaded).
+    pub runtime_name: TextEdit,
+    runtime_name_from: Option<String>,
     /// Settings → Diagnostics: its filter, and the time window in hours.
     pub spans: InspectView,
     pub trace_hours: u8,
@@ -611,6 +622,9 @@ impl Ui {
         ui.read_replies = ReadReplies::default_path()
             .map(|path| ReadReplies::load(&path))
             .unwrap_or_default();
+        ui.rosters = RosterCopies::default_path()
+            .map(|path| RosterCopies::load(&path))
+            .unwrap_or_default();
         ui
     }
 
@@ -655,6 +669,7 @@ impl Ui {
             announced: Announcements::default(),
             posted: Vec::new(),
             read_replies: ReadReplies::default(),
+            rosters: RosterCopies::default(),
             // A conversation opens at its end, in a window in front.
             at_bottom: true,
             window_focused: true,
@@ -668,6 +683,8 @@ impl Ui {
             open_revisions: HashSet::new(),
             deleting_bot: false,
             delete_confirmation: TextEdit::new(""),
+            runtime_name: TextEdit::new(""),
+            runtime_name_from: None,
             spans: InspectView::new(),
             trace_hours: 1,
             events: InspectView::new(),
@@ -1328,6 +1345,33 @@ impl Ui {
         {
             // Forgetting is harmless: the replies show as new once more.
             let _ = self.read_replies.save(&path);
+        }
+    }
+
+    /// Keeps the bots the signed-in runtime just listed, saving the copy
+    /// when it changed.
+    fn keep_roster(&mut self, bots: &[raphie_core::contracts::BotProfile]) {
+        let Some(origin) = self.model.origin.as_ref() else {
+            return;
+        };
+        // Tests and headless runs have no engine and must not write files.
+        if self.rosters.keep(origin.as_str(), bots)
+            && self.client.is_some()
+            && let Some(path) = RosterCopies::default_path()
+        {
+            // Losing the copy is harmless: the roster waits for the runtime.
+            let _ = self.rosters.save(&path);
+        }
+    }
+
+    /// Just signed in, before the runtime has listed its bots: the ones it
+    /// listed last, so an unreachable runtime's bots still show, offline.
+    fn show_kept_roster(&mut self) {
+        if !self.model.bots.is_empty() {
+            return;
+        }
+        if let Some(origin) = self.model.origin.as_ref() {
+            self.model.bots = self.rosters.bots(origin.as_str());
         }
     }
 
@@ -2384,6 +2428,13 @@ impl Ui {
         if page == Page::NewBot {
             self.start_new_bot();
         }
+        if page == Page::Account {
+            // A fresh form, and a fresh look at the runtime's name.
+            self.model.rename_runtime_error = None;
+            self.runtime_name_from = None;
+            self.follow_runtime_name();
+            self.command(Command::LoadInstall);
+        }
         if page == Page::Diagnostics {
             self.spans = InspectView::new();
             self.model.export_saved = None;
@@ -3275,6 +3326,49 @@ impl Ui {
         }
         if self.model.begin_set_telemetry() {
             self.command(Command::SetTelemetry { enabled });
+        }
+    }
+
+    /// The runtime's name as last saved, once loaded.
+    pub fn saved_runtime_name(&self) -> Option<&str> {
+        self.model
+            .install
+            .as_ref()
+            .map(|install| install.name.as_str())
+    }
+
+    /// Whether Settings → Account's Save would rename the runtime: a name
+    /// that is not blank, fits, differs from the saved one, and no rename
+    /// on its way.
+    pub fn can_rename_runtime(&self) -> bool {
+        let name = self.runtime_name.text.trim();
+        !name.is_empty()
+            && name.chars().count() <= RUNTIME_NAME_LIMIT
+            && self.saved_runtime_name().is_some_and(|saved| saved != name)
+            && !self.model.renaming_runtime
+    }
+
+    /// Renames the runtime to what Settings → Account's field holds.
+    pub fn rename_runtime(&mut self) {
+        if !matches!(self.screen, Screen::Settings(Page::Account)) || !self.can_rename_runtime() {
+            return;
+        }
+        if self.model.begin_rename_runtime() {
+            let name = self.runtime_name.text.trim().to_owned();
+            self.command(Command::RenameRuntime { name });
+        }
+    }
+
+    /// After news from the host: a new saved name starts the form over
+    /// from it, as the web's form does.
+    fn follow_runtime_name(&mut self) {
+        let Some(saved) = self.saved_runtime_name() else {
+            return;
+        };
+        if self.runtime_name_from.as_deref() != Some(saved) {
+            let saved = saved.to_owned();
+            self.runtime_name = TextEdit::new(saved.clone());
+            self.runtime_name_from = Some(saved);
         }
     }
 
@@ -4789,6 +4883,11 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
         if matches!(event, Event::SignedOut { .. }) {
             ui.command(Command::FindLocalInstall);
         }
+        // Every list the runtime gives is kept, for when it cannot answer.
+        if let Event::Bots(bots) = &event {
+            ui.keep_roster(bots);
+        }
+        let signed_in = matches!(event, Event::SignedIn { .. });
         for effect in ui.model.apply(event) {
             match effect {
                 Effect::ModelChosen => ui.model_picker.open = false,
@@ -4946,12 +5045,17 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
                 }
             }
         }
+        // Until the runtime lists its bots, the ones it listed last show.
+        if signed_in {
+            ui.show_kept_roster();
+        }
     }
     ui.follow_profile();
     ui.follow_memory();
     ui.follow_memories();
     ui.follow_sandbox();
     ui.follow_owner();
+    ui.follow_runtime_name();
     ui.settle_owner_from();
     ui.follow_skill();
     ui.ensure_models();

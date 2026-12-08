@@ -21,6 +21,8 @@ use crate::widgets::{build_badge, build_badge_width, icon_button, one_line, pres
 /// What a teammate is doing, from its conversations as last heard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Presence {
+    /// Its runtime does not answer, so what it last said is out of date.
+    Offline,
     NeedsYou,
     NeedsSetup,
     Working,
@@ -31,6 +33,7 @@ pub enum Presence {
 impl Presence {
     pub fn label(self) -> String {
         match self {
+            Presence::Offline => "Offline".into(),
             Presence::NeedsYou => "Needs you".into(),
             Presence::NeedsSetup => "Needs setup".into(),
             Presence::Working => "Working".into(),
@@ -51,7 +54,7 @@ impl Presence {
     fn dot(self, t: &Theme) -> Color {
         match self {
             Presence::NeedsYou => t.attention,
-            Presence::NeedsSetup => t.muted_foreground,
+            Presence::NeedsSetup | Presence::Offline => t.muted_foreground,
             // The web's `--info` fallback, a calm blue.
             Presence::Working => hex("#4a6fa5").unwrap_or(t.accent),
             _ => t.accent,
@@ -129,6 +132,9 @@ pub fn waiting_line(name: &str, questions: u32, approvals: u32) -> String {
 }
 
 pub fn presence(s: &Ui, bot_id: &str) -> Presence {
+    if !s.model.reach.is_up() {
+        return Presence::Offline;
+    }
     let sessions = s.sessions_of(bot_id);
     // Known only once the bot's settings are here.
     let unready = s
@@ -270,7 +276,8 @@ fn rail_requests(s: &Ui, look: &Look) -> Option<El> {
         .iter()
         .filter_map(|bot| Some((bot, waiting_on_owner(&s.sessions_of(&bot.id))?)))
         .collect();
-    if waiting.is_empty() {
+    // Not while the runtime is out of reach: what it last said may be done.
+    if waiting.is_empty() || !s.model.reach.is_up() {
         return None;
     }
     waiting.sort_by_key(|(_, waiting)| std::cmp::Reverse(waiting.last_at));
@@ -350,15 +357,25 @@ fn avatar_with_presence(bot: &BotProfile, status: Presence, selected: bool, look
         .size(30.0, 30.0)
         .center()
         .child(bot_avatar(&bot.id, look.tones.of(&bot.id), 30.0))
-        .child(
-            el().key(format!("rd-bot-{}-presence", bot.id))
+        .child({
+            let ring = if selected { t.hover } else { t.sidebar };
+            let dot = row()
+                .key(format!("rd-bot-{}-presence", bot.id))
                 .size(10.0, 10.0)
+                .center()
                 .radius(5.0)
                 .fill(status.dot(t))
-                .border(2.0, if selected { t.hover } else { t.sidebar })
+                .border(2.0, ring)
                 .absolute(21.0, 21.0)
-                .a11y_hidden(),
-        )
+                .a11y_hidden();
+            // Offline is an empty ring, not a state (the web's
+            // `.roster-presence.offline`).
+            if status == Presence::Offline {
+                dot.child(el().size(3.0, 3.0).radius(1.5).fill(ring))
+            } else {
+                dot
+            }
+        })
 }
 
 /// The plus in a muted circle, "Add a teammate"'s avatar.
@@ -384,7 +401,8 @@ fn requests(s: &Ui, look: &Look) -> Option<El> {
         .iter()
         .filter_map(|bot| Some((bot, waiting_on_owner(&s.sessions_of(&bot.id))?)))
         .collect();
-    if waiting.is_empty() {
+    // Not while the runtime is out of reach: what it last said may be done.
+    if waiting.is_empty() || !s.model.reach.is_up() {
         return None;
     }
     waiting.sort_by_key(|(_, waiting)| std::cmp::Reverse(waiting.last_at));
@@ -513,8 +531,9 @@ fn footer(s: &Ui, look: &Look) -> El {
         .is_none_or(|c| c.stream != StreamStatus::Reconnecting);
     let online = answering && streaming;
     let origin = s.model.origin.as_ref();
-    let place = match origin {
-        Some(origin) if !origin.is_local() => origin.host(),
+    let place = match (s.model.runtime_name(), origin) {
+        (Some(name), _) => name.to_owned(),
+        (None, Some(origin)) if !origin.is_local() => origin.host(),
         _ => "This Mac".to_owned(),
     };
     let wordmark = font(13.0, 650.0).tracking(-0.1);

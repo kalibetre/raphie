@@ -1156,7 +1156,10 @@ test("any bot can be deleted, the last one too, and a restart seeds no other", a
 
 test("the install's own settings are served apart from every bot's", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-install-"));
-  const install = new InstallSettingsStore(join(directory, "install.sqlite"));
+  const install = new InstallSettingsStore(
+    join(directory, "install.sqlite"),
+    "homelab",
+  );
   const host = await BotHost.open(directory, openPlain);
   const identity = { id: crypto.randomUUID(), directory };
   const server = await startServer(host, { port: 0, install, identity });
@@ -1172,6 +1175,7 @@ test("the install's own settings are served apart from every bot's", async () =>
   try {
     expect(await (await fetch(`${server.url}/api/install`)).json()).toEqual({
       telemetryEnabled: true,
+      name: "homelab",
     });
     // Another site, or a request without the client header, changes nothing.
     const crossSite = await fetch(`${server.url}/api/install`, {
@@ -1189,12 +1193,16 @@ test("the install's own settings are served apart from every bot's", async () =>
     expect(install.telemetryEnabled).toBe(true);
     const saved = await post({ telemetryEnabled: false });
     expect(saved.status).toBe(200);
-    expect(await saved.json()).toEqual({ telemetryEnabled: false });
+    expect(await saved.json()).toEqual({
+      telemetryEnabled: false,
+      name: "homelab",
+    });
     expect(install.telemetryEnabled).toBe(false);
     expect((await post({ telemetryEnabled: "no" })).status).toBe(400);
     expect((await post({ apiKey: "x" })).status).toBe(400);
     expect(await (await fetch(`${server.url}/api/install`)).json()).toEqual({
       telemetryEnabled: false,
+      name: "homelab",
     });
     // Whether the runtime answers, and for which install, is asked without
     // naming a bot.
@@ -1202,6 +1210,7 @@ test("the install's own settings are served apart from every bot's", async () =>
     expect(runtime.status).toBe(200);
     expect(await runtime.json()).toEqual({
       identity,
+      name: "homelab",
       builtInInstructions: BUILT_IN_INSTRUCTIONS,
     });
     expect(

@@ -970,6 +970,31 @@ fn traces_activity_telemetry_and_exports() {
     driver.until("the switch", |m, _| !m.setting_telemetry);
     assert!(!driver.model.install.as_ref().unwrap().telemetry_enabled);
     assert_eq!(host.requests("/api/install").len(), 2);
+
+    // The runtime's name is another of the install's own settings.
+    assert_eq!(driver.model.install.as_ref().unwrap().name, "homelab");
+    assert!(driver.model.begin_rename_runtime());
+    assert!(!driver.model.begin_rename_runtime(), "one rename at a time");
+    driver.send(Command::RenameRuntime {
+        name: "  Home lab ".into(),
+    });
+    driver.until("the rename", |m, _| !m.renaming_runtime);
+    assert_eq!(driver.model.install.as_ref().unwrap().name, "Home lab");
+    assert_eq!(driver.model.rename_runtime_error, None);
+    assert_eq!(
+        host.with(|h| h.runtime_name.clone()).as_deref(),
+        Some("Home lab")
+    );
+    // A refused name says why and keeps the old one.
+    assert!(driver.model.begin_rename_runtime());
+    driver.send(Command::RenameRuntime { name: "   ".into() });
+    driver.until("the refusal", |m, _| !m.renaming_runtime);
+    assert_eq!(
+        driver.model.rename_runtime_error.as_deref(),
+        Some("Name the runtime in 1 to 40 characters.")
+    );
+    assert_eq!(driver.model.install.as_ref().unwrap().name, "Home lab");
+    assert_eq!(host.requests("/api/install").len(), 4);
     load_traces(&mut driver, 6);
     assert!(!driver.model.traces.data.as_ref().unwrap().export_enabled);
 
@@ -1448,15 +1473,14 @@ fn each_bot_keeps_its_own_owner_profile_and_a_new_bot_can_copy_one() {
 fn built_in_instructions_come_once_from_the_installs_runtime() {
     let host = FakeHost::start();
     let (mut driver, _) = signed_in(&host);
-    let before = host.requests("/api/runtime").len();
-    driver.send(Command::LoadRuntimeInfo);
+    // Signing in asks once, for the runtime's name and instructions.
     driver.until("the runtime info", |m, _| m.runtime_info.is_some());
     assert_eq!(
         driver.model.built_in_instructions(),
         Some(support::BUILT_IN_INSTRUCTIONS)
     );
     // Asked at the install's own route, never under a bot.
-    assert_eq!(host.requests("/api/runtime").len(), before + 1);
+    assert_eq!(host.requests("/api/runtime").len(), 1);
     assert!(
         host.requests(&format!("/api/bots/{FIRST_BOT}/runtime"))
             .is_empty()
@@ -2658,4 +2682,92 @@ fn self_updates_are_saved_and_the_built_in_personalities_load() {
         .find(|b| b.id == "b-research")
         .unwrap();
     assert_eq!(saved.self_updates, Some(everything));
+}
+
+#[test]
+fn the_runtime_says_its_name_at_sign_in_and_follows_a_rename() {
+    let host = FakeHost::start();
+    let (mut driver, _) = signed_in(&host);
+    driver.until("the runtime's name", |m, _| m.runtime_name().is_some());
+    assert_eq!(driver.model.runtime_name(), Some("homelab"));
+    driver.send(Command::RenameRuntime {
+        name: "attic".into(),
+    });
+    driver.until("the new name", |m, _| m.runtime_name() == Some("attic"));
+    // A name from another address is not this runtime's.
+    driver.model.origin = Some(raphie_core::origin::Origin::parse("http://127.0.0.1:1").unwrap());
+    assert_eq!(driver.model.runtime_name(), None);
+}
+
+#[test]
+fn a_rename_made_elsewhere_or_missed_at_sign_in_arrives_with_the_next_check() {
+    let host = FakeHost::start();
+    // Down at sign-in: the name cannot be had then.
+    host.with(|h| h.runtime_down = true);
+    let config = EngineConfig {
+        reach_every: std::time::Duration::from_millis(20),
+        ..support::fast_config()
+    };
+    let mut driver = Driver::with_config(Arc::new(MemoryStore::new()), config);
+    driver.send(Command::Connect {
+        origin: host.origin.clone(),
+    });
+    driver.until("signed in", |m, _| m.auth == AuthState::SignedIn);
+    assert_eq!(driver.model.runtime_name(), None);
+
+    host.with(|h| h.runtime_down = false);
+    driver.until("the name, once back", |m, _| {
+        m.runtime_name() == Some("homelab")
+    });
+
+    // Renamed in another client.
+    host.with(|h| h.runtime_name = Some("attic".into()));
+    driver.until("the new name", |m, _| m.runtime_name() == Some("attic"));
+}
+
+#[test]
+fn a_rename_answered_after_leaving_that_runtime_is_ignored() {
+    let host = FakeHost::start();
+    let (mut driver, _) = signed_in(&host);
+    driver.until("the runtime's name", |m, _| m.runtime_name().is_some());
+    driver.model.renaming_runtime = true;
+    driver.model.apply(Event::RuntimeRenamed {
+        origin: raphie_core::origin::Origin::parse("http://127.0.0.1:1").unwrap(),
+        settings: raphie_core::contracts::InstallSettings {
+            telemetry_enabled: true,
+            name: "elsewhere".into(),
+        },
+    });
+    assert_eq!(driver.model.runtime_name(), Some("homelab"));
+    assert!(
+        driver.model.install.is_none()
+            || driver.model.install.as_ref().unwrap().name != "elsewhere"
+    );
+    assert!(!driver.model.renaming_runtime);
+}
+
+#[test]
+fn a_runtime_out_of_reach_at_sign_in_is_said_at_once_and_its_bots_load_when_it_is_back() {
+    let host = FakeHost::start();
+    host.with(|h| h.runtime_down = true);
+    let config = EngineConfig {
+        reach_every: std::time::Duration::from_millis(20),
+        ..support::fast_config()
+    };
+    let mut driver = Driver::with_config(Arc::new(MemoryStore::new()), config);
+    driver.send(Command::Connect {
+        origin: host.origin.clone(),
+    });
+    // Said by the failed list itself, not a later check, and no problem
+    // banner on top.
+    driver.until("reported down", |m, _| {
+        matches!(m.reach, Reach::RuntimeDown(_))
+    });
+    assert!(driver.model.notice.is_none(), "{:?}", driver.model.notice);
+    assert!(!driver.model.bots_loaded);
+
+    host.with(|h| h.runtime_down = false);
+    driver.until("its bots, and the first chosen", |m, _| {
+        m.reach.is_up() && m.bots_loaded && m.bot_id.is_some()
+    });
 }

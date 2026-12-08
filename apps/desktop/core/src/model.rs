@@ -232,6 +232,15 @@ pub enum Event {
     TelemetryFailed {
         message: String,
     },
+    /// The runtime was renamed; these are the install's settings afterwards.
+    /// The runtime at `origin` took a new name.
+    RuntimeRenamed {
+        origin: Origin,
+        settings: InstallSettings,
+    },
+    RuntimeRenameFailed {
+        message: String,
+    },
     /// An export was written to this machine; `saved_as` is its file name.
     ExportSaved {
         saved_as: String,
@@ -917,6 +926,10 @@ pub struct Model {
     pub setting_telemetry: bool,
     /// Why the last change of the telemetry switch failed.
     pub telemetry_error: Option<String>,
+    /// The runtime is being renamed.
+    pub renaming_runtime: bool,
+    /// Why the last rename of the runtime failed.
+    pub rename_runtime_error: Option<String>,
     /// An export is being written.
     pub exporting: bool,
     /// What the last export said: the file's name, or why it failed.
@@ -1094,6 +1107,8 @@ impl Default for Model {
             install_failed: false,
             setting_telemetry: false,
             telemetry_error: None,
+            renaming_runtime: false,
+            rename_runtime_error: None,
             exporting: false,
             export_saved: None,
             export_error: None,
@@ -1420,6 +1435,24 @@ impl Model {
             Event::TelemetryFailed { message } => {
                 self.setting_telemetry = false;
                 self.telemetry_error = Some(message);
+            }
+            // A late answer from a runtime this app has since left.
+            Event::RuntimeRenamed { origin, .. } if self.origin.as_ref() != Some(&origin) => {
+                self.renaming_runtime = false;
+            }
+            Event::RuntimeRenamed { settings, .. } => {
+                self.renaming_runtime = false;
+                self.rename_runtime_error = None;
+                self.install_failed = false;
+                // The footer and welcome follow the new name at once.
+                if let Some((_, info)) = &mut self.runtime_info {
+                    info.name = Some(settings.name.clone());
+                }
+                self.install = Some(settings);
+            }
+            Event::RuntimeRenameFailed { message } => {
+                self.renaming_runtime = false;
+                self.rename_runtime_error = Some(message);
             }
             Event::ExportSaved { saved_as } => {
                 self.exporting = false;
@@ -1901,6 +1934,17 @@ impl Model {
         true
     }
 
+    /// The owner saved a new name for the runtime. Returns false while a
+    /// rename is already on its way.
+    pub fn begin_rename_runtime(&mut self) -> bool {
+        if self.renaming_runtime {
+            return false;
+        }
+        self.renaming_runtime = true;
+        self.rename_runtime_error = None;
+        true
+    }
+
     /// The owner asked for an export. Returns false while one is being
     /// written.
     pub fn begin_export(&mut self) -> bool {
@@ -1985,6 +2029,16 @@ impl Model {
     pub fn built_in_instructions(&self) -> Option<&str> {
         let (origin, info) = self.runtime_info.as_ref()?;
         (self.origin.as_ref() == Some(origin)).then_some(info.built_in_instructions.as_str())
+    }
+
+    /// The signed-in runtime's own name, once it has said it; `None`
+    /// before that, and for an answer from another address.
+    pub fn runtime_name(&self) -> Option<&str> {
+        let (origin, info) = self.runtime_info.as_ref()?;
+        (self.origin.as_ref() == Some(origin))
+            .then_some(info.name.as_deref())
+            .flatten()
+            .filter(|name| !name.is_empty())
     }
 
     /// The owner saved sandbox settings. Returns false while a save is

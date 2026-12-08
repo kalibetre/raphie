@@ -8,6 +8,7 @@ import {
   useBots,
   usePersonalityPresets,
 } from "../../domains/settings/infrastructure/use-bots";
+import { useRuntimeInfo } from "../../domains/settings/infrastructure/use-runtime-info";
 import { BotSetup } from "../../domains/settings/presentation/bot-setup";
 import brandMark from "../../shared/favicon.svg?inline";
 import { Button } from "../../shared/ui/button";
@@ -220,7 +221,7 @@ export function TeammateFlow({
 
 /** The app greets the owner as raphie, before any bot appears. */
 function Welcome({ onNext }: { onNext: () => void }) {
-  const place = runtimePlace(location.href);
+  const place = runtimePlace(location.href, useRuntimeInfo().data?.name);
   return (
     <div className="onboarding-card">
       <img className="onboarding-mark" src={brandMark} alt="" />

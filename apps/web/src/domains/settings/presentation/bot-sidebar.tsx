@@ -1,4 +1,4 @@
-import type { BotProfile, SessionSummary } from "@raphie/contracts";
+import type { SessionSummary } from "@raphie/contracts";
 import { Plus, Settings } from "lucide-react";
 import { Fragment, type ReactElement } from "react";
 
@@ -11,6 +11,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "../../../shared/ui/tooltip";
+import type { RuntimeRoster } from "../application/runtime-roster";
 import {
   presence,
   runtimePlace,
@@ -21,7 +22,7 @@ import { BotAvatar } from "./bot-avatar";
 import { useBotStyle } from "./bot-tones";
 
 export function BotSidebar({
-  bots,
+  roster,
   botId,
   byBot,
   unread,
@@ -30,11 +31,11 @@ export function BotSidebar({
   onSettings,
   onCreate,
   connected,
-  error,
   onRetry,
   needsSetup = false,
 }: {
-  bots: BotProfile[];
+  /** The runtime's bots, and whether it answers. */
+  roster: RuntimeRoster;
   botId: string;
   byBot: Map<string, SessionSummary[]>;
   unread: (botId: string, session: SessionSummary) => number;
@@ -44,12 +45,12 @@ export function BotSidebar({
   onSettings: () => void;
   onCreate: () => void;
   connected: boolean;
-  error: boolean;
   onRetry: () => void;
   /** The selected bot has no model yet; others are not known here. */
   needsSetup?: boolean;
 }) {
   const botStyle = useBotStyle();
+  const { bots, reachable } = roster;
   const { isMobile, state } = useSidebar();
   // Collapsed on a desktop, the roster is a rail of avatars named on hover.
   const rail = !isMobile && state === "collapsed";
@@ -62,8 +63,9 @@ export function BotSidebar({
     ) : (
       <Fragment key={key}>{trigger}</Fragment>
     );
-  // What waits on the owner, one line per teammate, pinned on top.
-  const requests = bots
+  // What waits on the owner, one line per teammate, pinned on top. Not
+  // while the runtime is out of reach: what it last said may be done.
+  const requests = (reachable ? bots : [])
     .flatMap((b) => {
       const waiting = waitingOnOwner(byBot.get(b.id) ?? []);
       return waiting ? [{ bot: b, ...waiting }] : [];
@@ -106,6 +108,7 @@ export function BotSidebar({
               byBot.get(b.id) ?? [],
               (s) => unread(b.id, s),
               needsSetup && b.id === botId,
+              !reachable,
             );
             return tip(
               b.id,
@@ -134,12 +137,12 @@ export function BotSidebar({
               </button>,
             );
           })}
-          {error && (
+          {roster.missing && (
             <button className="sidebar-empty" onClick={onRetry}>
               Couldn’t load your team. Retry
             </button>
           )}
-          {!error && !bots.length && (
+          {!roster.missing && !bots.length && (
             <p className="sidebar-empty">Loading your team…</p>
           )}
           {tip(
@@ -162,8 +165,16 @@ export function BotSidebar({
         <img className="roster-brand-mark" src={brandMark} alt="" />
         <span className="roster-brand-name">raphie</span>
         <span className="runtime-status" role="status">
-          <span className={`status-dot ${connected ? "" : "offline"}`} />
-          {connected ? runtimePlace(location.href) : "Reconnecting…"}
+          <span
+            className={`status-dot ${connected && reachable ? "" : "offline"}`}
+          />
+          <span className="runtime-status-text">
+            {!reachable
+              ? "Not answering"
+              : connected
+                ? runtimePlace(location.href, roster.name)
+                : "Reconnecting…"}
+          </span>
         </span>
         <Button
           variant="ghost"

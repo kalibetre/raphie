@@ -1,7 +1,7 @@
 import type { SessionSummary } from "@raphie/contracts";
 
 export type Presence =
-  "needs-you" | "setup" | "working" | "replied" | "available";
+  "offline" | "needs-you" | "setup" | "working" | "replied" | "available";
 
 /** A conversation that waits on the owner: an approval or a question. */
 export const needsYou = (session: SessionSummary) =>
@@ -58,7 +58,10 @@ export function presence(
   unread: (session: SessionSummary) => number,
   /** Known to have no model it can reply with. */
   unready = false,
+  /** Its runtime cannot be reached, so the rest is out of date. */
+  offline = false,
 ): { state: Presence; label: string } {
+  if (offline) return { state: "offline", label: "Offline" };
   if (sessions.some(needsYou))
     return { state: "needs-you", label: "Needs you" };
   if (unready) return { state: "setup", label: "Needs setup" };
@@ -73,8 +76,12 @@ export function presence(
   return { state: "available", label: "Available" };
 }
 
-/** Where this workspace runs, in the words the sidebar's footer uses. */
-export function runtimePlace(href: string) {
+/**
+ * Where this workspace runs, in the words the sidebar's footer uses: the
+ * runtime's own name, or until it is known, where the address points.
+ */
+export function runtimePlace(href: string, name?: string) {
+  if (name) return name;
   try {
     const host = new URL(href).hostname;
     return ["localhost", "127.0.0.1", "[::1]"].includes(host)

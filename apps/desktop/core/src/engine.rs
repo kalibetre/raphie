@@ -366,6 +366,10 @@ pub enum Command {
     SetTelemetry {
         enabled: bool,
     },
+    /// Rename the runtime: what every paired app shows beside its bots.
+    RenameRuntime {
+        name: String,
+    },
     /// Write an export to this machine's Downloads folder. `name` is what
     /// to call the file; `contents` is its text.
     SaveExport {
@@ -600,6 +604,7 @@ impl Client {
             sessions_stream: None,
             session_stream: None,
             reach: None,
+            bots_missing: Default::default(),
         };
         runtime.spawn(engine.run(commands));
         Client {
@@ -646,6 +651,9 @@ enum Input {
     },
     /// A request came back 401: the token is no longer valid.
     Expired,
+    /// The runtime answers again after signing in found it out of reach:
+    /// list its bots, as signing in would have.
+    LoadBots,
 }
 
 /// Sends events to the UI and wakes it. Cloned into every task.
@@ -716,6 +724,9 @@ struct Engine {
     session_stream: Option<Task>,
     /// Checks, while signed in, that Raphie still answers.
     reach: Option<Task>,
+    /// Signing in could not list the bots because the runtime was out of
+    /// reach; the reach check lists them once it answers.
+    bots_missing: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Engine {
@@ -742,6 +753,7 @@ impl Engine {
                     }
                     self.emit.emit(Event::BotDeleted { bot_id });
                 }
+                Input::LoadBots => self.load_bots(),
                 Input::Expired => {
                     if let Some(api) = self.api.take() {
                         self.sign_out(api.origin().clone(), Some(signed_out_notice()));
@@ -906,6 +918,7 @@ impl Engine {
             Command::LoadBotActivity { bot_id, run } => self.load_bot_activity(bot_id, run),
             Command::LoadInstall => self.load_install(),
             Command::SetTelemetry { enabled } => self.set_telemetry(enabled),
+            Command::RenameRuntime { name } => self.rename_runtime(name),
             Command::SaveExport { name, contents } => self.save_export(name, contents),
             Command::LoadHandoffs { bot_id } => self.load_handoffs(bot_id),
             Command::CancelHandoff { bot_id, id } => self.cancel_handoff(bot_id, id),
@@ -1028,6 +1041,8 @@ impl Engine {
         self.session_id = None;
         self.watch_reach(api.clone());
         tell_host_version(&self.emit, &api);
+        // The runtime's name, for where the bots run.
+        self.load_runtime_info();
         // Who is signed in, for Settings → Account. Nothing depends on it, so
         // a failure only leaves the name out.
         let emit = self.emit.clone();
@@ -1037,12 +1052,23 @@ impl Engine {
                 emit.emit(Event::Account(account));
             }
         });
+        self.load_bots();
+    }
+
+    /// Lists the signed-in runtime's bots, then selects the first through
+    /// the inbox so the selection happens on the engine loop like any
+    /// other. A runtime that does not answer is reported as such, and its
+    /// bots are listed once it answers again.
+    fn load_bots(&mut self) {
+        let Some(api) = self.api.clone() else {
+            return;
+        };
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
-        // Load the bots, then select the first one through the inbox so the
-        // selection happens on the engine loop like any other.
+        let missing = self.bots_missing.clone();
         tokio::spawn(async move {
-            match api.bots().await {
+            let answer = api.bots().await;
+            match answer {
                 Ok(bots) => {
                     let first = first_bot(&bots);
                     emit.emit(Event::Bots(bots));
@@ -1053,7 +1079,15 @@ impl Engine {
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }
-                Err(error) => emit.emit(Event::Problem(error.to_string())),
+                Err(error) => match reach_of::<()>(&Err(error.clone())) {
+                    // Out of reach: the bots it listed last show, offline,
+                    // until the reach check finds it back.
+                    Some(reach) if reach != Reach::Up => {
+                        missing.store(true, std::sync::atomic::Ordering::SeqCst);
+                        emit.emit(Event::Reach(reach));
+                    }
+                    _ => emit.emit(Event::Problem(error.to_string())),
+                },
             }
         });
     }
@@ -1092,14 +1126,35 @@ impl Engine {
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         let every = self.config.reach_every;
+        let missing = self.bots_missing.clone();
         self.reach = Some(Task::spawn(async move {
             let mut last = Reach::Up;
+            // The name sign-in fetched; a rename anywhere shows up here.
+            let mut name = None;
             loop {
                 sleep(every).await;
-                let Some(reach) = reach_of(api.reach().await) else {
+                let answer = api.reach().await;
+                let Some(reach) = reach_of(&answer) else {
                     let _ = inbox.send(Input::Expired);
                     return;
                 };
+                if let Ok(Some(info)) = answer
+                    && name.as_ref() != Some(&info.name)
+                {
+                    name = Some(info.name.clone());
+                    emit.emit(Event::RuntimeInfo {
+                        origin: api.origin().clone(),
+                        info,
+                    });
+                }
+                // Signing in found it out of reach: back now, its bots load.
+                // This check never saw it down, so it says so itself.
+                if reach == Reach::Up && missing.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    let _ = inbox.send(Input::LoadBots);
+                    if last == Reach::Up {
+                        emit.emit(Event::Reach(Reach::Up));
+                    }
+                }
                 if reach != last {
                     // Back after a stop: perhaps updated meanwhile.
                     if reach == Reach::Up {
@@ -1117,10 +1172,17 @@ impl Engine {
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
-            match reach_of(api.reach().await) {
+            let answer = api.reach().await;
+            match reach_of(&answer) {
                 Some(reach) => {
                     if reach == Reach::Up {
                         tell_host_version(&emit, &api);
+                    }
+                    if let Ok(Some(info)) = answer {
+                        emit.emit(Event::RuntimeInfo {
+                            origin: api.origin().clone(),
+                            info,
+                        });
                     }
                     emit.emit(Event::Reach(reach));
                 }
@@ -2052,7 +2114,8 @@ impl Engine {
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }
-                // Read-only and optional: the Profile page leaves it out.
+                // Read-only and optional: the Profile page leaves it out,
+                // and the footer falls back to the address.
                 Err(_) => {}
             }
         });
@@ -2199,6 +2262,28 @@ impl Engine {
                     let _ = inbox.send(Input::Expired);
                 }
                 Err(error) => emit.emit(Event::TelemetryFailed {
+                    message: error.to_string(),
+                }),
+            }
+        });
+    }
+
+    fn rename_runtime(&mut self, name: String) {
+        let Some(api) = self.api.clone() else {
+            return;
+        };
+        let emit = self.emit.clone();
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            match api.rename_runtime(&name).await {
+                Ok(settings) => emit.emit(Event::RuntimeRenamed {
+                    origin: api.origin().clone(),
+                    settings,
+                }),
+                Err(ApiError::Unauthenticated) => {
+                    let _ = inbox.send(Input::Expired);
+                }
+                Err(error) => emit.emit(Event::RuntimeRenameFailed {
                     message: error.to_string(),
                 }),
             }
@@ -3104,12 +3189,12 @@ fn tell_host_version(emit: &Emitter, api: &ApiClient) {
     });
 }
 
-fn reach_of(result: Result<(), ApiError>) -> Option<Reach> {
+fn reach_of<T>(result: &Result<T, ApiError>) -> Option<Reach> {
     match result {
         Err(ApiError::Unauthenticated) => None,
-        Err(ApiError::Network(error)) => Some(Reach::Unreachable(error)),
-        Err(ApiError::Rejected { status, message }) if status >= 500 => {
-            Some(Reach::RuntimeDown(message))
+        Err(ApiError::Network(error)) => Some(Reach::Unreachable(error.clone())),
+        Err(ApiError::Rejected { status, message }) if *status >= 500 => {
+            Some(Reach::RuntimeDown(message.clone()))
         }
         Err(ApiError::Locked) => Some(Reach::RuntimeDown(ApiError::Locked.to_string())),
         _ => Some(Reach::Up),
@@ -3153,7 +3238,7 @@ mod tests {
     fn a_check_is_down_only_when_nothing_or_no_runtime_answers() {
         let network = ApiError::Network("connection refused".into());
         assert_eq!(
-            reach_of(Err(network)),
+            reach_of::<()>(&Err(network)),
             Some(Reach::Unreachable("connection refused".into()))
         );
         let unavailable = ApiError::Rejected {
@@ -3161,16 +3246,16 @@ mod tests {
             message: "The runtime is unavailable. Please retry.".into(),
         };
         assert!(matches!(
-            reach_of(Err(unavailable)),
+            reach_of::<()>(&Err(unavailable)),
             Some(Reach::RuntimeDown(_))
         ));
         // An older host without the route still answered.
         assert_eq!(
-            reach_of(Err(ApiError::NotFound("no".into()))),
+            reach_of::<()>(&Err(ApiError::NotFound("no".into()))),
             Some(Reach::Up)
         );
-        assert_eq!(reach_of(Ok(())), Some(Reach::Up));
-        assert_eq!(reach_of(Err(ApiError::Unauthenticated)), None);
+        assert_eq!(reach_of(&Ok(())), Some(Reach::Up));
+        assert_eq!(reach_of::<()>(&Err(ApiError::Unauthenticated)), None);
     }
 
     #[test]

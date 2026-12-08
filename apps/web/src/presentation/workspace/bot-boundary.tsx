@@ -3,6 +3,7 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { keptRoster } from "../../domains/settings/infrastructure/use-runtime-roster";
 import { BotTonesProvider } from "../../domains/settings/presentation/bot-tones";
 import { BackendContext } from "../../infrastructure/http/backend-context";
 import { BackendWorkspace } from "../../infrastructure/http/backend-workspace";
@@ -31,15 +32,22 @@ export function BotBoundary({
       queryKey: ["bots"],
       queryFn: () => backend.api<{ items: BotProfile[] }>("/api/bots"),
       retry: false,
+      // A failed list stays failed until the next check: refetching it as a
+      // view mounts would report it pending and unmount the workspace.
+      retryOnMount: false,
       refetchInterval: 30000,
     },
     backend.queries,
   );
-  const items = bots.data?.items;
+  // While the runtime does not answer, the bots it last listed stand in, so
+  // the workspace opens with them offline instead of a dead end.
+  const items =
+    bots.data?.items ??
+    (bots.isError ? keptRoster(backend.url)?.bots : undefined);
   const botId = items?.some((bot) => bot.id === search.bot)
     ? search.bot
     : items?.[0]?.id;
-  if (items?.length === 0)
+  if (bots.data?.items.length === 0)
     return (
       <BackendContext.Provider
         value={{

@@ -51,6 +51,7 @@ pub mod origin;
 pub mod permissions;
 pub mod projections;
 pub mod replies;
+pub mod rosters;
 pub mod sandbox;
 pub mod self_updates;
 pub mod settings;

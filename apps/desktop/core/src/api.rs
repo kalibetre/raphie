@@ -34,7 +34,9 @@ use crate::contracts::{
     SessionSummary, SessionTurn, SubmitMessage, TelegramPairingCode, TestConnectionBody,
     UnpairTelegramBody, UpdateBotProfile,
 };
-use crate::contracts::{ActivityEvent, InstallSettings, TelemetryBody, TraceDiagnostics};
+use crate::contracts::{
+    ActivityEvent, InstallSettings, RuntimeNameBody, TelemetryBody, TraceDiagnostics,
+};
 use crate::contracts::{AnswerSignInBody, ProviderSignIn, StartSignInBody};
 use crate::contracts::{ApprovalMode, ApprovalModeBody};
 use crate::contracts::{BotHistory, BotRevision, DeleteBotBody, NewBot};
@@ -242,13 +244,14 @@ impl ApiClient {
     // ----- Reads -----
 
     /// Asks the runtime, through the web host, whether it is running: the
-    /// same `/api/runtime` that `raphie status` asks.
-    pub async fn reach(&self) -> Result<(), ApiError> {
+    /// same `/api/runtime` that `raphie status` asks. Returns what it says
+    /// about itself, or `None` when its answer cannot be read.
+    pub async fn reach(&self) -> Result<Option<RuntimeInfo>, ApiError> {
         let request = self
             .authorized(self.http.get(self.origin.url("/api/runtime")))
             .timeout(REACH_TIMEOUT);
-        check(request.send().await.map_err(network)?).await?;
-        Ok(())
+        let response = check(request.send().await.map_err(network)?).await?;
+        Ok(response.json().await.ok())
     }
 
     /// The release the signed-in Raphie runs, such as `v0.0.5`, or
@@ -660,6 +663,13 @@ impl ApiClient {
             telemetry_enabled: enabled,
         };
         self.post_json("/api/install", &body).await
+    }
+
+    /// Renames the runtime and returns its settings afterwards. The
+    /// runtime trims the name and refuses one empty or over 40 characters.
+    pub async fn rename_runtime(&self, name: &str) -> Result<InstallSettings, ApiError> {
+        self.post_json("/api/install", &RuntimeNameBody { name })
+            .await
     }
 
     /// A bot's scheduled jobs.

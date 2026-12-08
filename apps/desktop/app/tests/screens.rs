@@ -951,7 +951,7 @@ fn settings_open_in_the_app_and_close_back_to_conversations() {
 
 #[test]
 fn the_account_page_says_who_is_signed_in_and_signs_out() {
-    let mut rt = render(scenes::settings_account, false);
+    let mut rt = render_sized(scenes::settings_account, false, (1280.0, 1000.0));
     let text = screen_text(&rt);
     assert!(
         text.contains("Owner") && text.contains("owner@example.com"),
@@ -971,6 +971,114 @@ fn the_account_page_says_who_is_signed_in_and_signs_out() {
     click(&mut rt, "rd-account-sign-out");
     assert_eq!(rt.state.sent.last(), Some(&Command::SignOut));
     assert_eq!(rt.state.screen, Screen::Workspace);
+}
+
+#[test]
+fn the_account_page_renames_the_runtime() {
+    let mut rt = render(scenes::settings_account, false);
+    let text = screen_text(&rt);
+    assert!(text.contains("This runtime"), "{text}");
+    assert!(
+        text.contains("Starts as this machine’s name. Up to 40 characters."),
+        "{text}"
+    );
+    assert_eq!(rt.state.runtime_name.text, "homelab");
+    assert_eq!(
+        element(&rt, "rd-runtime-name-input").text.as_deref(),
+        Some("homelab")
+    );
+    // Opening the page asks for the name again.
+    assert!(rt.state.sent.contains(&Command::LoadInstall));
+
+    // Save does nothing for the saved name, a blank one, or one too long.
+    for draft in ["homelab", "  homelab ", "   ", &"x".repeat(41)] {
+        rt.update(|ui, _| ui.runtime_name = TextEdit::new(draft));
+        settle(&mut rt);
+        let before = rt.state.sent.len();
+        click(&mut rt, "rd-runtime-name-save");
+        assert_eq!(rt.state.sent.len(), before, "{draft:?} is not saved");
+    }
+
+    // A new name is sent trimmed, once, and Save says it is on its way.
+    rt.update(|ui, _| ui.runtime_name = TextEdit::new("  Home lab "));
+    settle(&mut rt);
+    click(&mut rt, "rd-runtime-name-save");
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::RenameRuntime {
+            name: "Home lab".into()
+        })
+    );
+    assert!(screen_text(&rt).contains("Saving…"));
+    let before = rt.state.sent.len();
+    click(&mut rt, "rd-runtime-name-save");
+    assert_eq!(rt.state.sent.len(), before, "one rename at a time");
+
+    // A refusal shows the runtime's message in place of the description.
+    deliver(
+        &mut rt,
+        Event::RuntimeRenameFailed {
+            message: "Name the runtime in 1 to 40 characters.".into(),
+        },
+    );
+    assert_eq!(
+        element(&rt, "rd-runtime-name-error").text.as_deref(),
+        Some("Name the runtime in 1 to 40 characters.")
+    );
+    assert!(!screen_text(&rt).contains("Starts as this machine’s name."));
+    assert_eq!(rt.state.runtime_name.text, "  Home lab ", "the draft stays");
+
+    // Saved: the field shows the new name, and Save has nothing to do.
+    let origin = rt.state.model.origin.clone().unwrap();
+    deliver(
+        &mut rt,
+        Event::RuntimeRenamed {
+            origin,
+            settings: InstallSettings {
+                telemetry_enabled: true,
+                name: "Home lab".into(),
+            },
+        },
+    );
+    assert_eq!(rt.state.runtime_name.text, "Home lab");
+    assert!(!rt.state.can_rename_runtime());
+    assert!(rt.find("rd-runtime-name-error").is_none());
+    assert!(screen_text(&rt).contains("Save"));
+}
+
+#[test]
+fn the_runtime_name_waits_for_the_install_settings() {
+    fn not_loaded(ui: &mut Ui) {
+        scenes::settings_account(ui);
+        ui.model.install = None;
+        ui.open_settings(Some(Page::Account));
+    }
+    let mut rt = render(not_loaded, false);
+    assert!(rt.find("rd-runtime-name-input").is_none());
+    assert!(screen_text(&rt).contains("Loading…"));
+    deliver(&mut rt, Event::InstallFailed);
+    assert!(screen_text(&rt).contains("Could not load the runtime’s name."));
+    deliver(
+        &mut rt,
+        Event::Install(InstallSettings {
+            telemetry_enabled: true,
+            name: "studio".into(),
+        }),
+    );
+    assert_eq!(
+        element(&rt, "rd-runtime-name-input").text.as_deref(),
+        Some("studio")
+    );
+}
+
+#[test]
+fn the_runtime_name_stacks_under_its_text_in_a_narrow_window() {
+    let rt = render_sized(scenes::settings_account, false, (390.0, 900.0));
+    let input = element(&rt, "rd-runtime-name").rect;
+    let row = element(&rt, "rd-account-runtime-name").rect;
+    // The field sits below the row's text and takes most of its width.
+    assert!(input[1] > row[1] + 30.0, "{input:?} {row:?}");
+    assert!(input[2] > row[2] * 0.5, "{input:?} {row:?}");
 }
 
 #[test]
@@ -1132,6 +1240,8 @@ fn about_shows_the_version_and_checks_for_updates() {
     let mut rt = render(scenes::settings_appearance, false);
     assert!(!screen_text(&rt).contains("Raphie Desktop version"));
     click(&mut rt, "rd-nav-about");
+    // Only what About asks counts, not what Account asked on the way.
+    rt.update(|ui, _| ui.sent.clear());
     assert_eq!(rt.state.screen, Screen::Settings(Page::About));
     let text = screen_text(&rt);
     assert!(text.contains(current_version()), "{text}");
@@ -1851,6 +1961,7 @@ fn the_telemetry_switch_and_exports_go_through_the_engine() {
         &mut rt,
         Event::TelemetrySet(InstallSettings {
             telemetry_enabled: false,
+            name: "homelab".into(),
         }),
     );
     assert_eq!(
@@ -8166,4 +8277,94 @@ fn a_new_teammate_never_copies_from_a_bot_that_is_gone() {
     settle(&mut rt);
     assert_eq!(rt.state.profile.name.text, "Travel", "the draft came back");
     assert_eq!(rt.state.profile.owner_from, None);
+}
+
+#[test]
+fn where_the_bots_run_is_the_runtimes_own_name() {
+    let name = |ui: &mut Ui| {
+        let origin = ui.model.origin.clone().expect("a signed-in scene");
+        ui.model.apply(Event::RuntimeInfo {
+            origin,
+            info: raphie_core::contracts::RuntimeInfo {
+                built_in_instructions: String::new(),
+                name: Some("homelab".into()),
+            },
+        });
+    };
+    // Until the runtime says, a remote one is its host.
+    let status = |rt: &Runtime<Ui>| element(rt, "rd-stream-status").text.unwrap_or_default();
+    let mut rt = render(scenes::conversations, false);
+    assert_eq!(status(&rt), "raphie.example.ts.net");
+    rt.update(|ui, _| name(ui));
+    settle(&mut rt);
+    assert_eq!(status(&rt), "homelab");
+
+    let mut rt = render(scenes::onboarding, false);
+    rt.update(|ui, _| name(ui));
+    settle(&mut rt);
+    let text = screen_text(&rt);
+    assert!(text.contains("Running on homelab"), "{text}");
+}
+
+#[test]
+fn the_runtime_name_stacks_when_the_navigation_leaves_its_text_too_little_room() {
+    let stacked = |size: (f32, f32)| {
+        let rt = render_sized(scenes::settings_account, false, size);
+        let input = element(&rt, "rd-runtime-name").rect;
+        let row = element(&rt, "rd-account-runtime-name").rect;
+        input[1] > row[1] + 30.0
+    };
+    // Beside the navigation in a mid-sized window: under the text.
+    assert!(stacked((900.0, 900.0)));
+    // With room to spare: beside it.
+    assert!(!stacked((1280.0, 900.0)));
+}
+
+#[test]
+fn the_last_roster_shows_offline_while_the_runtime_is_not_answering() {
+    // A live list is kept for that runtime.
+    let mut rt = render(scenes::conversations, false);
+    let origin = rt.state.model.origin.clone().expect("signed in");
+    let bots = rt.state.model.bots.clone();
+    assert!(!bots.is_empty());
+    deliver(&mut rt, Event::Bots(bots.clone()));
+    let kept = rt.state.rosters.bots(origin.as_str());
+    assert_eq!(
+        kept.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
+        bots.iter().map(|b| b.id.as_str()).collect::<Vec<_>>()
+    );
+
+    // Next sign-in, the runtime down: the kept bots show, offline.
+    let rosters = rt.state.rosters.clone();
+    let mut rt = render(scenes::conversations, false);
+    rt.update(|ui, _| {
+        ui.rosters = rosters;
+        ui.model.bots.clear();
+    });
+    deliver(&mut rt, Event::SignedIn { origin });
+    deliver(
+        &mut rt,
+        Event::Reach(Reach::RuntimeDown("The runtime is unavailable.".into())),
+    );
+    let first = &bots[0].id;
+    assert_eq!(rt.state.model.bots.len(), bots.len());
+    assert_eq!(
+        element(&rt, &format!("rd-bot-{first}-status"))
+            .text
+            .as_deref(),
+        Some("Offline")
+    );
+    assert_eq!(
+        element(&rt, "rd-stream-status").text.as_deref(),
+        Some("Not answering")
+    );
+
+    // Back up: the presence follows the runtime again.
+    deliver(&mut rt, Event::Reach(Reach::Up));
+    assert_ne!(
+        element(&rt, &format!("rd-bot-{first}-status"))
+            .text
+            .as_deref(),
+        Some("Offline")
+    );
 }

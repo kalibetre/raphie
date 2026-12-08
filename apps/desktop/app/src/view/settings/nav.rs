@@ -17,7 +17,7 @@ use crate::view::Look;
 use crate::widgets::{icon_button, one_line, pressable};
 
 /// As wide as the bot roster it replaces.
-const WIDTH: f32 = 264.0;
+pub(super) const WIDTH: f32 = 264.0;
 
 pub fn nav(s: &Ui, current: &Page, look: &Look) -> El {
     let t = &look.theme;

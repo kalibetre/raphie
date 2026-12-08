@@ -80,6 +80,11 @@ export type EditProviderConnection = {
 export type InstallSettings = {
   /** Whether Raphie keeps traces of its work, for the Diagnostics page. */
   telemetryEnabled: boolean;
+  /**
+   * What this runtime is called where its bots are listed: the machine's
+   * name until the owner gives it another.
+   */
+  name: string;
 };
 
 export type UpdateInstallSettings = Partial<InstallSettings>;

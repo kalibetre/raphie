@@ -45,7 +45,14 @@ test("working outranks unread replies, which outrank being available", () => {
   });
 });
 
-test("a local workspace is this computer; a remote one is its host", () => {
+test("a runtime is called by its own name, whatever address reaches it", () => {
+  expect(runtimePlace("http://127.0.0.1:4320/", "homelab")).toBe("homelab");
+  expect(runtimePlace("https://raphie.example.ts.net/", "homelab")).toBe(
+    "homelab",
+  );
+});
+
+test("until its name arrives, a local runtime is this computer; a remote one is its host", () => {
   expect(runtimePlace("http://127.0.0.1:4320/")).toBe("This computer");
   expect(runtimePlace("http://localhost:4320/sessions/1")).toBe(
     "This computer",
