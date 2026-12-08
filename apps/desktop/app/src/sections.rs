@@ -179,7 +179,7 @@ impl Page {
         match self {
             Page::Bot { section, .. } => section.label(),
             Page::Account => "Account",
-            Page::NewBot => "Add a teammate",
+            Page::NewBot => "Add bot",
             Page::Appearance => "Appearance",
             Page::About => "About",
             Page::Diagnostics => "Diagnostics",

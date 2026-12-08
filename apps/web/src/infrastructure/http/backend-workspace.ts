@@ -22,16 +22,64 @@ export class BackendWorkspace {
   /** The bot this workspace speaks for; none for the install as a whole. */
   readonly botId: string;
 
+  /**
+   * The paired runtime this workspace reaches through this web host, by
+   * its id; empty for the runtime behind this host.
+   */
+  readonly runtime: string;
+
   constructor(
     readonly url: string,
     botId = "",
+    runtime = "",
   ) {
     this.botId = botId;
+    this.runtime = runtime;
+  }
+
+  /**
+   * Where this workspace's browser storage belongs: the runtime's address
+   * for this host's own, the paired runtime's id for another, so two bots
+   * with one id on different runtimes never share a draft.
+   */
+  get home() {
+    return this.runtime ? `runtime:${this.runtime}` : this.url;
+  }
+
+  private readonly others = new Map<string, BackendWorkspace>();
+
+  /**
+   * The paired runtime `id`, reached through this host, for its bots as a
+   * whole; kept while this workspace lives, and retired with it.
+   */
+  paired(id: string) {
+    if (!id) return this;
+    let other = this.others.get(id);
+    if (!other) {
+      other = new BackendWorkspace(this.url, "", id);
+      this.others.set(id, other);
+    }
+    return other;
+  }
+
+  /** The same runtime, scoped to one of its bots, or to none. */
+  scoped(botId: string) {
+    return new BackendWorkspace(this.url, botId, this.runtime);
   }
 
   private scopedPath(path: string) {
-    if (!this.botId || INSTALL_PATHS.some((prefix) => path.startsWith(prefix)))
-      return path;
+    // This host's own routes stay here, whichever runtime this speaks for.
+    if (path.startsWith("/api/web/")) return path;
+    const scoped =
+      !this.botId || INSTALL_PATHS.some((prefix) => path.startsWith(prefix))
+        ? path
+        : this.botPath(path);
+    return this.runtime
+      ? `/api/web/runtimes/${encodeURIComponent(this.runtime)}${scoped}`
+      : scoped;
+  }
+
+  private botPath(path: string) {
     if (!path.startsWith("/api/"))
       throw new Error("Bot requests must use the runtime API.");
     return `/api/bots/${encodeURIComponent(this.botId)}${path.slice(4)}`;
@@ -141,7 +189,7 @@ export class BackendWorkspace {
 
   draftKey(sessionId?: string) {
     const bot = `bot:${this.botId}:`;
-    return `raphie:draft:${encodeURIComponent(this.url)}:${bot}${sessionId ?? "new"}`;
+    return `raphie:draft:${encodeURIComponent(this.home)}:${bot}${sessionId ?? "new"}`;
   }
 
   clearBotDrafts() {
@@ -150,7 +198,7 @@ export class BackendWorkspace {
       for (const key of Object.keys(localStorage))
         if (key.startsWith(prefix)) localStorage.removeItem(key);
       localStorage.removeItem(
-        `raphie:last-session:${encodeURIComponent(this.url)}:${this.botId}`,
+        `raphie:last-session:${encodeURIComponent(this.home)}:${this.botId}`,
       );
       localStorage.removeItem(`raphie:inspector-open:${this.botId}`);
     } catch {
@@ -164,5 +212,6 @@ export class BackendWorkspace {
     );
     for (const stop of this.observations) stop();
     this.queries.clear();
+    for (const other of this.others.values()) other.dispose();
   }
 }

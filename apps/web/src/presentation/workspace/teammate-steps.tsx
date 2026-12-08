@@ -1,4 +1,5 @@
 import type { CreateBotProfile, PersonalityPreset } from "@raphie/contracts";
+import { Server, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -7,13 +8,6 @@ import {
 } from "../../domains/settings/application/bot-tone";
 import { BotAvatar } from "../../domains/settings/presentation/bot-avatar";
 import { Input } from "../../shared/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../../shared/ui/select";
 
 /** A teammate as the owner shapes it, first or new. */
 export type TeammateDraft = {
@@ -24,8 +18,6 @@ export type TeammateDraft = {
   /** The bot whose owner profile a new one starts with; "" for none. */
   ownerFrom?: string;
 };
-
-const KNOWS_NOTHING = "nothing";
 
 /**
  * A teammate about to be added: a colour no teammate wears yet, and knowing
@@ -59,7 +51,7 @@ export function createRequest(draft: TeammateDraft): CreateBotProfile {
 
 /**
  * Meeting a teammate: a name, what it will handle and a colour. Onboarding
- * and "Add a teammate" ask the same, so they share this step.
+ * and "Add bot" ask the same, so they share this step.
  */
 export function MeetStep({
   botId,
@@ -68,6 +60,7 @@ export function MeetStep({
   lede,
   onChange,
   onNext,
+  place,
   actions,
 }: {
   botId: string;
@@ -76,6 +69,8 @@ export function MeetStep({
   lede: string;
   onChange: (change: Partial<TeammateDraft>) => void;
   onNext: () => void;
+  /** Which runtime they run on, when there is a choice. */
+  place?: ReactNode;
   /** Back or Cancel, and Next. */
   actions: ReactNode;
 }) {
@@ -128,6 +123,7 @@ export function MeetStep({
           />
         ))}
       </div>
+      {place}
       {actions}
     </form>
   );
@@ -147,7 +143,7 @@ export function WorkStep({
   draft: TeammateDraft;
   presets: readonly PersonalityPreset[] | undefined;
   /** Bots a new one can start knowing the owner from; none when editing. */
-  knows?: readonly { id: string; name: string }[];
+  knows?: readonly { id: string; name: string; color?: string | null }[];
   onChange: (change: Partial<TeammateDraft>) => void;
   error?: string;
   /** Back, and the step that finishes. */
@@ -186,36 +182,40 @@ export function WorkStep({
       ) : null}
       {knows?.length ? (
         <div className="onboarding-field">
-          <label htmlFor="onboarding-owner-from">
+          <span id="onboarding-owner-from">
             Start with what another bot knows about you
-          </label>
-          <Select
-            value={draft.ownerFrom || KNOWS_NOTHING}
-            onValueChange={(value) =>
-              onChange({
-                ownerFrom: value === KNOWS_NOTHING ? "" : String(value),
-              })
-            }
+          </span>
+          <div
+            className="onboarding-knows"
+            role="radiogroup"
+            aria-labelledby="onboarding-owner-from"
           >
-            <SelectTrigger id="onboarding-owner-from">
-              <SelectValue>
-                {(value: string) =>
-                  value === KNOWS_NOTHING
-                    ? "Nothing"
-                    : (knows.find((bot) => bot.id === value)?.name ??
-                      "Another bot")
-                }
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={KNOWS_NOTHING}>Nothing</SelectItem>
-              {knows.map((bot) => (
-                <SelectItem key={bot.id} value={bot.id}>
-                  {bot.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            <button
+              type="button"
+              role="radio"
+              className="onboarding-knows-item"
+              aria-checked={!draft.ownerFrom}
+              onClick={() => onChange({ ownerFrom: "" })}
+            >
+              <span className="onboarding-knows-nothing" aria-hidden="true">
+                <X />
+              </span>
+              <span className="onboarding-knows-name">Nothing</span>
+            </button>
+            {knows.map((bot) => (
+              <button
+                key={bot.id}
+                type="button"
+                role="radio"
+                className="onboarding-knows-item"
+                aria-checked={draft.ownerFrom === bot.id}
+                onClick={() => onChange({ ownerFrom: bot.id })}
+              >
+                <BotAvatar id={bot.id} color={bot.color ?? undefined} />
+                <span className="onboarding-knows-name">{bot.name}</span>
+              </button>
+            ))}
+          </div>
           <small>
             Your name, time zone and a few lines about you, copied once. Each
             bot keeps its own from then on.
@@ -228,6 +228,46 @@ export function WorkStep({
         </p>
       )}
       {actions}
+    </div>
+  );
+}
+
+/**
+ * Where a new teammate runs, chosen from the runtimes this one is paired
+ * with: a segmented control for a few, pills once there are more.
+ */
+export function RunsOn({
+  choices,
+  value,
+  onChange,
+}: {
+  choices: readonly { runtime: string; name: string }[];
+  value: string;
+  onChange: (runtime: string) => void;
+}) {
+  return (
+    <div className="onboarding-field">
+      <span id="onboarding-runs-on">Runs on</span>
+      <div
+        className="onboarding-runs-on"
+        data-many={choices.length > 3 || undefined}
+        role="radiogroup"
+        aria-labelledby="onboarding-runs-on"
+      >
+        {choices.map((choice) => (
+          <button
+            key={choice.runtime}
+            type="button"
+            role="radio"
+            className="onboarding-runs-on-item"
+            aria-checked={choice.runtime === value}
+            onClick={() => onChange(choice.runtime)}
+          >
+            <Server aria-hidden="true" />
+            <span className="onboarding-runs-on-name">{choice.name}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

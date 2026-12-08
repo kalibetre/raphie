@@ -24,7 +24,7 @@ export function WorkspaceHeader({
   collapsed: boolean;
   onToggleNavigation: () => void;
   onBack?: () => void;
-  /** On a phone: back to your team. */
+  /** On a phone: back to the bots. */
   onList?: () => void;
   onBotSettings: () => void;
   onNotifications: () => void;
@@ -37,8 +37,8 @@ export function WorkspaceHeader({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Back to your team"
-            title="Back to your team"
+            aria-label="Back to bots"
+            title="Back to bots"
             onClick={onList}
           >
             <ArrowLeft size={16} />

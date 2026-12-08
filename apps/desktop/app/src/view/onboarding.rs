@@ -40,7 +40,7 @@ pub fn onboarding(s: &Ui, look: &Look) -> El {
         Onboarding::Provider => provider(s, look),
     };
     // Only a fresh install, or no bots at all, has the welcome; the rest are
-    // a new teammate's steps, the same ones "Add a teammate" shows.
+    // a new teammate's steps, the same ones "Add bot" shows.
     let steps = if s.onboarding_welcomes() {
         &STEPS[..]
     } else {
@@ -190,7 +190,7 @@ fn welcome(s: &Ui, look: &Look) -> El {
 }
 
 /// The first bot: its name, what it handles and its colour, through the
-/// step "Add a teammate" uses.
+/// step "Add bot" uses.
 fn teammate(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
     let back = pressable(
@@ -210,6 +210,7 @@ fn teammate(s: &Ui, look: &Look) -> El {
         heading: "Meet your new teammate",
         lede: "Give them a name, a colour and something to look after.",
         keys: "rd-onboarding",
+        place: None,
     };
     meet_step(s, look, copy, back, |s: &mut Ui| s.onboarding_next())
 }

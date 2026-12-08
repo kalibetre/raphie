@@ -11,20 +11,20 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "../../../shared/ui/tooltip";
-import type { RuntimeRoster } from "../application/runtime-roster";
 import {
   presence,
-  runtimePlace,
   waitingLine,
   waitingOnOwner,
 } from "../application/team-presence";
+import type { TeamRoster } from "../infrastructure/use-runtime-roster";
 import { BotAvatar } from "./bot-avatar";
 import { useBotStyle } from "./bot-tones";
 
 export function BotSidebar({
-  roster,
+  team,
+  runtime,
   botId,
-  byBot,
+  sessions,
   unread,
   onSelect,
   onOpen,
@@ -34,14 +34,16 @@ export function BotSidebar({
   onRetry,
   needsSetup = false,
 }: {
-  /** The runtime's bots, and whether it answers. */
-  roster: RuntimeRoster;
+  /** Each runtime's bots, and whether it answers. */
+  team: TeamRoster[];
+  /** The selected bot, and the runtime it runs on. */
+  runtime: string;
   botId: string;
-  byBot: Map<string, SessionSummary[]>;
-  unread: (botId: string, session: SessionSummary) => number;
-  onSelect: (id: string) => void;
+  sessions: (runtime: string, botId: string) => SessionSummary[];
+  unread: (runtime: string, botId: string, session: SessionSummary) => number;
+  onSelect: (id: string, runtime: string) => void;
   /** Opens one of a bot's sessions, such as one waiting for an approval. */
-  onOpen: (botId: string, sessionId: string) => void;
+  onOpen: (botId: string, sessionId: string, runtime: string) => void;
   onSettings: () => void;
   onCreate: () => void;
   connected: boolean;
@@ -50,7 +52,17 @@ export function BotSidebar({
   needsSetup?: boolean;
 }) {
   const botStyle = useBotStyle();
-  const { bots, reachable } = roster;
+  // One list, whichever runtime each bot runs on: where it runs is on its
+  // About page, not here.
+  const bots = team.flatMap((roster) =>
+    roster.bots.map((bot) => ({
+      ...bot,
+      runtime: roster.runtime,
+      reachable: roster.reachable,
+      key: `${roster.runtime}/${bot.id}`,
+    })),
+  );
+  const missing = team.length > 0 && team.every((roster) => roster.missing);
   const { isMobile, state } = useSidebar();
   // Collapsed on a desktop, the roster is a rail of avatars named on hover.
   const rail = !isMobile && state === "collapsed";
@@ -64,10 +76,11 @@ export function BotSidebar({
       <Fragment key={key}>{trigger}</Fragment>
     );
   // What waits on the owner, one line per teammate, pinned on top. Not
-  // while the runtime is out of reach: what it last said may be done.
-  const requests = (reachable ? bots : [])
+  // from a runtime out of reach: what it last said may be done.
+  const requests = bots
+    .filter((b) => b.reachable)
     .flatMap((b) => {
-      const waiting = waitingOnOwner(byBot.get(b.id) ?? []);
+      const waiting = waitingOnOwner(sessions(b.runtime, b.id));
       return waiting ? [{ bot: b, ...waiting }] : [];
     })
     .sort((a, b) => b.lastAt - a.lastAt)
@@ -78,12 +91,12 @@ export function BotSidebar({
         <section className="roster-requests" aria-label="Needs you">
           {requests.map(({ bot, session: s, questions, approvals, title }) =>
             tip(
-              bot.id,
+              bot.key,
               waitingLine(bot.name, { questions, approvals }),
               <button
                 className="roster-request"
                 style={botStyle(bot.id)}
-                onClick={() => onOpen(bot.id, s.sessionId)}
+                onClick={() => onOpen(bot.id, s.sessionId, bot.runtime)}
               >
                 <BotAvatar id={bot.id} />
                 <span className="roster-request-copy">
@@ -97,28 +110,28 @@ export function BotSidebar({
           )}
         </section>
       )}
-      <div className="roster-label">Your team</div>
       <ScrollArea
         className="bot-roster-scroll [&_[data-slot=scroll-area-scrollbar]]:hidden"
-        viewportLabel="Your team"
+        viewportLabel="Bots"
       >
-        <nav className="bot-roster-list" aria-label="Your team">
+        <nav className="bot-roster-list" aria-label="Bots">
           {bots.map((b) => {
+            const selected = b.id === botId && b.runtime === runtime;
             const status = presence(
-              byBot.get(b.id) ?? [],
-              (s) => unread(b.id, s),
-              needsSetup && b.id === botId,
-              !reachable,
+              sessions(b.runtime, b.id),
+              (s) => unread(b.runtime, b.id, s),
+              needsSetup && selected,
+              !b.reachable,
             );
             return tip(
-              b.id,
+              b.key,
               `${b.name} · ${status.label}`,
               <button
                 data-bot-nav
                 className="bot-roster-item"
                 style={botStyle(b.id)}
-                aria-current={b.id === botId ? "page" : undefined}
-                onClick={() => onSelect(b.id)}
+                aria-current={selected ? "page" : undefined}
+                onClick={() => onSelect(b.id, b.runtime)}
                 aria-label={`${b.name}, ${status.label}`}
               >
                 <span className="roster-avatar">
@@ -137,26 +150,26 @@ export function BotSidebar({
               </button>,
             );
           })}
-          {roster.missing && (
+          {missing && (
             <button className="sidebar-empty" onClick={onRetry}>
-              Couldn’t load your team. Retry
+              Couldn’t load your bots. Retry
             </button>
           )}
-          {!roster.missing && !bots.length && (
-            <p className="sidebar-empty">Loading your team…</p>
+          {!missing && !bots.length && (
+            <p className="sidebar-empty">Loading your bots…</p>
           )}
           {tip(
             "add",
-            "Add a teammate",
+            "Add bot",
             <button
               className="bot-roster-item roster-add"
-              aria-label="Add a teammate"
+              aria-label="Add bot"
               onClick={onCreate}
             >
               <span className="roster-avatar roster-add-icon">
                 <Plus size={15} />
               </span>
-              <span className="bot-roster-copy">Add a teammate</span>
+              <span className="bot-roster-copy">Add bot</span>
             </button>,
           )}
         </nav>
@@ -165,16 +178,12 @@ export function BotSidebar({
         <img className="roster-brand-mark" src={brandMark} alt="" />
         <span className="roster-brand-name">raphie</span>
         <span className="runtime-status" role="status">
-          <span
-            className={`status-dot ${connected && reachable ? "" : "offline"}`}
-          />
-          <span className="runtime-status-text">
-            {!reachable
-              ? "Not answering"
-              : connected
-                ? runtimePlace(location.href, roster.name)
-                : "Reconnecting…"}
-          </span>
+          {!connected && (
+            <>
+              <span className="status-dot offline" />
+              <span className="runtime-status-text">Reconnecting…</span>
+            </>
+          )}
         </span>
         <Button
           variant="ghost"

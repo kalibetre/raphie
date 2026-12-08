@@ -97,10 +97,10 @@ export const sections = [
       `Every saved version of ${bot}’s personality, newest first.`,
   },
   {
-    // Not a settings page: the address opens the "Add a teammate" flow,
+    // Not a settings page: the address opens the "Add bot" flow,
     // kept so older links still lead there.
     id: "new-bot",
-    label: "Add a teammate",
+    label: "Add bot",
     icon: Bot,
     lede: () =>
       "A separate assistant with its own personality, memory and model connections.",

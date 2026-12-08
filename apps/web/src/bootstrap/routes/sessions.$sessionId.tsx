@@ -14,6 +14,8 @@ export const Route = createFileRoute("/sessions/$sessionId")({
     view?: "settings" | "notifications";
     section?: Section;
     bot?: string;
+    /** The paired runtime the bot runs on; none for this host's own. */
+    runtime?: string;
     message?: string;
     /** A work item to show under Settings → Work. */
     item?: string;
@@ -25,6 +27,11 @@ export const Route = createFileRoute("/sessions/$sessionId")({
     bot:
       typeof search.bot === "string" && /^[a-zA-Z0-9-]{1,80}$/.test(search.bot)
         ? search.bot
+        : undefined,
+    runtime:
+      typeof search.runtime === "string" &&
+      /^[a-zA-Z0-9-]{1,80}$/.test(search.runtime)
+        ? search.runtime
         : undefined,
     // Diagnostics moved into Settings → Diagnostics.
     view:

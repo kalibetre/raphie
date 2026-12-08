@@ -36,7 +36,6 @@ import { lastSessionKey } from "../../domains/conversations/presentation/session
 import { Welcome } from "../../domains/conversations/presentation/welcome";
 import { Diagnostics } from "../../domains/diagnostics/presentation/diagnostics";
 import { useEnabledPlugins } from "../../domains/settings/infrastructure/plugins/use-enabled-plugins";
-import { useRuntimeRoster } from "../../domains/settings/infrastructure/use-runtime-roster";
 import { useSkills } from "../../domains/settings/infrastructure/use-skills";
 import { BotAvatar } from "../../domains/settings/presentation/bot-avatar";
 import {
@@ -64,7 +63,7 @@ import { Notifications, useJobNotifications } from "./notifications";
 import { TeammateFlow, type TeammateFlowMode } from "./onboarding";
 import { showsOnboarding, WelcomedContext } from "./onboarding-gate";
 import { PanelResizeHandle } from "./panel-resize-handle";
-import { useBotInbox } from "./use-bot-inbox";
+import { teamKey, useBotInbox } from "./use-bot-inbox";
 import { useWorkspaceLayout } from "./use-workspace-layout";
 import { useLiveState } from "./use-workspace-state";
 import { WorkspaceAlert } from "./workspace-alert";
@@ -97,6 +96,8 @@ export function Workspace({
   step?: string;
 }) {
   const { workspace } = useBackend();
+  // Keeps the bot's runtime in every address that names the bot.
+  const runtime = workspace.runtime || undefined;
   const api = workspace.api;
   const queries = useQueryClient();
   const bot = workspace.botId;
@@ -115,6 +116,9 @@ export function Workspace({
   } = useLiveState(sessionId, legacyConversationId);
   const inbox = useBotInbox(data?.conversations);
   const notificationBots = inbox.bots.data?.items ?? [];
+  // Every runtime's bots, reachable or not, so a paired bot keeps its own
+  // colour, as the desktop's tones do.
+  const teamBots = inbox.team.flatMap((roster) => roster.bots);
   const skillItems = useSkills().list.data?.items;
   // Skills a message can invoke, so "/name" at its start shows as a skill.
   const skillNames = useMemo(
@@ -211,7 +215,7 @@ export function Workspace({
   const [skippedOnboarding, setSkippedOnboarding] = useState(false);
   const welcomed = useContext(WelcomedContext);
   const mobile = useIsMobile();
-  // A phone opens on your team; this is the chosen bot's chat, open before
+  // A phone opens on the bots; this is the chosen bot's chat, open before
   // its first message gives it an address.
   const [composing, setComposing] = useState(false);
   useEffect(() => {
@@ -228,6 +232,7 @@ export function Workspace({
         params: { sessionId: conversation.sessionId },
         search: {
           bot,
+          runtime,
           view,
           section: view === "settings" ? section : undefined,
         },
@@ -241,6 +246,7 @@ export function Workspace({
     view,
     section,
     bot,
+    runtime,
   ]);
   const busy = !!data?.turns.some(
     (t) => t.conversationId === conversationId && t.status === "pending",
@@ -271,8 +277,11 @@ export function Workspace({
   }, [markInboxRead, workspace.botId, readSessionId, readCount]);
   useEffect(() => {
     if (readSessionId)
-      writeLocal(lastSessionKey(workspace.url, workspace.botId), readSessionId);
-  }, [workspace.url, workspace.botId, readSessionId]);
+      writeLocal(
+        lastSessionKey(workspace.home, workspace.botId),
+        readSessionId,
+      );
+  }, [workspace.home, workspace.botId, readSessionId]);
 
   async function send(
     text: string,
@@ -305,6 +314,7 @@ export function Workspace({
         params: { sessionId: sent.sessionId },
         search: {
           bot,
+          runtime,
         },
       });
   }
@@ -320,6 +330,7 @@ export function Workspace({
         params: { sessionId: selected },
         search: {
           bot,
+          runtime,
           view: nextView,
         },
       });
@@ -328,6 +339,7 @@ export function Workspace({
         to: "/",
         search: {
           bot,
+          runtime,
           view: nextView,
         },
       });
@@ -338,6 +350,7 @@ export function Workspace({
   function openSettings(next: Section, workItem?: string) {
     const search = {
       bot,
+      runtime,
       view: "settings" as const,
       section: next,
       ...(workItem ? { item: workItem } : {}),
@@ -351,13 +364,15 @@ export function Workspace({
     else void navigate({ to: "/", search });
   }
 
-  function selectSettings(id: string, next: Section) {
-    if (id === workspace.botId) openSettings(next);
+  function selectSettings(id: string, next: Section, place: string) {
+    if (id === workspace.botId && place === workspace.runtime)
+      openSettings(next);
     else
       void navigate({
         to: "/",
         search: {
           bot: id,
+          runtime: place || undefined,
           view: "settings",
           section: next,
         },
@@ -373,7 +388,7 @@ export function Workspace({
         : undefined;
   const settings = view === "settings";
 
-  // On a phone your team is a screen of its own, until a bot is chosen.
+  // On a phone the bots are a screen of their own, until a bot is chosen.
   const listScreen =
     mobile && !view && !sessionId && !legacyConversationId && !composing;
   // A bot opens on its chat, once it has one.
@@ -384,7 +399,7 @@ export function Workspace({
     void navigate({
       to: "/sessions/$sessionId",
       params: { sessionId: chatId },
-      search: { bot },
+      search: { bot, runtime },
       replace: true,
     });
   }, [
@@ -395,30 +410,31 @@ export function Workspace({
     chatId,
     navigate,
     bot,
+    runtime,
   ]);
-  const runtime = useRuntimeRoster();
   const roster = (
     <BotSidebar
-      roster={runtime.roster}
+      team={inbox.team}
+      runtime={workspace.runtime}
       botId={workspace.botId}
-      byBot={inbox.byBot}
+      sessions={(place, id) => inbox.byMember.get(teamKey(place, id)) ?? []}
       unread={inbox.unread}
       connected={connected}
-      onRetry={runtime.retry}
+      onRetry={inbox.retryTeam}
       needsSetup={needsSetup}
-      onOpen={(botId, id) =>
+      onOpen={(botId, id, place) =>
         void navigate({
           to: "/sessions/$sessionId",
           params: { sessionId: id },
-          search: { bot: botId },
+          search: { bot: botId, runtime: place || undefined },
         })
       }
-      onSelect={(id) => {
+      onSelect={(id, place) => {
         // Choosing a teammate opens its chat.
         setComposing(mobile);
         void navigate({
           to: "/",
-          search: { bot: id },
+          search: { bot: id, runtime: place || undefined },
         });
       }}
       onSettings={() => {
@@ -427,7 +443,7 @@ export function Workspace({
       onCreate={() => {
         void navigate({
           to: "/",
-          search: { bot, view: "settings", section: "new-bot" },
+          search: { bot, runtime, view: "settings", section: "new-bot" },
         });
       }}
     />
@@ -460,6 +476,7 @@ export function Workspace({
             {settings ? (
               <SettingsNav
                 section={section}
+                runtime={workspace.runtime}
                 botId={workspace.botId}
                 onBack={() => select(conversationId)}
                 onSelect={selectSettings}
@@ -498,7 +515,9 @@ export function Workspace({
                     onShowAll={() => openSettings("activity")}
                   />
                 }
-                onParent={(next) => selectSettings(workspace.botId, next)}
+                onParent={(next) =>
+                  selectSettings(workspace.botId, next, workspace.runtime)
+                }
               />
             </SettingsMain>
           ) : (
@@ -517,7 +536,7 @@ export function Workspace({
                         void navigate({
                           to: "/sessions/$sessionId",
                           params: { sessionId },
-                          search: { bot },
+                          search: { bot, runtime },
                         });
                       else select(conversationId);
                     }}
@@ -540,7 +559,7 @@ export function Workspace({
                     mobile && !view
                       ? () => {
                           setComposing(false);
-                          void navigate({ to: "/", search: { bot } });
+                          void navigate({ to: "/", search: { bot, runtime } });
                         }
                       : undefined
                   }
@@ -550,7 +569,7 @@ export function Workspace({
                     void navigate({
                       to: sessionId ? "/sessions/$sessionId" : "/",
                       ...(sessionId ? { params: { sessionId } } : {}),
-                      search: { bot, view: "notifications" },
+                      search: { bot, runtime, view: "notifications" },
                     })
                   }
                   collapsed={collapsed}
@@ -568,6 +587,7 @@ export function Workspace({
                       params: { sessionId: id },
                       search: {
                         bot: botId,
+                        runtime,
                         message: turnId,
                       },
                     })
@@ -704,6 +724,7 @@ export function Workspace({
                             to: "/",
                             search: {
                               bot,
+                              runtime,
                               view: "settings",
                               section: "skills",
                             },
@@ -724,6 +745,7 @@ export function Workspace({
                               params: { sessionId: conversation.sessionId },
                               search: {
                                 bot,
+                                runtime,
                                 view: "settings",
                                 section: "models",
                               },
@@ -733,6 +755,7 @@ export function Workspace({
                               to: "/",
                               search: {
                                 bot,
+                                runtime,
                                 view: "settings",
                                 section: "models",
                               },
@@ -769,7 +792,7 @@ export function Workspace({
   // the window until the bot can reply or the owner leaves it.
   if (flow)
     return (
-      <BotTonesProvider bots={inbox.bots.data?.items ?? []}>
+      <BotTonesProvider bots={teamBots}>
         <TeammateFlow
           key={flow.kind === "new" ? "new" : flow.bot.id}
           mode={flow}
@@ -779,13 +802,14 @@ export function Workspace({
               ? select(conversationId)
               : setSkippedOnboarding(true)
           }
-          onCreated={(id) => void navigate({ to: "/", search: { bot: id } })}
+          onCreated={(id, place) =>
+            void navigate({
+              to: "/",
+              search: { bot: id, runtime: place || undefined },
+            })
+          }
         />
       </BotTonesProvider>
     );
-  return (
-    <BotTonesProvider bots={inbox.bots.data?.items ?? []}>
-      {content}
-    </BotTonesProvider>
-  );
+  return <BotTonesProvider bots={teamBots}>{content}</BotTonesProvider>;
 }

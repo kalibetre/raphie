@@ -9,33 +9,62 @@ import {
   unreadReplies,
 } from "../../domains/conversations/application/reply-ledger";
 import { useBots } from "../../domains/settings/infrastructure/use-bots";
+import { useTeam } from "../../domains/settings/infrastructure/use-runtime-roster";
 import { useBackend } from "../../infrastructure/http/backend-context";
 import {
   readLocal,
   writeLocal,
 } from "../../infrastructure/preferences/storage";
 
-/** Current-bot updates use its existing stream; other bots poll without holding browser connections. */
+/**
+ * A bot across the owner's runtimes: its id alone on this host's own, and
+ * qualified by its runtime on a paired one, where the same id may recur.
+ */
+export const teamKey = (runtime: string, botId: string) =>
+  runtime ? `${runtime}/${botId}` : botId;
+
+const inboxKey = (runtime: string, botId: string) =>
+  ["bot-inbox", runtime, botId] as const;
+
+/**
+ * Every bot's sessions, for the sidebar's badges and requests. The current
+ * bot's come from its existing stream; other bots poll without holding
+ * browser connections.
+ */
 export function useBotInbox(currentSessions?: SessionSummary[]) {
   const { workspace, backend } = useBackend();
   const bots = useBots();
-  const ids = useMemo(
-    () => bots.data?.items.map((b) => b.id) ?? [],
-    [bots.data],
+  const { team, retry } = useTeam();
+  const here = workspace.runtime;
+  // A new team array each render; its members change far less often.
+  const signature = JSON.stringify(
+    team.flatMap((roster) =>
+      roster.reachable
+        ? roster.bots.map((bot) => [roster.runtime, bot.id])
+        : [],
+    ),
   );
-  const key = `raphie:read-replies:${encodeURIComponent(workspace.url)}`;
+  const members = useMemo(
+    () =>
+      (JSON.parse(signature) as [string, string][]).map(([runtime, id]) => ({
+        runtime,
+        id,
+      })),
+    [signature],
+  );
+  const key = `raphie:read-replies:${encodeURIComponent(backend.home)}`;
   const [ledger, setLedger] = useState(() => parseReplyLedger(readLocal(key)));
   // Backend-wide cache: badges survive bot changes. The current bot is fed
   // from its live stream below instead of being polled.
   const summaries = useQueries(
     {
-      queries: ids.map((id) => ({
-        queryKey: ["bot-inbox", id],
+      queries: members.map(({ runtime, id }) => ({
+        queryKey: inboxKey(runtime, id),
         queryFn: () =>
-          backend.api<Page<SessionSummary>>(
-            `/api/bots/${id}/sessions?limit=100`,
-          ),
-        enabled: id !== workspace.botId,
+          backend
+            .paired(runtime)
+            .api<Page<SessionSummary>>(`/api/bots/${id}/sessions?limit=100`),
+        enabled: !(runtime === here && id === workspace.botId),
         refetchInterval: 15000,
       })),
     },
@@ -43,7 +72,7 @@ export function useBotInbox(currentSessions?: SessionSummary[]) {
   );
   useEffect(() => {
     if (!currentSessions) return;
-    const inbox = ["bot-inbox", workspace.botId];
+    const inbox = inboxKey(here, workspace.botId);
     const page = backend.queries.getQueryData<Page<SessionSummary>>(inbox);
     // The list is rebuilt on every render, and writing even an equal copy
     // notifies every observer, which renders it again.
@@ -53,7 +82,7 @@ export function useBotInbox(currentSessions?: SessionSummary[]) {
       items: currentSessions,
       next: page?.next ?? null,
     });
-  }, [backend, workspace.botId, currentSessions]);
+  }, [backend, here, workspace.botId, currentSessions]);
   useEffect(() => {
     const sync = (event: StorageEvent) => {
       if (event.key !== key) return;
@@ -75,27 +104,30 @@ export function useBotInbox(currentSessions?: SessionSummary[]) {
   // The highest count already sent per bot and session, so each read is
   // reported to the runtime once.
   const reported = useRef(new Map<string, number>());
+  /** Marks a session of a bot on the selected bot's runtime as read. */
   const markRead = useCallback(
     (botId: string, sessionId: string, count: number) => {
+      const member = teamKey(here, botId);
       const shared =
         backend.queries
-          .getQueryData<Page<SessionSummary>>(["bot-inbox", botId])
+          .getQueryData<Page<SessionSummary>>(inboxKey(here, botId))
           ?.items.find((s) => s.sessionId === sessionId)?.readReplyCount ?? 0;
-      const sent = reported.current.get(`${botId}:${sessionId}`) ?? 0;
+      const sent = reported.current.get(`${member}:${sessionId}`) ?? 0;
       if (count > Math.max(shared, sent)) {
-        reported.current.set(`${botId}:${sessionId}`, count);
+        reported.current.set(`${member}:${sessionId}`, count);
         // Shared with the other clients; the local cursor below already
         // holds it if the runtime cannot be reached.
         void backend
+          .paired(here)
           .api(
             `/api/bots/${encodeURIComponent(botId)}/sessions/${encodeURIComponent(sessionId)}/read`,
             { replyCount: count },
           )
-          .catch(() => reported.current.delete(`${botId}:${sessionId}`));
+          .catch(() => reported.current.delete(`${member}:${sessionId}`));
       }
       setLedger((current) => {
         const next = mergeReplyLedgers(
-          readReplies(current, botId, sessionId, count),
+          readReplies(current, member, sessionId, count),
           parseReplyLedger(readLocal(key)),
         );
         if (JSON.stringify(next) === JSON.stringify(current)) return current;
@@ -103,21 +135,32 @@ export function useBotInbox(currentSessions?: SessionSummary[]) {
         return next;
       });
     },
-    [key, backend],
+    [key, backend, here],
   );
-  const byBot = new Map(
-    ids.map((id, i) => [
-      id,
-      id === workspace.botId
+  /** Every bot's sessions, by `teamKey`. */
+  const byMember = new Map(
+    members.map(({ runtime, id }, i) => [
+      teamKey(runtime, id),
+      runtime === here && id === workspace.botId
         ? (currentSessions ?? summaries[i]?.data?.items ?? [])
         : (summaries[i]?.data?.items ?? []),
     ]),
   );
+  /** The sessions of the selected bot's runtime's bots, by bot id. */
+  const byBot = new Map(
+    (bots.data?.items ?? []).map((bot) => [
+      bot.id,
+      byMember.get(teamKey(here, bot.id)) ?? [],
+    ]),
+  );
   return {
     bots,
+    team,
+    retryTeam: retry,
     byBot,
+    byMember,
     markRead,
-    unread: (botId: string, session: SessionSummary) =>
-      unreadReplies(ledger, botId, session),
+    unread: (runtime: string, botId: string, session: SessionSummary) =>
+      unreadReplies(ledger, teamKey(runtime, botId), session),
   };
 }

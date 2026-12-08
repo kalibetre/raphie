@@ -113,16 +113,6 @@
        10px from the edge, with text a further 10px in. */
     padding: 12px 10px 14px;
   }
-  .roster-label {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 10px 12px;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    color: var(--muted-foreground);
-  }
   /* The team fills the sidebar and scrolls past it. */
   .bot-roster-scroll {
     flex: 1;
@@ -344,7 +334,6 @@
   [data-collapsible="icon"] .bot-roster {
     padding: 12px 8px 14px;
   }
-  [data-collapsible="icon"] .roster-label,
   [data-collapsible="icon"] .bot-roster-copy,
   [data-collapsible="icon"] .roster-request-copy,
   [data-collapsible="icon"] .roster-brand-name,
@@ -1019,6 +1008,126 @@
   .onboarding-preset span {
     color: var(--muted-foreground);
     font-size: 12.5px;
+  }
+  /* What a new bot starts knowing of the owner: one card per bot, two to
+     a row, chosen the way a personality is. */
+  /* Faces to pick from, like the colour swatches; the chosen one is ringed. */
+  .onboarding-knows {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .onboarding-knows-item {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    width: 64px;
+    padding: 4px 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted-foreground);
+  }
+  .onboarding-knows-item:hover {
+    color: var(--foreground);
+  }
+  .onboarding-knows-item[aria-checked="true"] {
+    color: var(--foreground);
+  }
+  .onboarding-knows-item .bot-avatar,
+  .onboarding-knows-nothing {
+    width: 36px;
+    height: 36px;
+  }
+  .onboarding-knows-item[aria-checked="true"] .bot-avatar,
+  .onboarding-knows-item[aria-checked="true"] .onboarding-knows-nothing {
+    border-radius: 50%;
+    box-shadow:
+      0 0 0 2px var(--background),
+      0 0 0 4px var(--foreground);
+  }
+  /* A blank face: the muted circle "Add bot" wears, with a cross. */
+  .onboarding-knows-nothing {
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--muted);
+    color: var(--muted-foreground);
+  }
+  .onboarding-knows-nothing svg {
+    width: 15px;
+    height: 15px;
+  }
+  .onboarding-knows-name {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .onboarding-knows-item[aria-checked="true"] .onboarding-knows-name {
+    font-weight: 600;
+  }
+  /* A segmented control for a few runtimes; pills past three. */
+  .onboarding-runs-on {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--muted);
+  }
+  .onboarding-runs-on-item {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 12.5px;
+  }
+  .onboarding-runs-on-item:hover {
+    color: var(--foreground);
+  }
+  .onboarding-runs-on-item[aria-checked="true"] {
+    background: var(--background);
+    color: var(--foreground);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  }
+  .onboarding-runs-on-item svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+  }
+  .onboarding-runs-on-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .onboarding-runs-on[data-many] {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0;
+    background: transparent;
+  }
+  .onboarding-runs-on[data-many] .onboarding-runs-on-item {
+    flex: none;
+    max-width: 100%;
+    padding: 5px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--card);
+  }
+  .onboarding-runs-on[data-many] .onboarding-runs-on-item[aria-checked="true"] {
+    border-color: var(--foreground);
+    background: var(--foreground);
+    color: var(--background);
+    box-shadow: none;
   }
 }
 @layer components {

@@ -789,6 +789,7 @@ fn a_bot_is_created_its_history_read_and_it_is_deleted_only_as_confirmed() {
                 color: None,
                 owner_from: None,
             },
+            runtime: String::new(),
         });
         driver.until("the create", |m, _| !m.creating_bot);
     };
@@ -867,6 +868,7 @@ fn with_no_bots_sign_in_selects_none_and_a_created_bot_can_be_opened() {
             color: None,
             owner_from: None,
         },
+        runtime: String::new(),
     });
     driver.until("the create", |m, _| !m.creating_bot);
     assert_eq!(driver.model.bots.len(), 1);
@@ -1455,6 +1457,7 @@ fn each_bot_keeps_its_own_owner_profile_and_a_new_bot_can_copy_one() {
             color: None,
             owner_from: Some(FIRST_BOT.into()),
         },
+        runtime: String::new(),
     });
     driver.until("the create", |m, _| !m.creating_bot);
     host.with(|h| {

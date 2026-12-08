@@ -55,6 +55,7 @@ pub const SCENES: &[Scene] = &[
     ("bot-setup", bot_setup),
     ("teammate-setup", teammate_setup),
     ("conversations", conversations),
+    ("team-paired", team_paired),
     ("unread", unread),
     ("inbox", inbox),
     ("inbox-empty", inbox_empty),
@@ -112,6 +113,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-account", settings_account),
     ("settings-account-unreachable", settings_account_unreachable),
     ("settings-account-runtimes", settings_account_runtimes),
+    ("settings-profile-paired", settings_profile_paired),
     ("settings-account-pairing", settings_account_pairing),
     (
         "settings-account-pairing-code",
@@ -143,6 +145,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-history-restore", settings_history_restore),
     ("settings-new-bot", settings_new_bot),
     ("add-teammate-work", add_teammate_work),
+    ("add-teammate-runs-on", add_teammate_runs_on),
     ("add-teammate-work-knows", add_teammate_work_knows),
     ("settings-delete-bot", settings_delete_bot),
     ("settings-models", settings_models),
@@ -258,12 +261,10 @@ pub fn device_code(ui: &mut Ui) {
 pub fn onboarding(ui: &mut Ui) {
     let origin = Origin::parse("http://127.0.0.1:24320").expect("a valid origin");
     ui.model.apply(Event::SignedIn { origin });
-    ui.model.apply(Event::Bots(vec![bot(
-        FIRST_BOT,
-        "Raphie",
-        "Your personal assistant.",
-        None,
-    )]));
+    ui.model.apply(Event::Bots {
+        runtime: String::new(),
+        bots: vec![bot(FIRST_BOT, "Raphie", "Your personal assistant.", None)],
+    });
     ui.model.apply(Event::BotSelected {
         bot_id: FIRST_BOT.into(),
     });
@@ -291,7 +292,10 @@ pub fn onboarding(ui: &mut Ui) {
 pub fn onboarding_empty(ui: &mut Ui) {
     let origin = Origin::parse("http://127.0.0.1:24320").expect("a valid origin");
     ui.model.apply(Event::SignedIn { origin });
-    ui.model.apply(Event::Bots(Vec::new()));
+    ui.model.apply(Event::Bots {
+        runtime: String::new(),
+        bots: Vec::new(),
+    });
     ui.model
         .apply(Event::PersonalityPresets(teammate_presets()));
 }
@@ -319,10 +323,13 @@ pub fn onboarding_provider(ui: &mut Ui) {
 pub fn new_conversation(ui: &mut Ui) {
     let origin = Origin::parse(ORIGIN).expect("a valid origin");
     ui.model.apply(Event::SignedIn { origin });
-    ui.model.apply(Event::Bots(vec![
-        bot(FIRST_BOT, "Raphie", "Your personal assistant.", None),
-        bot("b-research", "Research", "Reads and summarises.", None),
-    ]));
+    ui.model.apply(Event::Bots {
+        runtime: String::new(),
+        bots: vec![
+            bot(FIRST_BOT, "Raphie", "Your personal assistant.", None),
+            bot("b-research", "Research", "Reads and summarises.", None),
+        ],
+    });
     ui.model.apply(Event::BotSelected {
         bot_id: FIRST_BOT.into(),
     });
@@ -398,6 +405,71 @@ pub fn settings_account_runtimes(ui: &mut Ui) {
         },
     ]));
     ui.runtimes_notice = Some("Paired with attic.".into());
+}
+
+/// Two paired runtimes' bots in the one team: attic's answer, studio's
+/// does not, so only its bot is offline.
+fn pair_team(ui: &mut Ui) {
+    ui.model.apply(Event::PairedRuntimes(vec![
+        PairedRuntimeView {
+            origin: Origin::parse("https://attic.tail1234.ts.net").unwrap(),
+            id: "runtime-attic".into(),
+            name: "attic".into(),
+            paired: true,
+        },
+        PairedRuntimeView {
+            origin: Origin::parse("https://studio.tail1234.ts.net").unwrap(),
+            id: "runtime-studio".into(),
+            name: "studio".into(),
+            paired: true,
+        },
+    ]));
+    ui.model.apply(Event::Bots {
+        runtime: "runtime-attic".into(),
+        bots: vec![bot(
+            "b-archivist",
+            "Archivist",
+            "Files and finds old documents.",
+            Some("#83bcb4"),
+        )],
+    });
+    ui.model.apply(Event::Bots {
+        runtime: "runtime-studio".into(),
+        bots: vec![bot(
+            "b-scout",
+            "Scout",
+            "Watches the news.",
+            Some("#e3a586"),
+        )],
+    });
+    ui.model.apply(Event::RuntimeReach {
+        runtime: "runtime-studio".into(),
+        up: false,
+    });
+}
+
+/// The sidebar with bots on paired runtimes beside this runtime's.
+pub fn team_paired(ui: &mut Ui) {
+    conversations(ui);
+    pair_team(ui);
+}
+
+/// Profile of a bot on a paired runtime: it says where it runs.
+pub fn settings_profile_paired(ui: &mut Ui) {
+    settings_account(ui);
+    pair_team(ui);
+    ui.open_settings(Some(Page::Bot {
+        bot_id: "b-archivist".into(),
+        section: BotSection::Profile,
+    }));
+}
+
+/// "Add bot" with paired runtimes: it asks where the new one runs.
+pub fn add_teammate_runs_on(ui: &mut Ui) {
+    settings_account(ui);
+    pair_team(ui);
+    ui.open_settings(Some(Page::NewBot));
+    ui.profile.name = TextEdit::new("Travel");
 }
 
 /// "Pair a runtime", with an address it refused.
@@ -545,7 +617,10 @@ pub fn settings_profile_only_bot(ui: &mut Ui) {
     settings_account(ui);
     let mut bots = ui.model.bots.clone();
     bots.retain(|bot| bot.id == FIRST_BOT);
-    ui.model.apply(Event::Bots(bots));
+    ui.model.apply(Event::Bots {
+        runtime: String::new(),
+        bots,
+    });
     ui.open_settings(Some(Page::Bot {
         bot_id: FIRST_BOT.into(),
         section: BotSection::Profile,
@@ -560,7 +635,10 @@ pub fn settings_profile_instructions(ui: &mut Ui) {
     if let Some(bot) = bots.iter_mut().find(|bot| bot.id == FIRST_BOT) {
         bot.instructions = "- Executor holds my calendar, mail and Jira; look there first.\n- Answer with a card when I ask about my day.".into();
     }
-    ui.model.apply(Event::Bots(bots));
+    ui.model.apply(Event::Bots {
+        runtime: String::new(),
+        bots,
+    });
     ui.open_settings(Some(Page::Bot {
         bot_id: FIRST_BOT.into(),
         section: BotSection::Profile,
@@ -670,7 +748,10 @@ fn open_research(ui: &mut Ui, section: BotSection) {
     if let Some(research) = bots.iter_mut().find(|bot| bot.id == "b-research") {
         research.revision = 3;
     }
-    ui.model.apply(Event::Bots(bots));
+    ui.model.apply(Event::Bots {
+        runtime: String::new(),
+        bots,
+    });
     ui.open_settings(Some(Page::Bot {
         bot_id: "b-research".into(),
         section,
@@ -697,7 +778,10 @@ fn set_research(ui: &mut Ui, change: impl FnOnce(&mut BotProfile)) {
     if let Some(research) = bots.iter_mut().find(|bot| bot.id == "b-research") {
         change(research);
     }
-    ui.model.apply(Event::Bots(bots));
+    ui.model.apply(Event::Bots {
+        runtime: String::new(),
+        bots,
+    });
 }
 
 /// The built-in personalities, as `GET /api/bots/personalities` lists them
@@ -813,7 +897,7 @@ pub fn settings_history_restore(ui: &mut Ui) {
     ui.open_revisions = [4, 3].into_iter().collect();
 }
 
-/// "Add a teammate", with a name and what they handle typed.
+/// "Add bot", with a name and what they handle typed.
 pub fn settings_new_bot(ui: &mut Ui) {
     settings_account(ui);
     ui.open_settings(Some(Page::NewBot));
@@ -830,7 +914,7 @@ fn teammate_presets() -> Vec<raphie_core::contracts::PersonalityPreset> {
     ]))
 }
 
-/// "Add a teammate" choosing how they work, from the built-in personalities.
+/// "Add bot" choosing how they work, from the built-in personalities.
 pub fn add_teammate_work(ui: &mut Ui) {
     settings_new_bot(ui);
     ui.model
@@ -839,11 +923,10 @@ pub fn add_teammate_work(ui: &mut Ui) {
     ui.adding_work = true;
 }
 
-/// "Add a teammate" choosing what the new one knows about the owner, with
-/// the list of bots to copy from open.
+/// "Add bot" starting with what Research knows about the owner.
 pub fn add_teammate_work_knows(ui: &mut Ui) {
     add_teammate_work(ui);
-    ui.choosing_owner_from = true;
+    ui.profile.owner_from = Some("b-research".into());
 }
 
 /// A bot's Profile with "Delete bot" asking for its name.
@@ -1830,7 +1913,10 @@ pub fn conversation_self_updates(ui: &mut Ui) {
     let mut bots = ui.model.bots.clone();
     bots[0].revision = 4;
     bots[0].changed_by = Some("bot".into());
-    ui.model.apply(Event::Bots(bots));
+    ui.model.apply(Event::Bots {
+        runtime: String::new(),
+        bots,
+    });
     let revision = |number: u32, offset_ms: i64, by: &str, personality: &str| {
         from_json::<BotRevision>(json!({
             "revision": number, "name": "Raphie", "description": "Your personal assistant.",
@@ -4154,12 +4240,15 @@ fn handed_off(ui: &mut Ui, extra: Vec<Value>) {
         "s-1",
         observation("Memory backend choice", turns, None, "idle", vec![], vec![]),
     );
-    ui.model.apply(Event::Bots(vec![
-        bot(FIRST_BOT, "Raphie", "Your personal assistant.", None),
-        bot("b-research", "Research", "Reads and summarises.", None),
-        bot("b-writer", "Writer", "Drafts and edits.", None),
-        bot("b-finance", "Finance", "Budgets and spend.", None),
-    ]));
+    ui.model.apply(Event::Bots {
+        runtime: String::new(),
+        bots: vec![
+            bot(FIRST_BOT, "Raphie", "Your personal assistant.", None),
+            bot("b-research", "Research", "Reads and summarises.", None),
+            bot("b-writer", "Writer", "Drafts and edits.", None),
+            bot("b-finance", "Finance", "Budgets and spend.", None),
+        ],
+    });
     ui.model.apply(Event::BotSettings {
         bot_id: FIRST_BOT.into(),
         settings: Box::new(model_settings()),

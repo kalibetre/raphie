@@ -8,7 +8,7 @@
 use raphie_core::contracts::{BotProfile, SessionSummary};
 use raphie_core::model::StreamStatus;
 use rune::color::hex;
-use rune::{Color, El, LiveRegion, ScrollSpec, TextCase, col, el, icon, row, text};
+use rune::{Color, El, LiveRegion, ScrollSpec, col, el, icon, row, text};
 
 use super::Look;
 use crate::avatar::{MARK_FACE, bot_avatar, sage_tone};
@@ -132,7 +132,7 @@ pub fn waiting_line(name: &str, questions: u32, approvals: u32) -> String {
 }
 
 pub fn presence(s: &Ui, bot_id: &str) -> Presence {
-    if !s.model.reach.is_up() {
+    if !s.model.bot_reachable(bot_id) {
         return Presence::Offline;
     }
     let sessions = s.sessions_of(bot_id);
@@ -160,15 +160,6 @@ pub fn presence(s: &Ui, bot_id: &str) -> Presence {
     }
 }
 
-/// The section label above a group (the web's `.roster-label`).
-fn label(t: &Theme, words: &str) -> El {
-    text(words)
-        .font(font(10.0, 400.0).tracking(1.0))
-        .color(t.muted_foreground)
-        // Drawn in capitals; screen readers hear the words as written.
-        .text_case(TextCase::Uppercase)
-}
-
 pub fn roster(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
     let width = s.visible_roster_width();
@@ -182,7 +173,7 @@ pub fn roster(s: &Ui, look: &Look) -> El {
     let bots_list = col()
         .key("rd-bots")
         .role("navigation")
-        .label("Your team")
+        .label("Bots")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -202,7 +193,6 @@ pub fn roster(s: &Ui, look: &Look) -> El {
         // own buttons and the build badge, and moves the window.
         .child(band(s, look, width))
         .children(requests(s, look))
-        .child(row().w_full().px(20.0).pb(8.0).child(label(t, "Your team")))
         .child(bots_list)
         .child(footer(s, look))
 }
@@ -213,7 +203,7 @@ pub fn roster(s: &Ui, look: &Look) -> El {
 pub const RAIL: f32 = 84.0;
 
 /// The roster folded to a rail: what waits on the owner, each teammate and
-/// "Add a teammate" as avatars named on hover, then the brand mark and the
+/// "Add bot" as avatars named on hover, then the brand mark and the
 /// gear. The web's collapsed `.bot-roster`.
 pub fn rail(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
@@ -225,7 +215,7 @@ pub fn rail(s: &Ui, look: &Look) -> El {
     let bots_list = col()
         .key("rd-bots")
         .role("navigation")
-        .label("Your team")
+        .label("Bots")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -274,10 +264,12 @@ fn rail_requests(s: &Ui, look: &Look) -> Option<El> {
         .model
         .bots
         .iter()
+        // Not while its runtime is out of reach: what it last said may be
+        // done.
+        .filter(|bot| s.model.bot_reachable(&bot.id))
         .filter_map(|bot| Some((bot, waiting_on_owner(&s.sessions_of(&bot.id))?)))
         .collect();
-    // Not while the runtime is out of reach: what it last said may be done.
-    if waiting.is_empty() || !s.model.reach.is_up() {
+    if waiting.is_empty() {
         return None;
     }
     waiting.sort_by_key(|(_, waiting)| std::cmp::Reverse(waiting.last_at));
@@ -338,8 +330,8 @@ fn rail_add(t: &Theme) -> El {
     let row = row()
         .key("rd-add-teammate")
         .role("button")
-        .label("Add a teammate")
-        .help("Add a teammate")
+        .label("Add bot")
+        .help("Add bot")
         .w_full()
         .py(7.0)
         .center()
@@ -378,7 +370,7 @@ fn avatar_with_presence(bot: &BotProfile, status: Presence, selected: bool, look
         })
 }
 
-/// The plus in a muted circle, "Add a teammate"'s avatar.
+/// The plus in a muted circle, "Add bot"'s avatar.
 fn add_icon(t: &Theme) -> El {
     row()
         .size(30.0, 30.0)
@@ -399,10 +391,12 @@ fn requests(s: &Ui, look: &Look) -> Option<El> {
         .model
         .bots
         .iter()
+        // Not while its runtime is out of reach: what it last said may be
+        // done.
+        .filter(|bot| s.model.bot_reachable(&bot.id))
         .filter_map(|bot| Some((bot, waiting_on_owner(&s.sessions_of(&bot.id))?)))
         .collect();
-    // Not while the runtime is out of reach: what it last said may be done.
-    if waiting.is_empty() || !s.model.reach.is_up() {
+    if waiting.is_empty() {
         return None;
     }
     waiting.sort_by_key(|(_, waiting)| std::cmp::Reverse(waiting.last_at));
@@ -487,12 +481,12 @@ fn bot_row(s: &Ui, bot: &BotProfile, look: &Look) -> El {
     pressable(row, true, move |s: &mut Ui| s.choose_bot(&id))
 }
 
-/// "Add a teammate", the last row of the team.
+/// "Add bot", the last row of the team.
 fn add_row(t: &Theme) -> El {
     let row = row()
         .key("rd-add-teammate")
         .role("button")
-        .label("Add a teammate")
+        .label("Add bot")
         .w_full()
         .px(10.0)
         .py(7.0)
@@ -501,11 +495,7 @@ fn add_row(t: &Theme) -> El {
         .radius(9.0)
         .hover(t.hover.alpha(0.55))
         .child(add_icon(t))
-        .child(one_line(
-            "Add a teammate",
-            font(13.0, 400.0),
-            t.muted_foreground,
-        ));
+        .child(one_line("Add bot", font(13.0, 400.0), t.muted_foreground));
     pressable(row, true, |s: &mut Ui| s.open_settings(Some(Page::NewBot)))
 }
 
@@ -518,26 +508,44 @@ pub fn plain(preview: &str) -> String {
         .join(" ")
 }
 
-/// The brand, where Raphie runs, and the settings gear at the brand mark's
-/// size. "Not answering" when the last check found Raphie down, and
-/// "Reconnecting…" while the open conversation's stream is down.
+/// The brand and the settings gear at the brand mark's size, with
+/// "Reconnecting…" while the open conversation's stream is down. Which
+/// runtime a bot runs on is on its Profile, not here (the web's
+/// `.roster-footer`).
 fn footer(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
-    let answering = s.model.reach.is_up();
-    let streaming = s
+    let reconnecting = s
         .model
         .conversation
         .as_ref()
-        .is_none_or(|c| c.stream != StreamStatus::Reconnecting);
-    let online = answering && streaming;
-    let origin = s.model.origin.as_ref();
-    let place = match (s.model.runtime_name(), origin) {
-        (Some(name), _) => name.to_owned(),
-        (None, Some(origin)) if !origin.is_local() => origin.host(),
-        _ => "This Mac".to_owned(),
-    };
+        .is_some_and(|c| c.stream == StreamStatus::Reconnecting);
     let wordmark = font(13.0, 650.0).tracking(-0.1);
     let brand = sage_tone();
+    let mut status = row()
+        .key("rd-stream-status")
+        .grow(1.0)
+        .min_w(0.0)
+        .ml(4.0)
+        .gap(6.0)
+        .center_y()
+        .live_region(LiveRegion::Polite);
+    if reconnecting {
+        status = status
+            .child(
+                el().size(6.0, 6.0)
+                    .radius(3.0)
+                    .fill(t.attention)
+                    .a11y_hidden(),
+            )
+            .child(
+                one_line(
+                    "Reconnecting…".to_owned(),
+                    font(12.0, 400.0),
+                    t.muted_foreground,
+                )
+                .shrink(),
+            );
+    }
     row()
         .key("rd-account")
         .w_full()
@@ -548,37 +556,7 @@ fn footer(s: &Ui, look: &Look) -> El {
         .center_y()
         .child(bot_avatar(MARK_FACE, brand, MARK))
         .child(text("raphie").font(wordmark).color(t.foreground))
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .ml(4.0)
-                .gap(6.0)
-                .center_y()
-                .help(origin.map(ToString::to_string).unwrap_or_default())
-                .child(
-                    el().size(6.0, 6.0)
-                        .radius(3.0)
-                        .fill(if online { t.accent } else { t.attention })
-                        .a11y_hidden(),
-                )
-                .child(
-                    one_line(
-                        if !answering {
-                            "Not answering".to_owned()
-                        } else if streaming {
-                            place
-                        } else {
-                            "Reconnecting…".to_owned()
-                        },
-                        font(12.0, 400.0),
-                        t.muted_foreground,
-                    )
-                    .key("rd-stream-status")
-                    .shrink()
-                    .live_region(LiveRegion::Polite),
-                ),
-        )
+        .child(status)
         .child(
             icon_button(t, &icons::SETTINGS, GEAR, "Settings (⌘,)")
                 .key("rd-settings")

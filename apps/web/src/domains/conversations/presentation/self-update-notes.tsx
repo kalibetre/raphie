@@ -52,6 +52,7 @@ function useOpenSettings() {
       to: "/",
       search: {
         bot: workspace.botId,
+        runtime: workspace.runtime || undefined,
         view: "settings",
         section,
         skill,

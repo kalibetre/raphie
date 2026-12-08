@@ -1116,17 +1116,23 @@ fn account_warns_when_raphie_stops_answering_and_offers_another_address() {
     assert_eq!(rt.state.sent.last(), Some(&Command::ChangeAddress));
     assert_eq!(rt.state.screen, Screen::Workspace);
 
-    // The roster's status says so too, instead of where Raphie runs.
-    let status = |rt: &Runtime<Ui>| element(rt, "rd-stream-status").text.unwrap_or_default();
+    // The roster shows its bots offline; its footer names no runtime.
+    let presence = |rt: &Runtime<Ui>| {
+        element(rt, &format!("rd-bot-{FIRST_BOT}-status"))
+            .text
+            .unwrap_or_default()
+    };
     let mut rt = render(scenes::conversations, false);
-    assert_eq!(status(&rt), "raphie.example.ts.net");
+    assert!(!screen_text(&rt).contains("raphie.example.ts.net"));
+    assert_ne!(presence(&rt), "Offline");
     rt.update(|ui, _| {
         ui.model.apply(Event::Reach(Reach::Unreachable(
             "error sending request".into(),
         )));
     });
     settle(&mut rt);
-    assert_eq!(status(&rt), "Not answering");
+    assert_eq!(presence(&rt), "Offline");
+    assert!(!screen_text(&rt).contains("Not answering"));
 }
 
 #[test]
@@ -1315,7 +1321,10 @@ fn research_profile(ui: &mut Ui) {
     scenes::settings_account(ui);
     let mut bots = ui.model.bots.clone();
     bots[1] = research("Reads and summarises.", 3);
-    ui.model.apply(Event::Bots(bots));
+    ui.model.apply(Event::Bots {
+        runtime: String::new(),
+        bots,
+    });
     ui.open_settings(Some(Page::Bot {
         bot_id: "b-research".into(),
         section: BotSection::Profile,
@@ -1403,7 +1412,7 @@ fn a_teammate_is_added_through_a_flow_not_a_settings_page() {
     // Adding sends the bot; it may change its personality, what it knows
     // of you and its skills.
     click(&mut rt, "rd-add-create");
-    let Some(Command::CreateBot { bot }) = rt.state.sent.last() else {
+    let Some(Command::CreateBot { bot, .. }) = rt.state.sent.last() else {
         panic!("the bot is sent");
     };
     assert_eq!(
@@ -1431,7 +1440,13 @@ fn a_teammate_is_added_through_a_flow_not_a_settings_page() {
     let mut created = research("Plans trips", 1);
     created.id = "b-travel".into();
     created.name = "Travel".into();
-    deliver(&mut rt, Event::BotCreated(created));
+    deliver(
+        &mut rt,
+        Event::BotCreated {
+            runtime: String::new(),
+            profile: created,
+        },
+    );
     assert_eq!(rt.state.screen, Screen::Workspace);
     assert!(rt.state.sent.contains(&Command::SelectBot {
         bot_id: "b-travel".into()
@@ -1525,7 +1540,7 @@ fn a_bot_is_deleted_only_after_its_name_is_typed() {
 fn the_last_bot_can_be_deleted_and_onboarding_makes_the_next() {
     for dark in [false, true] {
         // One bot left: Delete is still offered.
-        let mut rt = render_sized(scenes::settings_profile, dark, (1280.0, 3000.0));
+        let mut rt = render_sized(scenes::settings_profile, dark, (1280.0, 3400.0));
         let others: Vec<String> = rt
             .state
             .model
@@ -1611,7 +1626,7 @@ fn with_no_bots_onboarding_creates_one_and_goes_on_to_its_provider() {
 
         // Leaving "how they work" creates the bot, and waits for it.
         click(&mut rt, "rd-onboarding-next");
-        let Some(Command::CreateBot { bot }) = rt.state.sent.last() else {
+        let Some(Command::CreateBot { bot, .. }) = rt.state.sent.last() else {
             panic!(
                 "expected the bot to be created, got {:?}",
                 rt.state.sent.last()
@@ -1630,7 +1645,13 @@ fn with_no_bots_onboarding_creates_one_and_goes_on_to_its_provider() {
         let mut created = research("Keeps my week on track", 1);
         created.id = "b-juniper".into();
         created.name = "Juniper".into();
-        deliver(&mut rt, Event::BotCreated(created));
+        deliver(
+            &mut rt,
+            Event::BotCreated {
+                runtime: String::new(),
+                profile: created,
+            },
+        );
         assert!(!rt.state.empty_roster());
         assert_eq!(rt.state.model.bot_id.as_deref(), Some("b-juniper"));
         assert!(rt.state.sent.contains(&Command::SelectBot {
@@ -1735,7 +1756,13 @@ fn a_profile_changed_elsewhere_keeps_the_draft_and_blocks_saving() {
     // Another client saves the bot while this draft is open.
     let mut bots = rt.state.model.bots.clone();
     bots[1] = research("Changed in the browser.", 4);
-    deliver(&mut rt, Event::Bots(bots.clone()));
+    deliver(
+        &mut rt,
+        Event::Bots {
+            runtime: String::new(),
+            bots: bots.clone(),
+        },
+    );
     assert!(
         element(&rt, "rd-profile-error")
             .text
@@ -1763,7 +1790,13 @@ fn a_profile_changed_elsewhere_keeps_the_draft_and_blocks_saving() {
 
     // With no edits, the form simply follows the bot.
     bots[1] = research("Changed again.", 5);
-    deliver(&mut rt, Event::Bots(bots));
+    deliver(
+        &mut rt,
+        Event::Bots {
+            runtime: String::new(),
+            bots,
+        },
+    );
     assert_eq!(rt.state.profile.description.text, "Changed again.");
 }
 
@@ -6350,7 +6383,10 @@ fn a_profile_opened_before_its_bot_loads_fills_in_when_it_arrives() {
         scenes::settings_account(ui);
         let bots = ui.model.bots.clone();
         let others = bots.into_iter().filter(|b| b.id != "b-research").collect();
-        ui.model.apply(Event::Bots(others));
+        ui.model.apply(Event::Bots {
+            runtime: String::new(),
+            bots: others,
+        });
         ui.open_settings(Some(Page::Bot {
             bot_id: "b-research".into(),
             section: BotSection::Profile,
@@ -6360,7 +6396,13 @@ fn a_profile_opened_before_its_bot_loads_fills_in_when_it_arrives() {
     assert!(rt.state.profile.saved.is_none());
     let mut bots = rt.state.model.bots.clone();
     bots.push(research("Reads and summarises.", 3));
-    deliver(&mut rt, Event::Bots(bots));
+    deliver(
+        &mut rt,
+        Event::Bots {
+            runtime: String::new(),
+            bots,
+        },
+    );
     assert_eq!(rt.state.profile.personality.text, "Be brief.");
     assert_eq!(rt.state.profile.problem(), None);
     // A change can be saved straight away.
@@ -7175,7 +7217,13 @@ fn a_bots_instructions_are_saved_with_its_profile_and_follow_the_host() {
                 bot.revision += 1;
             }
         }
-        deliver(&mut rt, Event::Bots(bots));
+        deliver(
+            &mut rt,
+            Event::Bots {
+                runtime: String::new(),
+                bots,
+            },
+        );
         assert!(
             rt.state
                 .profile
@@ -8064,17 +8112,19 @@ fn a_new_teammate_can_start_knowing_what_another_bot_knows_or_nothing() {
     for dark in [false, true] {
         let mut rt = render(scenes::add_teammate_work, dark);
         assert!(rt.find("rd-teammate-owner-from-field").is_some());
-        click(&mut rt, "rd-teammate-owner-from-trigger");
-        assert!(rt.state.choosing_owner_from);
-        let shown = screen_text(&rt);
-        assert!(shown.lines().any(|line| line == "Nothing"));
-        assert!(shown.lines().any(|line| line == "Research"));
-        let nothing = element_with_label(&rt, "Nothing");
-        click(&mut rt, &nothing);
-        assert!(!rt.state.choosing_owner_from);
+        // A card for nothing and one per bot, the first bot chosen.
+        assert_eq!(rt.state.profile.owner_from.as_deref(), Some(FIRST_BOT));
+        assert!(rt.find("rd-teammate-owner-from-none").is_some());
+        assert!(
+            rt.find(&format!("rd-teammate-owner-from-{FIRST_BOT}"))
+                .is_some()
+        );
+        assert!(rt.find("rd-teammate-owner-from-b-research").is_some());
+        assert_eq!(element(&rt, "rd-teammate-owner-from").role, "radiogroup");
+        click(&mut rt, "rd-teammate-owner-from-none");
         assert_eq!(rt.state.profile.owner_from, None);
         click(&mut rt, "rd-add-create");
-        let Some(Command::CreateBot { bot }) = rt.state.sent.last().cloned() else {
+        let Some(Command::CreateBot { bot, .. }) = rt.state.sent.last().cloned() else {
             panic!("the bot is sent");
         };
         assert_eq!(bot.owner_from, None, "nothing to copy");
@@ -8082,12 +8132,11 @@ fn a_new_teammate_can_start_knowing_what_another_bot_knows_or_nothing() {
         assert!(body.get("ownerFrom").is_none());
     }
     // Another bot's copy.
-    let mut rt = render(scenes::add_teammate_work_knows, false);
-    let research = element_with_label(&rt, "Research");
-    click(&mut rt, &research);
+    let mut rt = render(scenes::add_teammate_work, false);
+    click(&mut rt, "rd-teammate-owner-from-b-research");
     assert_eq!(rt.state.profile.owner_from.as_deref(), Some("b-research"));
     click(&mut rt, "rd-add-create");
-    let Some(Command::CreateBot { bot }) = rt.state.sent.last().cloned() else {
+    let Some(Command::CreateBot { bot, .. }) = rt.state.sent.last().cloned() else {
         panic!("the bot is sent");
     };
     assert_eq!(bot.owner_from.as_deref(), Some("b-research"));
@@ -8107,37 +8156,19 @@ fn a_bot_named_nothing_is_chosen_by_its_id_not_mistaken_for_nothing() {
     nothing.id = "b-nothing".into();
     nothing.name = "Nothing".into();
     bots.push(nothing);
-    deliver(&mut rt, Event::Bots(bots));
-    click(&mut rt, "rd-teammate-owner-from-trigger");
-    // Two options read "Nothing": the choice of none, then the bot.
-    let options: Vec<(String, String)> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.role == "option")
-        .filter_map(|e| Some((e.label?, e.key?)))
-        .filter(|(label, _)| label.trim_end_matches('\u{200B}') == "Nothing")
-        .collect();
-    assert_eq!(options.len(), 2, "{options:?}");
-    assert_ne!(options[0].0, options[1].0, "each option's text is its own");
-    click(&mut rt, &options[1].1);
-    assert_eq!(rt.state.profile.owner_from.as_deref(), Some("b-nothing"));
-    // The closed field shows the bot's name.
-    assert!(
-        screen_text(&rt)
-            .lines()
-            .any(|line| line.trim_end_matches('\u{200B}') == "Nothing")
+    deliver(
+        &mut rt,
+        Event::Bots {
+            runtime: String::new(),
+            bots,
+        },
     );
-    click(&mut rt, "rd-teammate-owner-from-trigger");
-    let first = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.role == "option" && e.label.as_deref() == Some("Nothing"))
-        .and_then(|e| e.key)
-        .expect("the choice of none");
-    click(&mut rt, &first);
+    click(&mut rt, "rd-teammate-owner-from-b-nothing");
+    assert_eq!(rt.state.profile.owner_from.as_deref(), Some("b-nothing"));
+    click(&mut rt, "rd-teammate-owner-from-none");
     assert_eq!(rt.state.profile.owner_from, None);
     click(&mut rt, "rd-add-create");
-    let Some(Command::CreateBot { bot }) = rt.state.sent.last().cloned() else {
+    let Some(Command::CreateBot { bot, .. }) = rt.state.sent.last().cloned() else {
         panic!("the bot is sent");
     };
     assert_eq!(bot.owner_from, None);
@@ -8257,12 +8288,18 @@ fn a_new_teammate_never_copies_from_a_bot_that_is_gone() {
     assert_eq!(rt.state.profile.owner_from.as_deref(), Some(FIRST_BOT));
     let mut bots = rt.state.model.bots.clone();
     bots.retain(|bot| bot.id != FIRST_BOT);
-    deliver(&mut rt, Event::Bots(bots.clone()));
+    deliver(
+        &mut rt,
+        Event::Bots {
+            runtime: String::new(),
+            bots: bots.clone(),
+        },
+    );
     assert_eq!(rt.state.profile.owner_from, None);
     let shown = screen_text(&rt);
     assert!(shown.lines().any(|line| line == "Nothing"), "{shown}");
     click(&mut rt, "rd-add-create");
-    let Some(Command::CreateBot { bot }) = rt.state.sent.last().cloned() else {
+    let Some(Command::CreateBot { bot, .. }) = rt.state.sent.last().cloned() else {
         panic!("the bot is sent");
     };
     assert_eq!(bot.owner_from, None);
@@ -8278,7 +8315,13 @@ fn a_new_teammate_never_copies_from_a_bot_that_is_gone() {
     settle(&mut rt);
     let mut bots = rt.state.model.bots.clone();
     bots.retain(|bot| bot.id != FIRST_BOT);
-    deliver(&mut rt, Event::Bots(bots));
+    deliver(
+        &mut rt,
+        Event::Bots {
+            runtime: String::new(),
+            bots,
+        },
+    );
     rt.update(|ui, _| ui.open_settings(Some(Page::NewBot)));
     settle(&mut rt);
     assert_eq!(rt.state.profile.name.text, "Travel", "the draft came back");
@@ -8298,13 +8341,16 @@ fn where_the_bots_run_is_the_runtimes_own_name() {
             },
         });
     };
-    // Until the runtime says, a remote one is its host.
-    let status = |rt: &Runtime<Ui>| element(rt, "rd-stream-status").text.unwrap_or_default();
-    let mut rt = render(scenes::conversations, false);
-    assert_eq!(status(&rt), "raphie.example.ts.net");
-    rt.update(|ui, _| name(ui));
-    settle(&mut rt);
-    assert_eq!(status(&rt), "homelab");
+    // A bot's Profile says where it runs, by the runtime's name.
+    let rt = render_sized(scenes::settings_profile, false, (1280.0, 3400.0));
+    assert!(rt.find("rd-profile-runtime").is_some());
+    let text = screen_text(&rt);
+    assert!(text.contains("Where it runs"), "{text}");
+    assert!(text.contains("homelab"), "{text}");
+    assert!(
+        text.contains("The runtime this app signed in to."),
+        "{text}"
+    );
 
     let mut rt = render(scenes::onboarding, false);
     rt.update(|ui, _| name(ui));
@@ -8334,7 +8380,13 @@ fn the_last_roster_shows_offline_while_the_runtime_is_not_answering() {
     let origin = rt.state.model.origin.clone().expect("signed in");
     let bots = rt.state.model.bots.clone();
     assert!(!bots.is_empty());
-    deliver(&mut rt, Event::Bots(bots.clone()));
+    deliver(
+        &mut rt,
+        Event::Bots {
+            runtime: String::new(),
+            bots: bots.clone(),
+        },
+    );
     let kept = rt.state.rosters.bots(origin.as_str());
     assert_eq!(
         kept.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
@@ -8360,10 +8412,6 @@ fn the_last_roster_shows_offline_while_the_runtime_is_not_answering() {
             .text
             .as_deref(),
         Some("Offline")
-    );
-    assert_eq!(
-        element(&rt, "rd-stream-status").text.as_deref(),
-        Some("Not answering")
     );
 
     // Back up: the presence follows the runtime again.
@@ -8455,4 +8503,80 @@ fn the_account_page_pairs_forgets_and_pairs_again_other_runtimes() {
     assert!(rt.state.pairing_open);
     deliver(&mut rt, Event::SignedOut { notice: None });
     assert!(!rt.state.pairing_open);
+}
+
+#[test]
+fn paired_runtimes_bots_join_one_team_each_offline_on_its_own() {
+    let rt = render(scenes::team_paired, false);
+    let presence = |id: &str| {
+        element(&rt, &format!("rd-bot-{id}-status"))
+            .text
+            .unwrap_or_default()
+    };
+    // Every runtime's bots, without saying where each runs.
+    let text = screen_text(&rt);
+    assert!(
+        text.contains("Archivist") && text.contains("Scout"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("attic") && !text.contains("studio"),
+        "{text}"
+    );
+    // Only the bot whose runtime is not answering is offline.
+    assert_eq!(presence("b-scout"), "Offline");
+    assert_ne!(presence("b-archivist"), "Offline");
+    assert_ne!(presence(FIRST_BOT), "Offline");
+}
+
+#[test]
+fn a_paired_bots_profile_says_where_it_runs() {
+    let rt = render_sized(scenes::settings_profile_paired, false, (1280.0, 3400.0));
+    let text = screen_text(&rt);
+    assert!(text.contains("Where it runs"), "{text}");
+    assert!(text.contains("attic"), "{text}");
+    assert!(
+        text.contains("A paired runtime, at attic.tail1234.ts.net."),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_new_teammate_runs_where_the_owner_chooses() {
+    let mut rt = render(scenes::add_teammate_runs_on, false);
+    // Asked, starting with the open bot's runtime.
+    assert!(rt.find("rd-add-runs-on-field").is_some());
+    assert_eq!(rt.state.runs_on, "");
+    assert!(screen_text(&rt).contains("Runs on"));
+    let choices: Vec<String> = rt
+        .state
+        .runtime_choices()
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect();
+    assert_eq!(choices, ["This runtime", "attic", "studio"]);
+
+    // A segment each, and the open bot's runtime is chosen.
+    assert!(rt.find("rd-add-runs-on-here").is_some());
+    assert!(rt.find("rd-add-runs-on-runtime-studio").is_some());
+
+    // On attic, it can only start knowing what attic's bots know.
+    click(&mut rt, "rd-add-runs-on-runtime-attic");
+    assert_eq!(rt.state.runs_on, "runtime-attic");
+    assert_eq!(rt.state.profile.owner_from.as_deref(), Some("b-archivist"));
+    rt.update(|ui, _| {
+        ui.model.apply(Event::PersonalityPresets(Vec::new()));
+        ui.adding_work = true;
+    });
+    settle(&mut rt);
+    click(&mut rt, "rd-add-create");
+    let Some(Command::CreateBot { bot, runtime }) = rt.state.sent.last().cloned() else {
+        panic!("created: {:?}", rt.state.sent.last());
+    };
+    assert_eq!(runtime, "runtime-attic");
+    assert_eq!(bot.owner_from.as_deref(), Some("b-archivist"));
+
+    // With no paired runtime there is nothing to ask.
+    let rt = render(scenes::settings_new_bot, false);
+    assert!(rt.find("rd-add-runs-on-field").is_none());
 }

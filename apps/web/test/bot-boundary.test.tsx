@@ -36,9 +36,9 @@ async function render(items: BotProfile[] | Error) {
   if (items instanceof Error)
     backend.queries
       .getQueryCache()
-      .build(backend.queries, { queryKey: ["bots"] })
+      .build(backend.queries, { queryKey: ["bots", ""] })
       .setState({ status: "error", error: items, errorUpdateCount: 1 });
-  else backend.queries.setQueryData(["bots"], { items });
+  else backend.queries.setQueryData(["bots", ""], { items });
   const routeTree = createRootRoute({
     component: () => (
       <BotBoundary workspace={backend}>

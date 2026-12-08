@@ -130,7 +130,7 @@ pub fn account(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
     )
 }
 
-/// What this runtime is called beside its bots, and renaming it (the web's
+/// What this runtime is called on its bots' Profiles, and renaming it (the web's
 /// `runtime-name.tsx`).
 fn runtime_name(s: &Ui, t: &Theme) -> El {
     let row = match s.saved_runtime_name() {
@@ -147,7 +147,7 @@ fn runtime_name(s: &Ui, t: &Theme) -> El {
     group(
         t,
         "This runtime",
-        "Every app paired with this runtime shows its name beside its bots, so you can tell where each bot runs.",
+        "Each bot's Profile names the runtime it runs on, in every client paired with this one.",
         vec![row.key("rd-account-runtime-name")],
     )
 }

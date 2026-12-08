@@ -7,10 +7,8 @@
 //! mode) and `teammate-steps.tsx`, and the `.onboarding-field` rules in
 //! `bot-workspace.css`.
 
-use raphie_core::contracts::BotProfile;
 use rune::color::hex;
-use rune::{Color, El, Tx, col, el, row, text};
-use rune_kit::{Select, SelectAppearance};
+use rune::{Color, El, Tx, col, el, icon, row, text};
 
 use super::Look;
 use super::onboarding::{card, flow, heading, lede};
@@ -18,7 +16,7 @@ use crate::avatar::{PALETTE_NAMES, bot_avatar, tone_of};
 use crate::icons;
 use crate::state::Ui;
 use crate::theme::{Theme, font};
-use crate::widgets::{Field, Kind, Size, button, icon_button, pressable, text_field};
+use crate::widgets::{Field, Kind, Size, button, icon_button, one_line, pressable, text_field};
 
 const STEPS: [&str; 3] = ["Meet your new teammate", "How they work", "A way to think"];
 
@@ -29,6 +27,8 @@ pub(super) struct MeetCopy<'a> {
     pub lede: &'static str,
     /// The prefix of the step's element keys.
     pub keys: &'static str,
+    /// Where the teammate will run, when there is a choice.
+    pub place: Option<El>,
 }
 
 /// "Nothing": the new teammate starts knowing nothing of the owner.
@@ -37,7 +37,7 @@ const KNOWS_NOTHING: &str = "Nothing";
 /// The copy field's label.
 const KNOWS_LABEL: &str = "Start with what another bot knows about you";
 
-pub fn add_teammate(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
+pub fn add_teammate(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
     let close = pressable(
         icon_button(t, &icons::X, 16.0, "Close").key("rd-add-close"),
@@ -69,7 +69,7 @@ pub fn add_teammate(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
             !creating,
             |s: &mut Ui| s.save_profile(),
         );
-        let knows = knows(s, look, overlays);
+        let knows = knows(s, look);
         (1, work_step(s, look, "new-bot", knows, back, create))
     } else {
         let cancel = pressable(
@@ -89,6 +89,7 @@ pub fn add_teammate(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
             heading: "Meet your new teammate",
             lede: "Give them a name, a colour and something to look after.",
             keys: "rd-add",
+            place: runs_on(s, look),
         };
         (0, meet_step(s, look, copy, cancel, next))
     };
@@ -191,7 +192,8 @@ pub(super) fn meet_step(
                                 .wrap(),
                         ),
                 )
-                .child(swatches),
+                .child(swatches)
+                .children(copy.place),
         )
         .child(actions(
             left,
@@ -205,42 +207,52 @@ pub(super) fn meet_step(
 }
 
 /// "Start with what another bot knows about you": the bot whose owner
-/// profile a new
-/// teammate starts with, copied once, or nothing. Shown only while other
-/// bots exist; the first one is chosen until the owner picks another.
-fn knows(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> Option<El> {
-    if s.model.bots.is_empty() {
+/// profile a new teammate starts with, copied once, or nothing, as faces
+/// to pick from like the colour swatches (the web's `.onboarding-knows`).
+/// Shown only while other bots run where the new one will; the first one
+/// is chosen until the owner picks another.
+fn knows(s: &Ui, look: &Look) -> Option<El> {
+    // Only a bot on the same runtime can lend what it knows.
+    let bots = s.model.bots_of(&s.runs_on);
+    if bots.is_empty() {
         return None;
     }
     let t = &look.theme;
-    // The handler outlives this frame, so it owns its copy of the choices.
-    let choices = owner_from_choices(&s.model.bots);
-    let names: Vec<&str> = choices.iter().map(|(_, label)| label.as_str()).collect();
-    // Found by the bot's id, never by its name.
-    let current = choices
-        .iter()
-        .find(|(id, _)| *id == s.profile.owner_from)
-        .map_or(KNOWS_NOTHING, |(_, label)| label.as_str());
-    // As wide as the card, which a narrow window makes narrower.
-    let width = (s.workspace_width - 48.0).clamp(220.0, 440.0);
-    let select = Select::new("rd-teammate-owner-from", &names)
+    let disabled = s.model.creating_bot;
+    // A blank face: the muted circle "Add bot" wears, with a cross.
+    let nothing = row()
+        .size(36.0, 36.0)
+        .center()
+        .radius(18.0)
+        .fill(t.muted)
+        .child(icon(&icons::X, 15.0).color(t.muted_foreground));
+    let mut faces = row()
+        .key("rd-teammate-owner-from")
+        .role("radiogroup")
         .label(KNOWS_LABEL)
-        .appearance(SelectAppearance::Field)
-        .width(width)
-        .current(Some(current))
-        .open(s.choosing_owner_from)
-        .disabled(s.model.creating_bot)
-        .on_toggle(|s: &mut Ui| s.choosing_owner_from = !s.choosing_owner_from)
-        .on_close(|s: &mut Ui| s.choosing_owner_from = false)
-        .on_choose(move |s: &mut Ui, chosen: &str, _: &mut Tx| {
-            // Each option's text is unique (see `owner_from_choices`), so
-            // it names one bot id, or none.
-            if let Some((id, _)) = choices.iter().find(|(_, label)| label == chosen) {
-                s.profile.owner_from = id.clone();
-            }
-            s.choosing_owner_from = false;
-        })
-        .build(&look.kit, overlays);
+        .w_full()
+        .flex_wrap()
+        .gap(10.0)
+        .child(knows_face(
+            t,
+            "rd-teammate-owner-from-none",
+            KNOWS_NOTHING,
+            nothing,
+            s.profile.owner_from.is_none(),
+            disabled,
+            None,
+        ));
+    for bot in &bots {
+        faces = faces.child(knows_face(
+            t,
+            &format!("rd-teammate-owner-from-{}", bot.id),
+            &bot.name,
+            bot_avatar(&bot.id, look.tones.of(&bot.id), 36.0),
+            s.profile.owner_from.as_deref() == Some(bot.id.as_str()),
+            disabled,
+            Some(bot.id.clone()),
+        ));
+    }
     Some(
         col()
             .key("rd-teammate-owner-from-field")
@@ -248,7 +260,7 @@ fn knows(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> Option<El> {
             .mt(8.0)
             .gap(6.0)
             .child(field_label(t, KNOWS_LABEL))
-            .child(select)
+            .child(faces)
             .child(
                 text("Your name, time zone and a few lines about you, copied once. Each bot keeps its own from then on.")
                     .font(font(12.0, 400.0))
@@ -258,21 +270,120 @@ fn knows(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> Option<El> {
     )
 }
 
-/// The copy choices as `(bot id, option text)`: "Nothing" first, then
-/// each bot by name, as the web lists them by id. The kit's `Select` hands
-/// back only an option's text, so text that repeats an earlier option's,
-/// such as a bot named "Nothing", gets zero-width spaces after it: it reads
-/// the same and still picks its own bot.
-pub(crate) fn owner_from_choices(bots: &[BotProfile]) -> Vec<(Option<String>, String)> {
-    let mut choices: Vec<(Option<String>, String)> = vec![(None, KNOWS_NOTHING.to_owned())];
-    for bot in bots {
-        let mut label = bot.name.clone();
-        while choices.iter().any(|(_, taken)| *taken == label) {
-            label.push('\u{200B}');
-        }
-        choices.push((Some(bot.id.clone()), label));
+/// One choice of what a new teammate starts knowing: a face with its name
+/// under it, ringed when chosen. `from` is the bot to copy from, or `None`
+/// for nothing.
+fn knows_face(
+    t: &Theme,
+    key: &str,
+    name: &str,
+    face: El,
+    on: bool,
+    disabled: bool,
+    from: Option<String>,
+) -> El {
+    // A circle round the face, so the ring is round like a swatch's.
+    let mut face = row()
+        .size(36.0, 36.0)
+        .center()
+        .radius(18.0)
+        .a11y_hidden()
+        .child(face);
+    if on {
+        face = face.outline(2.0, 2.0, t.foreground);
     }
-    choices
+    let pick = col()
+        .key(key.to_owned())
+        .role("radio")
+        .label(name.to_owned())
+        .checked(on)
+        .w(64.0)
+        .py(4.0)
+        .gap(6.0)
+        .items_center()
+        .radius(10.0)
+        .focus_ring(2.0, 2.0, t.accent)
+        .child(face)
+        .child(one_line(
+            name.to_owned(),
+            font(12.0, if on { 600.0 } else { 400.0 }),
+            if on { t.foreground } else { t.muted_foreground },
+        ));
+    pressable(pick, !disabled, move |s: &mut Ui| {
+        s.profile.owner_from = from.clone();
+    })
+}
+
+/// "Runs on": the runtime a new teammate is created on, shown only when
+/// this app is paired with another. Starts as the open bot's runtime, as
+/// the web's does. A segmented control for a few runtimes, pills past
+/// three (the web's `.onboarding-runs-on`).
+fn runs_on(s: &Ui, look: &Look) -> Option<El> {
+    let choices = s.runtime_choices();
+    if choices.len() < 2 {
+        return None;
+    }
+    let t = &look.theme;
+    let many = choices.len() > 3;
+    let disabled = s.model.creating_bot;
+    let mut group = row()
+        .key("rd-add-runs-on")
+        .role("radiogroup")
+        .label("Runs on")
+        .w_full();
+    group = if many {
+        group.flex_wrap().gap(6.0)
+    } else {
+        group.gap(2.0).padding(3.0).radius(10.0).fill(t.muted)
+    };
+    for (runtime, name) in choices {
+        let on = runtime == s.runs_on;
+        let ink = match (many, on) {
+            (true, true) => t.background,
+            (_, true) => t.foreground,
+            _ => t.muted_foreground,
+        };
+        let mut item = row()
+            .key(format!(
+                "rd-add-runs-on-{}",
+                if runtime.is_empty() { "here" } else { &runtime }
+            ))
+            .role("radio")
+            .label(name.clone())
+            .checked(on)
+            .min_w(0.0)
+            .gap(6.0)
+            .center()
+            .focus_ring(2.0, 2.0, t.accent)
+            .child(icon(&icons::SERVER, 13.0).color(ink).a11y_hidden())
+            .child(one_line(name, font(12.5, if on { 500.0 } else { 400.0 }), ink).shrink());
+        item = if many {
+            item.px(12.0)
+                .py(5.0)
+                .radius(999.0)
+                .border(1.0, if on { t.foreground } else { t.border })
+                .fill(if on { t.foreground } else { t.card })
+        } else {
+            let item = item.grow(1.0).px(10.0).py(6.0).radius(8.0);
+            if on {
+                item.fill(t.background).shadow(1.0, 2.0, t.shadow[0].color)
+            } else {
+                item
+            }
+        };
+        group = group.child(pressable(item, !disabled, move |s: &mut Ui| {
+            s.choose_runs_on(runtime.clone());
+        }));
+    }
+    Some(
+        col()
+            .key("rd-add-runs-on-field")
+            .w_full()
+            .mt(8.0)
+            .gap(6.0)
+            .child(field_label(t, "Runs on"))
+            .child(group),
+    )
 }
 
 /// How a teammate works: a built-in personality to start from, and for a
