@@ -201,7 +201,8 @@ _Avoid_: Stopped or disabled, which are the owner's choices.
 
 **Client**: An application through which the owner interacts with Raphie, such as
 the web workspace, a desktop application, or a CLI. A client may be paired with
-several runtimes and shows every bot of each, labelled with where it runs.
+several runtimes and lists every bot of each in one team; a bot's own page says
+where it runs.
 
 **Channel binding**: The association between an external messaging chat and a
 bot's chat: a private chat joins the owner's chat with that bot, and a group

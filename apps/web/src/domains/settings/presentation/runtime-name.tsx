@@ -12,7 +12,7 @@ export function RuntimeName() {
   return (
     <Group
       title="This runtime"
-      note="Every app paired with this runtime shows its name beside its bots, so you can tell where each bot runs."
+      note="Each bot’s Profile names the runtime it runs on, in every client paired with this one."
     >
       {runtime.name === undefined ? (
         <Row

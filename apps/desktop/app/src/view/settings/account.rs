@@ -147,7 +147,7 @@ fn runtime_name(s: &Ui, t: &Theme) -> El {
     group(
         t,
         "This runtime",
-        "Every app paired with this runtime shows its name beside its bots, so you can tell where each bot runs.",
+        "Each bot's Profile names the runtime it runs on, in every client paired with this one.",
         vec![row.key("rd-account-runtime-name")],
     )
 }
