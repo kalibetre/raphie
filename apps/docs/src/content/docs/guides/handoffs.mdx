@@ -9,7 +9,7 @@ import { Sequence } from "~/components/diagram";
 
 Any bot can hand a task to any other of your bots. The other bot works on the task in its own session, and its result comes back to the conversation the task came from as a new turn. The first bot then tells you what came back.
 
-There is nothing to turn on: once you have a second bot, every bot is offered the handoff tools.
+There is nothing to turn on: once you have a second bot, every bot is offered the handoff tools. To hand tasks to a bot on another of your machines, turn on a [handoff link](#hand-off-to-another-runtime) first.
 
 A bot is told each other bot's description, whether it can [search the web](/guides/web-search/) and its connected MCP tools, so it hands work only to a bot that can do it. When no bot can do a task, the bot says what is missing instead of handing it off. Give each bot a description that says what it is for.
 
@@ -74,6 +74,28 @@ The other bot's reply returns as written, up to 32,000 characters. A longer repl
 
 Handoffs are durable. A task survives a restart of either bot: the other bot's turn recovers like any other turn, and the first bot keeps waiting for it, checking every 2 seconds. Delivering a brief or a result is tried four times in all, waiting 1, 2 and 4 seconds between attempts; each attempt reuses the same event ID, so the receiving bot admits one turn.
 
+## Hand off to another runtime
+
+A bot can hand a task to a bot on another of your [runtimes](/guides/runtimes/), such as from your laptop to your home lab, once you turn on a **handoff link** to that runtime. It works like any other handoff: the task runs there, the result comes back here, and the same rules apply.
+
+1. [Pair](/guides/runtimes/#pair-a-runtime) the other runtime from a client on this machine: the web workspace this runtime serves, or the desktop app on the same computer.
+2. Open **Settings → Account → Handoffs between runtimes** and turn on **Hand tasks to** that runtime.
+
+Your bots here are then told about the other runtime's bots, each named with its runtime, as in "Research (homelab)". A link goes one way: for that runtime's bots to hand tasks to yours, turn it on from a client of that runtime too.
+
+The link uses the address you paired through, so that address must work from this machine as well. An address that works only through an SSH tunnel from your laptop doesn't.
+
+| What                               | Effect                                                                                                                                                                              |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bots offered                       | The other runtime's bots, as it last listed them, refreshed every minute while it answers.                                                                                          |
+| Two bots with one name             | The bot names one with its runtime, as listed.                                                                                                                                      |
+| The other runtime can't be reached | The task waits until it is back, trying again after a growing wait of up to a minute, for as long as it takes. Its card says it can't reach that runtime; **Cancel** stops waiting. |
+| Approvals                          | Asked on the runtime doing the task: open its bot from a client paired with it.                                                                                                     |
+| **View in** and **Open**           | Open the other runtime's bot when this client is paired with it.                                                                                                                    |
+| Turning it off                     | Switch it off here, **Remove** it on the other runtime under **Handoffs between runtimes**, or forget the pairing. A handoff already running then fails.                            |
+
+Each runtime lists the runtimes that can hand its bots tasks under **Handoffs between runtimes**, with when each was last in touch.
+
 ## Limits
 
 | Limit                                     | Value                                                                               |
@@ -84,6 +106,7 @@ Handoffs are durable. A task survives a restart of either bot: the other bot's t
 | Result                                    | 32,000 characters                                                                   |
 | Where results appear                      | The web workspace and the desktop app, and the chat you last wrote from (see below) |
 | Tasks handed on from a handed-off session | None                                                                                |
+| Waiting for another runtime               | No limit; cancel the task to stop                                                   |
 
 ## Related
 

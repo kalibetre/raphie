@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Handoffs between runtimes go through one-way handoff links
@@ -18,8 +18,8 @@ A **handoff link** lets one runtime's bots hand tasks to another runtime's bots.
 
   It can't read a chat, change a setting or approve a tool. A device token isn't reused, because it carries the owner's full access to every bot.
 
-- **Links are made from a client paired with both runtimes.** Next to each paired runtime in **Settings → Account → Other runtimes**, the owner turns on **Let my bots here hand work to its bots**. The client asks that runtime for a link token and gives it, with the address it paired through, to the runtime it comes from: the runtime its web host serves, or for the desktop app the runtime on the same machine. That address already works from that machine. The other direction is turned on from a client of the other runtime.
-- **Either side ends a link.** The receiving runtime lists the runtimes that may hand its bots work, and revoking one turns its token away at once. Unpairing does the same. The sending runtime drops a link the moment it's refused.
+- **Links are made from a client paired with both runtimes.** For each paired runtime, under **Settings → Account → Handoffs between runtimes**, the owner turns on **Hand tasks to** it. The client asks that runtime for a link token and gives it, with the address it paired through, to the runtime it comes from: the runtime its web host serves, or for the desktop app the runtime on the same machine. That address already works from that machine. The other direction is turned on from a client of the other runtime.
+- **Either side ends a link.** The receiving runtime lists the runtimes that may hand its bots work, and revoking one turns its token away at once. Unpairing does the same. The sending runtime stops offering a link's bots the moment it's refused, and shows it as refused until the owner turns it off.
 - **The sending runtime keeps a copy of the other runtime's bot list.** It refreshes the copy through the link while it can, so a bot is told about the other runtime's bots, with each runtime's name, even while that runtime is down. If two bots share a name, the tool takes `Name (runtime)`.
 - **A handoff to an unreachable runtime waits.** While the other runtime can't be reached, or answers that it's busy, delivering and polling keep retrying, with the wait growing to one minute, and with no limit on attempts. The card shows **Waiting for** that runtime's name. The handoff still fails at once when the bot is gone or the link is refused. Cancelling a waiting handoff ends it on the sender's side, and stops the other bot's turn if it's already running.
 - **A handoff records where the other bot runs.** The handoff, the turn that carries it, and the session it opens name the other bot's runtime as well as the bot. Clients use that to open **View in** on the right runtime, and they show the runtime name next to the bot whenever it differs from the bot you're looking at.

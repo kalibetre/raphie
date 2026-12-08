@@ -13,7 +13,7 @@ Each Raphie machine is a **runtime** that runs its own bots. Pair the web worksp
 
 ## How it fits together
 
-Runtimes never talk to each other. The client does the pairing: the desktop app pairs with each runtime itself, and the web workspace pairs through the web host that serves it, so the browser keeps one address and one sign-in.
+Runtimes don't talk to each other, except to hand tasks along a [handoff link](/guides/handoffs/#hand-off-to-another-runtime) you turn on. The client does the pairing: the desktop app pairs with each runtime itself, and the web workspace pairs through the web host that serves it, so the browser keeps one address and one sign-in.
 
 <Flow caption="The browser reaches homelab's bots through laptop's web host, which is paired with homelab as one of its devices.">
   <Box title="Browser" tone="person" />
@@ -78,12 +78,12 @@ An offline bot's own work stops with its machine. A bot on a sleeping laptop doe
 
 ## Limits
 
-| What                                                               | Works between runtimes?                   |
-| ------------------------------------------------------------------ | ----------------------------------------- |
-| [Handoffs](/guides/handoffs/)                                      | No, only between bots on the same runtime |
-| Copying what a bot knows about you into a new bot                  | No, only from a bot on the same runtime   |
-| Telegram and Slack: refusing a bot or app another bot already uses | No, each runtime checks only its own bots |
-| Moving a bot to another runtime                                    | No                                        |
+| What                                                               | Works between runtimes?                                                               |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| [Handoffs](/guides/handoffs/)                                      | Yes, once you turn on a [handoff link](/guides/handoffs/#hand-off-to-another-runtime) |
+| Copying what a bot knows about you into a new bot                  | No, only from a bot on the same runtime                                               |
+| Telegram and Slack: refusing a bot or app another bot already uses | No, each runtime checks only its own bots                                             |
+| Moving a bot to another runtime                                    | No                                                                                    |
 
 Connect each Telegram bot or Slack app to one bot on one runtime: two runtimes using the same one would compete for its messages.
 
