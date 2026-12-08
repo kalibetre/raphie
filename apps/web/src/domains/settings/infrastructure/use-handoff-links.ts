@@ -24,12 +24,27 @@ export function useHandoffLinks() {
   const refresh = () => client.invalidateQueries({ queryKey: LINKS });
   const link = useMutation(
     {
-      mutationFn: ({ runtime, on }: { runtime: string; on: boolean }) =>
-        backend.api<HandoffLink | null>(
-          `/api/web/paired-runtimes/${encodeURIComponent(runtime)}/handoff-link`,
-          {},
-          on ? "POST" : "DELETE",
-        ),
+      mutationFn: ({
+        runtime,
+        on,
+        unpaired,
+      }: {
+        runtime: string;
+        on: boolean;
+        /** A link to a runtime this host isn't paired with: dropped here. */
+        unpaired?: string;
+      }) =>
+        unpaired && !on
+          ? backend.api<null>(
+              `/api/runtime/handoff-links/${encodeURIComponent(unpaired)}`,
+              {},
+              "DELETE",
+            )
+          : backend.api<HandoffLink | null>(
+              `/api/web/paired-runtimes/${encodeURIComponent(runtime)}/handoff-link`,
+              {},
+              on ? "POST" : "DELETE",
+            ),
       onSettled: refresh,
     },
     client,

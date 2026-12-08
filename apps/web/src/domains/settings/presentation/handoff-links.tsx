@@ -44,7 +44,13 @@ export function HandoffLinks() {
                 (!row.link && !row.runtime.paired)
               }
               onCheckedChange={(on) =>
-                links.link.mutate({ runtime: row.runtime.id, on })
+                links.link.mutate({
+                  runtime: row.runtime.id,
+                  on,
+                  ...(row.runtime.paired === undefined && row.link
+                    ? { unpaired: row.link.id }
+                    : {}),
+                })
               }
             />
           </Row>

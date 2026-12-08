@@ -6,19 +6,30 @@ import type {
 
 /** One paired runtime as the handoffs settings show it: whether this runtime's bots may hand it tasks. */
 export type LinkRow = {
-  runtime: PairedRuntimeView;
+  /** `paired` is absent for a runtime this web host isn't paired with. */
+  runtime: Pick<PairedRuntimeView, "id" | "name"> & { paired?: boolean };
   link?: HandoffLink;
 };
 
-/** Every paired runtime with the link this runtime holds to it, if any. */
+/**
+ * Every paired runtime with the link this runtime holds to it, if any, then
+ * links to runtimes this web host isn't paired with, which can only be
+ * turned off here.
+ */
 export const linkRows = (
   runtimes: readonly PairedRuntimeView[],
   links: readonly HandoffLink[],
-): LinkRow[] =>
-  runtimes.map((runtime) => ({
+): LinkRow[] => [
+  ...runtimes.map((runtime) => ({
     runtime,
     link: links.find((link) => link.runtime.id === runtime.id),
-  }));
+  })),
+  ...links
+    .filter(
+      (link) => !runtimes.some((runtime) => runtime.id === link.runtime.id),
+    )
+    .map((link) => ({ runtime: link.runtime, link })),
+];
 
 /** What a link's row says under the runtime's name. */
 export function linkStatus({ runtime, link }: LinkRow) {

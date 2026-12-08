@@ -189,6 +189,7 @@ function RequestCard({
           <Button
             size="sm"
             variant="outline"
+            disabled={!reaches(handoff.to.runtime)}
             onClick={() =>
               void open(handoff.to.id, handoff.toSessionId, handoff.to.runtime)
             }

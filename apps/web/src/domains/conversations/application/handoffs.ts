@@ -22,14 +22,15 @@ export type DelegateGroup = {
 export function delegateGroups(open: readonly Handoff[]): DelegateGroup[] {
   const groups = new Map<string, DelegateGroup>();
   for (const handoff of open) {
-    const group = groups.get(handoff.to.id) ?? {
+    const key = `${handoff.to.runtime?.id ?? ""}/${handoff.to.id}`;
+    const group = groups.get(key) ?? {
       bot: handoff.to,
       handoffs: [],
       waiting: false,
     };
     group.handoffs.push(handoff);
     group.waiting ||= !!handoff.waiting;
-    groups.set(handoff.to.id, group);
+    groups.set(key, group);
   }
   return [...groups.values()].sort(
     (a, b) => Number(b.waiting) - Number(a.waiting),
@@ -44,10 +45,10 @@ export function delegateLabel(groups: readonly DelegateGroup[]) {
     const others = groups
       .flatMap((group) => group.handoffs)
       .filter((handoff) => !handoff.waiting).length;
-    return `${waiting.bot.name} needs you${others ? ` · ${others} more working` : ""}`;
+    return `${botLabel(waiting.bot)} needs you${others ? ` · ${others} more working` : ""}`;
   }
   if (groups.length === 1)
-    return `${groups[0]!.bot.name} is on it${tasks > 1 ? ` · ${tasks} tasks` : ""}`;
+    return `${botLabel(groups[0]!.bot)} is on it${tasks > 1 ? ` · ${tasks} tasks` : ""}`;
   return `${groups.length} bots on it · ${tasks} tasks`;
 }
 

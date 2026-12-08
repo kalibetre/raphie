@@ -68,6 +68,18 @@ test("the composer names who needs the owner first, then who is working", () => 
   ).toBe("2 bots on it · 2 tasks");
 });
 
+test("a bot on another runtime is named with its runtime", () => {
+  const remote = handoff("a", "research", { waiting: true });
+  const groups = delegateGroups([
+    { ...remote, to: { ...remote.to, runtime: { id: "r2", name: "homelab" } } },
+    handoff("b", "research"),
+  ]);
+  expect(groups).toHaveLength(2);
+  expect(delegateLabel(groups)).toBe(
+    "Research (homelab) needs you · 1 more working",
+  );
+});
+
 test("each brief's card belongs under the turn that sent it", () => {
   const followed = handoff("a", "research", {
     requests: [

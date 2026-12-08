@@ -54,7 +54,7 @@ export function HandoffDelegates({
         <span className="handoff-orbits">
           {groups.slice(0, SHOWN).map((group, index) => (
             <span
-              key={group.bot.id}
+              key={`${group.bot.runtime?.id ?? ""}/${group.bot.id}`}
               className="handoff-orbit"
               data-waiting={group.waiting || undefined}
               style={
@@ -84,7 +84,10 @@ export function HandoffDelegates({
           Handed off from this conversation
         </p>
         {groups.map((group) => (
-          <section key={group.bot.id} className="handoff-popover-group">
+          <section
+            key={`${group.bot.runtime?.id ?? ""}/${group.bot.id}`}
+            className="handoff-popover-group"
+          >
             <h3>
               <BotAvatar id={group.bot.id} />
               {botLabel(group.bot)}
