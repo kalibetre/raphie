@@ -226,6 +226,11 @@
   .roster-presence.working {
     background: var(--info, #4a6fa5);
   }
+  /* Its runtime does not answer: an empty ring, not a state. */
+  .roster-presence.offline {
+    background: var(--sidebar);
+    box-shadow: inset 0 0 0 1.5px var(--muted-foreground);
+  }
   .roster-add {
     color: var(--muted-foreground);
   }
@@ -310,6 +315,13 @@
     font-size: 12px;
     color: var(--muted-foreground);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The status is a flex row, so its text needs a box of its own to end in
+     an ellipsis. */
+  .roster-footer .runtime-status-text {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }

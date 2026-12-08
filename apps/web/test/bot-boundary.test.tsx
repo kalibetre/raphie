@@ -31,9 +31,14 @@ const bot: BotProfile = {
   updatedAt: 1,
 };
 
-async function render(items: BotProfile[]) {
+async function render(items: BotProfile[] | Error) {
   const backend = new BackendWorkspace("http://127.0.0.1:4317");
-  backend.queries.setQueryData(["bots"], { items });
+  if (items instanceof Error)
+    backend.queries
+      .getQueryCache()
+      .build(backend.queries, { queryKey: ["bots"] })
+      .setState({ status: "error", error: items, errorUpdateCount: 1 });
+  else backend.queries.setQueryData(["bots"], { items });
   const routeTree = createRootRoute({
     component: () => (
       <BotBoundary workspace={backend}>
@@ -75,4 +80,33 @@ test("with a bot, the workspace opens on it", async () => {
   const html = await render([bot]);
   assert.match(html, /The workspace/);
   assert.doesNotMatch(html, /Welcome to raphie/);
+});
+
+/** Renders with this browser holding `copy` for the fixture runtime. */
+async function renderWithCopy(copy: string | undefined) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: () => copy ?? null, setItem: () => {} },
+  });
+  try {
+    return await render(new Error("The runtime is unavailable."));
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+}
+
+test("while the runtime does not answer, the workspace opens on the bots it last listed", async () => {
+  const copy = JSON.stringify({
+    bots: [{ id: bot.id, name: bot.name, description: "" }],
+  });
+  assert.match(await renderWithCopy(copy), /The workspace/);
+
+  // With nothing kept, it says so, and an empty copy never starts onboarding.
+  for (const kept of [undefined, JSON.stringify({ bots: [] })]) {
+    const html = await renderWithCopy(kept);
+    assert.match(html, /Could not load your bots/);
+    assert.doesNotMatch(html, /Welcome to raphie/);
+  }
 });

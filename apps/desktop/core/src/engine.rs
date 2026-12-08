@@ -604,6 +604,7 @@ impl Client {
             sessions_stream: None,
             session_stream: None,
             reach: None,
+            bots_missing: Default::default(),
         };
         runtime.spawn(engine.run(commands));
         Client {
@@ -650,6 +651,9 @@ enum Input {
     },
     /// A request came back 401: the token is no longer valid.
     Expired,
+    /// The runtime answers again after signing in found it out of reach:
+    /// list its bots, as signing in would have.
+    LoadBots,
 }
 
 /// Sends events to the UI and wakes it. Cloned into every task.
@@ -720,6 +724,9 @@ struct Engine {
     session_stream: Option<Task>,
     /// Checks, while signed in, that Raphie still answers.
     reach: Option<Task>,
+    /// Signing in could not list the bots because the runtime was out of
+    /// reach; the reach check lists them once it answers.
+    bots_missing: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Engine {
@@ -746,6 +753,7 @@ impl Engine {
                     }
                     self.emit.emit(Event::BotDeleted { bot_id });
                 }
+                Input::LoadBots => self.load_bots(),
                 Input::Expired => {
                     if let Some(api) = self.api.take() {
                         self.sign_out(api.origin().clone(), Some(signed_out_notice()));
@@ -1044,12 +1052,23 @@ impl Engine {
                 emit.emit(Event::Account(account));
             }
         });
+        self.load_bots();
+    }
+
+    /// Lists the signed-in runtime's bots, then selects the first through
+    /// the inbox so the selection happens on the engine loop like any
+    /// other. A runtime that does not answer is reported as such, and its
+    /// bots are listed once it answers again.
+    fn load_bots(&mut self) {
+        let Some(api) = self.api.clone() else {
+            return;
+        };
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
-        // Load the bots, then select the first one through the inbox so the
-        // selection happens on the engine loop like any other.
+        let missing = self.bots_missing.clone();
         tokio::spawn(async move {
-            match api.bots().await {
+            let answer = api.bots().await;
+            match answer {
                 Ok(bots) => {
                     let first = first_bot(&bots);
                     emit.emit(Event::Bots(bots));
@@ -1060,7 +1079,15 @@ impl Engine {
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }
-                Err(error) => emit.emit(Event::Problem(error.to_string())),
+                Err(error) => match reach_of::<()>(&Err(error.clone())) {
+                    // Out of reach: the bots it listed last show, offline,
+                    // until the reach check finds it back.
+                    Some(reach) if reach != Reach::Up => {
+                        missing.store(true, std::sync::atomic::Ordering::SeqCst);
+                        emit.emit(Event::Reach(reach));
+                    }
+                    _ => emit.emit(Event::Problem(error.to_string())),
+                },
             }
         });
     }
@@ -1099,6 +1126,7 @@ impl Engine {
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         let every = self.config.reach_every;
+        let missing = self.bots_missing.clone();
         self.reach = Some(Task::spawn(async move {
             let mut last = Reach::Up;
             // The name sign-in fetched; a rename anywhere shows up here.
@@ -1118,6 +1146,14 @@ impl Engine {
                         origin: api.origin().clone(),
                         info,
                     });
+                }
+                // Signing in found it out of reach: back now, its bots load.
+                // This check never saw it down, so it says so itself.
+                if reach == Reach::Up && missing.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    let _ = inbox.send(Input::LoadBots);
+                    if last == Reach::Up {
+                        emit.emit(Event::Reach(Reach::Up));
+                    }
                 }
                 if reach != last {
                     // Back after a stop: perhaps updated meanwhile.

@@ -59,6 +59,8 @@ Read state is shared through the runtime: whatever any client has read counts as
 
 A runtime is named after its machine, such as `homelab`, so you can tell where each bot runs. Change the name in **Settings → Account → This runtime**. It belongs to the runtime, so every client paired with it shows the new name: at once in the client you renamed it from, and within half a minute in the others. A machine known only by its address, such as `192.168.1.20`, starts with the whole address.
 
+Each client keeps the last list of bots a runtime gave it: the browser in its own storage, the desktop app in `rosters.json` beside its settings. While the runtime is not answering, its bots still show, marked **Offline**, and the bottom of the sidebar says **Not answering**. Their requests and replies wait until it answers again, when the list is fetched afresh. Only the bots' names, descriptions and colours are kept, never conversations.
+
 Recovering a lost admin password is not done from any client: run `raphie auth recover` on the Raphie machine. See [authentication](/operate/authentication/).
 
 Discord and [Slack](/guides/slack/) behave like Telegram here: text conversations and approvals, configured under **Channels**.

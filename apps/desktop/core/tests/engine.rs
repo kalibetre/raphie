@@ -2745,3 +2745,29 @@ fn a_rename_answered_after_leaving_that_runtime_is_ignored() {
     );
     assert!(!driver.model.renaming_runtime);
 }
+
+#[test]
+fn a_runtime_out_of_reach_at_sign_in_is_said_at_once_and_its_bots_load_when_it_is_back() {
+    let host = FakeHost::start();
+    host.with(|h| h.runtime_down = true);
+    let config = EngineConfig {
+        reach_every: std::time::Duration::from_millis(20),
+        ..support::fast_config()
+    };
+    let mut driver = Driver::with_config(Arc::new(MemoryStore::new()), config);
+    driver.send(Command::Connect {
+        origin: host.origin.clone(),
+    });
+    // Said by the failed list itself, not a later check, and no problem
+    // banner on top.
+    driver.until("reported down", |m, _| {
+        matches!(m.reach, Reach::RuntimeDown(_))
+    });
+    assert!(driver.model.notice.is_none(), "{:?}", driver.model.notice);
+    assert!(!driver.model.bots_loaded);
+
+    host.with(|h| h.runtime_down = false);
+    driver.until("its bots, and the first chosen", |m, _| {
+        m.reach.is_up() && m.bots_loaded && m.bot_id.is_some()
+    });
+}

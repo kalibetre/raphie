@@ -123,6 +123,7 @@ pub const SCENES: &[Scene] = &[
     ("nightly-build-narrow", nightly_build_narrow),
     ("roster-rail", roster_rail),
     ("runtime-named", runtime_named),
+    ("runtime-down", runtime_down),
     ("settings-about-nightly", settings_about_nightly),
     ("settings-profile", settings_profile),
     ("settings-profile-only-bot", settings_profile_only_bot),
@@ -448,6 +449,14 @@ pub fn runtime_named(ui: &mut Ui) {
             name: Some("homelab".into()),
         },
     });
+}
+
+/// The runtime stopped answering: its bots, as last listed, show offline.
+pub fn runtime_down(ui: &mut Ui) {
+    conversations(ui);
+    ui.model.apply(Event::Reach(Reach::RuntimeDown(
+        "The runtime is unavailable. Please retry.".into(),
+    )));
 }
 
 /// Settings → About in a nightly release.

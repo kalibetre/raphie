@@ -1684,6 +1684,13 @@ async fn bots(State(fake): State<Fake>, headers: HeaderMap) -> Response {
     if let Some(denied) = refuse(&fake, &headers) {
         return denied;
     }
+    if fake.host.lock().unwrap().runtime_down {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "The runtime is unavailable. Please retry." })),
+        )
+            .into_response();
+    }
     Json(json!({ "items": bot_list(&fake.host.lock().unwrap()) })).into_response()
 }
 

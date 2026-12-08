@@ -32,6 +32,7 @@ use raphie_core::model_library::{self, ModelFilter, PickerFilter};
 use raphie_core::origin::Origin;
 use raphie_core::projections::tool_steps;
 use raphie_core::replies::ReadReplies;
+use raphie_core::rosters::RosterCopies;
 use raphie_core::self_updates::{SelfUpdateKind, SelfUpdateNote, self_update_notes};
 use raphie_core::settings::{Settings, ThemeChoice};
 use raphie_core::slash::{SlashItem, SlashKind, insert_skill, slash_matches, slash_query};
@@ -434,6 +435,8 @@ pub struct Ui {
     pub posted: Vec<Announcement>,
     /// How many of each conversation's replies were read on this computer.
     pub read_replies: ReadReplies,
+    /// Each Raphie's last bot list, shown while it cannot be reached.
+    pub rosters: RosterCopies,
     /// The conversation on screen is scrolled to its end.
     pub at_bottom: bool,
     /// This window is the one in front.
@@ -619,6 +622,9 @@ impl Ui {
         ui.read_replies = ReadReplies::default_path()
             .map(|path| ReadReplies::load(&path))
             .unwrap_or_default();
+        ui.rosters = RosterCopies::default_path()
+            .map(|path| RosterCopies::load(&path))
+            .unwrap_or_default();
         ui
     }
 
@@ -663,6 +669,7 @@ impl Ui {
             announced: Announcements::default(),
             posted: Vec::new(),
             read_replies: ReadReplies::default(),
+            rosters: RosterCopies::default(),
             // A conversation opens at its end, in a window in front.
             at_bottom: true,
             window_focused: true,
@@ -1338,6 +1345,33 @@ impl Ui {
         {
             // Forgetting is harmless: the replies show as new once more.
             let _ = self.read_replies.save(&path);
+        }
+    }
+
+    /// Keeps the bots the signed-in runtime just listed, saving the copy
+    /// when it changed.
+    fn keep_roster(&mut self, bots: &[raphie_core::contracts::BotProfile]) {
+        let Some(origin) = self.model.origin.as_ref() else {
+            return;
+        };
+        // Tests and headless runs have no engine and must not write files.
+        if self.rosters.keep(origin.as_str(), bots)
+            && self.client.is_some()
+            && let Some(path) = RosterCopies::default_path()
+        {
+            // Losing the copy is harmless: the roster waits for the runtime.
+            let _ = self.rosters.save(&path);
+        }
+    }
+
+    /// Just signed in, before the runtime has listed its bots: the ones it
+    /// listed last, so an unreachable runtime's bots still show, offline.
+    fn show_kept_roster(&mut self) {
+        if !self.model.bots.is_empty() {
+            return;
+        }
+        if let Some(origin) = self.model.origin.as_ref() {
+            self.model.bots = self.rosters.bots(origin.as_str());
         }
     }
 
@@ -4849,6 +4883,11 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
         if matches!(event, Event::SignedOut { .. }) {
             ui.command(Command::FindLocalInstall);
         }
+        // Every list the runtime gives is kept, for when it cannot answer.
+        if let Event::Bots(bots) = &event {
+            ui.keep_roster(bots);
+        }
+        let signed_in = matches!(event, Event::SignedIn { .. });
         for effect in ui.model.apply(event) {
             match effect {
                 Effect::ModelChosen => ui.model_picker.open = false,
@@ -5005,6 +5044,10 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
                     }
                 }
             }
+        }
+        // Until the runtime lists its bots, the ones it listed last show.
+        if signed_in {
+            ui.show_kept_roster();
         }
     }
     ui.follow_profile();

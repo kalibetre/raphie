@@ -8319,3 +8319,52 @@ fn the_runtime_name_stacks_when_the_navigation_leaves_its_text_too_little_room()
     // With room to spare: beside it.
     assert!(!stacked((1280.0, 900.0)));
 }
+
+#[test]
+fn the_last_roster_shows_offline_while_the_runtime_is_not_answering() {
+    // A live list is kept for that runtime.
+    let mut rt = render(scenes::conversations, false);
+    let origin = rt.state.model.origin.clone().expect("signed in");
+    let bots = rt.state.model.bots.clone();
+    assert!(!bots.is_empty());
+    deliver(&mut rt, Event::Bots(bots.clone()));
+    let kept = rt.state.rosters.bots(origin.as_str());
+    assert_eq!(
+        kept.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
+        bots.iter().map(|b| b.id.as_str()).collect::<Vec<_>>()
+    );
+
+    // Next sign-in, the runtime down: the kept bots show, offline.
+    let rosters = rt.state.rosters.clone();
+    let mut rt = render(scenes::conversations, false);
+    rt.update(|ui, _| {
+        ui.rosters = rosters;
+        ui.model.bots.clear();
+    });
+    deliver(&mut rt, Event::SignedIn { origin });
+    deliver(
+        &mut rt,
+        Event::Reach(Reach::RuntimeDown("The runtime is unavailable.".into())),
+    );
+    let first = &bots[0].id;
+    assert_eq!(rt.state.model.bots.len(), bots.len());
+    assert_eq!(
+        element(&rt, &format!("rd-bot-{first}-status"))
+            .text
+            .as_deref(),
+        Some("Offline")
+    );
+    assert_eq!(
+        element(&rt, "rd-stream-status").text.as_deref(),
+        Some("Not answering")
+    );
+
+    // Back up: the presence follows the runtime again.
+    deliver(&mut rt, Event::Reach(Reach::Up));
+    assert_ne!(
+        element(&rt, &format!("rd-bot-{first}-status"))
+            .text
+            .as_deref(),
+        Some("Offline")
+    );
+}
