@@ -74,6 +74,9 @@ pub const SCENES: &[Scene] = &[
     ("handoff-several", handoff_several),
     ("handoff-task", handoff_task),
     ("handoff-read", handoff_read),
+    ("handoff-remote", handoff_remote),
+    ("handoff-remote-task", handoff_remote_task),
+    ("mentions-remote", mentions_remote),
     ("mentions", mentions),
     ("composer-full-access", composer_full_access),
     ("composer-context", composer_context),
@@ -113,6 +116,14 @@ pub const SCENES: &[Scene] = &[
     ("settings-account", settings_account),
     ("settings-account-unreachable", settings_account_unreachable),
     ("settings-account-runtimes", settings_account_runtimes),
+    (
+        "settings-account-handoff-links",
+        settings_account_handoff_links,
+    ),
+    (
+        "settings-account-handoff-links-remote",
+        settings_account_handoff_links_remote,
+    ),
     ("settings-profile-paired", settings_profile_paired),
     ("settings-account-pairing", settings_account_pairing),
     (
@@ -405,6 +416,70 @@ pub fn settings_account_runtimes(ui: &mut Ui) {
         },
     ]));
     ui.runtimes_notice = Some("Paired with attic.".into());
+}
+
+/// Settings → Account signed in on this machine, with handoffs to attic
+/// on, to studio on while it can't be reached, and from laptop granted.
+pub fn settings_account_handoff_links(ui: &mut Ui) {
+    settings_account(ui);
+    // Links are turned on from the signed-in runtime's own machine.
+    let origin = Origin::parse("http://127.0.0.1:24320").expect("a valid origin");
+    ui.model.apply(Event::SignedIn { origin });
+    ui.open_settings(Some(Page::Account));
+    ui.model.apply(Event::PairedRuntimes(vec![
+        PairedRuntimeView {
+            origin: Origin::parse("https://attic.tail1234.ts.net").unwrap(),
+            id: "runtime-attic".into(),
+            name: "attic".into(),
+            paired: true,
+        },
+        PairedRuntimeView {
+            origin: Origin::parse("https://studio.tail1234.ts.net").unwrap(),
+            id: "runtime-studio".into(),
+            name: "studio".into(),
+            paired: true,
+        },
+        PairedRuntimeView {
+            origin: Origin::parse("https://garage.tail1234.ts.net").unwrap(),
+            id: "runtime-garage".into(),
+            name: "garage".into(),
+            paired: true,
+        },
+    ]));
+    let link = |id: &str, name: &str, state: &str, bots: Value| {
+        json!({
+            "id": format!("grant-{id}"),
+            "runtime": { "id": id, "name": name },
+            "address": format!("https://{name}.tail1234.ts.net"),
+            "state": state,
+            "checkedAt": now_ms() - 60_000,
+            "bots": bots,
+        })
+    };
+    ui.model.apply(Event::HandoffLinks(from_json(json!({
+        "links": [
+            link("runtime-attic", "attic", "reachable", json!([
+                { "id": "b-archivist", "name": "Archivist" },
+                { "id": "b-ledger", "name": "Ledger" },
+            ])),
+            link("runtime-studio", "studio", "unreachable", json!([
+                { "id": "b-scout", "name": "Scout" },
+            ])),
+        ],
+        "grants": [{
+            "id": "grant-laptop",
+            "runtime": { "id": "runtime-laptop", "name": "laptop" },
+            "createdAt": now_ms() - 86_400_000,
+            "usedAt": now_ms() - 12 * 60_000,
+        }],
+    }))));
+}
+
+/// The same, signed in over the network: links can't be turned on here.
+pub fn settings_account_handoff_links_remote(ui: &mut Ui) {
+    settings_account_handoff_links(ui);
+    let origin = Origin::parse(ORIGIN).expect("a valid origin");
+    ui.model.apply(Event::SignedIn { origin });
 }
 
 /// Two paired runtimes' bots in the one team: attic's answer, studio's
@@ -4421,12 +4496,78 @@ pub fn handoff_task(ui: &mut Ui) {
         id: FIRST_BOT.into(),
         name: "Raphie".into(),
         session_id: Some("s-asked".into()),
+        runtime: None,
     });
     ui.model.select_session(Some("s-1".into()));
     ui.model.apply(Event::Observation {
         session_id: "s-1".into(),
         observation: Box::new(observation),
     });
+}
+
+/// The bots Raphie can hand tasks to, with Scout on studio, a runtime
+/// this one holds a handoff link to.
+const REMOTE_TARGETS: &str = r#"[
+    { "id": "b-research", "name": "Research" },
+    { "id": "b-writer", "name": "Writer" },
+    { "id": "b-scout", "name": "Scout", "runtime": { "id": "runtime-studio", "name": "studio" } }
+]"#;
+
+/// A task handed to Scout on studio, which can't be reached: the card
+/// names its runtime and says the task waits. This app isn't paired with
+/// studio, so the card can't open it.
+pub fn handoff_remote(ui: &mut Ui) {
+    handed_off(ui, vec![]);
+    let mut item = handoff(
+        "h-1",
+        ("b-scout", "Scout"),
+        "Check the studio's printer queue",
+        "t1",
+        false,
+    );
+    item["to"]["runtime"] = json!({ "id": "runtime-studio", "name": "studio" });
+    item["unreachable"] = json!(true);
+    ui.model.apply(Event::Handoffs {
+        bot_id: FIRST_BOT.into(),
+        list: from_json(json!({
+            "targets": serde_json::from_str::<Value>(REMOTE_TARGETS).unwrap(),
+            "items": [item],
+        })),
+    });
+    // In a narrow window the conversation shows, not the roster.
+    ui.narrow_home = false;
+}
+
+/// Scout on studio handed this task to Research: the brief and the note
+/// name studio.
+pub fn handoff_remote_task(ui: &mut Ui) {
+    handoff_task(ui);
+    let studio = raphie_core::contracts::RuntimeRef {
+        id: "runtime-studio".into(),
+        name: "studio".into(),
+    };
+    let open = ui.model.conversation.as_mut().expect("a conversation");
+    let observation = open.observation.as_mut().expect("its observation");
+    observation.session.handed_off_by = Some(raphie_core::contracts::HandedOffBy {
+        id: "b-scout".into(),
+        name: "Scout".into(),
+        session_id: Some("s-asked".into()),
+        runtime: Some(studio.clone()),
+    });
+    for turn in &mut observation.turns {
+        if let Some(handoff) = &mut turn.handoff {
+            handoff.bot.id = "b-scout".into();
+            handoff.bot.name = "Scout".into();
+            handoff.bot.runtime = Some(studio.clone());
+        }
+    }
+}
+
+/// "@" typed with a bot on another runtime among the ones offered.
+pub fn mentions_remote(ui: &mut Ui) {
+    handoff_remote(ui);
+    ui.composer = TextEdit::new("Ask @");
+    ui.composer.focused = true;
 }
 
 /// "@" typed in the composer: the bots to hand the task to.

@@ -19,10 +19,10 @@ use crate::contracts::ModelSelection;
 use crate::contracts::WorkItem;
 use crate::contracts::WorkspaceListing;
 use crate::contracts::{
-    Account, ApprovalStatus, BotProfile, ChannelHomeSettings, ChannelSettings, HandoffList,
-    McpConnection, MemoryEvidence, MemoryPage, MemoryStatus, Page, Receipt, RuntimeSettings,
-    SandboxInfo, SandboxSettings, SessionApproval, SessionObservation, SessionSummary, SessionTurn,
-    TelegramPairingCode, TurnStatus,
+    Account, ApprovalStatus, BotProfile, ChannelHomeSettings, ChannelSettings, HandoffLinks,
+    HandoffList, McpConnection, MemoryEvidence, MemoryPage, MemoryStatus, Page, Receipt,
+    RuntimeSettings, SandboxInfo, SandboxSettings, SessionApproval, SessionObservation,
+    SessionSummary, SessionTurn, TelegramPairingCode, TurnStatus,
 };
 use crate::contracts::{ActivityEvent, BotRevision, PersonalityPreset, TraceDiagnostics};
 use crate::contracts::{JobRun, ScheduledJob};
@@ -267,6 +267,19 @@ pub enum Event {
     HandoffCancelFailed {
         id: String,
         message: String,
+    },
+    /// The signed-in runtime's handoff links, and the ones it granted.
+    HandoffLinks(HandoffLinks),
+    /// Turning the link to a paired runtime on or off ended; `error` says
+    /// why it didn't.
+    HandoffLinkSet {
+        runtime: String,
+        error: Option<String>,
+    },
+    /// Withdrawing a grant ended; `error` says why it didn't.
+    HandoffGrantRevoked {
+        id: String,
+        error: Option<String>,
     },
     /// A bot's work items, open and closed.
     Work {
@@ -994,6 +1007,14 @@ pub struct Model {
     pub cancelling_handoff: Option<String>,
     /// Why a cancel failed: the handoff, and the reason.
     pub handoff_error: Option<(String, String)>,
+    /// The signed-in runtime's handoff links and grants, once loaded.
+    pub handoff_links: Option<HandoffLinks>,
+    /// The paired runtime whose link is being turned on or off.
+    pub setting_handoff_link: Option<String>,
+    /// The grant being withdrawn.
+    pub revoking_grant: Option<String>,
+    /// Why the last change to a link or a grant failed.
+    pub handoff_links_error: Option<String>,
     /// Each bot's work items, once loaded.
     pub work: HashMap<String, WorkLists>,
     /// The bot whose work items could not be loaded, and why.
@@ -1177,6 +1198,10 @@ impl Default for Model {
             handoffs: HashMap::new(),
             cancelling_handoff: None,
             handoff_error: None,
+            handoff_links: None,
+            setting_handoff_link: None,
+            revoking_grant: None,
+            handoff_links_error: None,
             work: HashMap::new(),
             work_error: None,
             changing_work: false,
@@ -1564,6 +1589,19 @@ impl Model {
             Event::HandoffCancelFailed { id, message } => {
                 self.cancelling_handoff = None;
                 self.handoff_error = Some((id, message));
+            }
+            Event::HandoffLinks(links) => self.handoff_links = Some(links),
+            Event::HandoffLinkSet { runtime, error } => {
+                if self.setting_handoff_link.as_deref() == Some(runtime.as_str()) {
+                    self.setting_handoff_link = None;
+                }
+                self.handoff_links_error = error;
+            }
+            Event::HandoffGrantRevoked { id, error } => {
+                if self.revoking_grant.as_deref() == Some(id.as_str()) {
+                    self.revoking_grant = None;
+                }
+                self.handoff_links_error = error;
             }
             Event::Work {
                 bot_id,
@@ -2121,6 +2159,21 @@ impl Model {
     pub fn built_in_instructions(&self) -> Option<&str> {
         let (origin, info) = self.runtime_info.as_ref()?;
         (self.origin.as_ref() == Some(origin)).then_some(info.built_in_instructions.as_str())
+    }
+
+    /// The identity of the runtime this app signed in to, once it has said.
+    pub fn main_runtime_id(&self) -> Option<&str> {
+        let (origin, info) = self.runtime_info.as_ref()?;
+        (self.origin.as_ref() == Some(origin))
+            .then(|| info.identity.as_ref().map(|identity| identity.id.as_str()))
+            .flatten()
+    }
+
+    /// Whether this app can turn handoff links on: only when it reaches the
+    /// signed-in runtime on this machine, since a link uses the address this
+    /// app knows a paired runtime by from the signed-in runtime's machine.
+    pub fn links_from_here(&self) -> bool {
+        self.origin.as_ref().is_some_and(Origin::is_local)
     }
 
     /// The paired runtime `bot_id` runs on; `""` for the signed-in one.

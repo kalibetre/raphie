@@ -4,7 +4,7 @@
 //! Mirrors `apps/web/src/domains/conversations/application/mentions.ts`.
 //! Positions are byte offsets into the text.
 
-use crate::contracts::BotRef;
+use crate::contracts::HandoffBot;
 
 /// The "@name" being typed before the caret: where its @ is, and what
 /// follows it.
@@ -38,7 +38,7 @@ pub fn mention_query(text: &str, caret: usize) -> Option<MentionQuery> {
 }
 
 /// Bots whose name starts with what was typed, case aside.
-pub fn mention_matches<'a>(bots: &'a [BotRef], query: &str) -> Vec<&'a BotRef> {
+pub fn mention_matches<'a>(bots: &'a [HandoffBot], query: &str) -> Vec<&'a HandoffBot> {
     let typed = query.to_lowercase();
     bots.iter()
         .filter(|bot| bot.name.to_lowercase().starts_with(&typed))
@@ -72,7 +72,7 @@ pub fn insert_mention(
 pub enum MentionPart<'a> {
     Text(&'a str),
     /// The bot, and the "@Name" as written.
-    Mention(&'a BotRef, &'a str),
+    Mention(&'a HandoffBot, &'a str),
 }
 
 /// What may follow a mentioned name: the end, a space or punctuation.
@@ -84,8 +84,8 @@ fn ends_name(rest: &str) -> bool {
 
 /// Splits text around "@Name" for known bots. Longer names win ("@Chief of
 /// staff" over "@Chief"), and an @ inside a word is left alone.
-pub fn split_mentions<'a>(text: &'a str, bots: &'a [BotRef]) -> Vec<MentionPart<'a>> {
-    let mut by_length: Vec<&BotRef> = bots.iter().collect();
+pub fn split_mentions<'a>(text: &'a str, bots: &'a [HandoffBot]) -> Vec<MentionPart<'a>> {
+    let mut by_length: Vec<&HandoffBot> = bots.iter().collect();
     by_length.sort_by_key(|bot| std::cmp::Reverse(bot.name.len()));
     let mut parts = Vec::new();
     let mut last = 0;
@@ -126,11 +126,12 @@ pub fn split_mentions<'a>(text: &'a str, bots: &'a [BotRef]) -> Vec<MentionPart<
 mod tests {
     use super::*;
 
-    fn bots() -> Vec<BotRef> {
+    fn bots() -> Vec<HandoffBot> {
         [("r", "Research"), ("c", "Chief of staff"), ("w", "Writer")]
-            .map(|(id, name)| BotRef {
+            .map(|(id, name)| HandoffBot {
                 id: id.into(),
                 name: name.into(),
+                runtime: None,
             })
             .to_vec()
     }

@@ -7,6 +7,7 @@
 
 use raphie_core::contracts::{ScheduledJob, WorkActor, WorkItem, WorkLink, WorkStatus};
 use raphie_core::engine::Command;
+use raphie_core::handoffs::bot_label;
 use rune::{Color, Cursor, El, Span, TextEdit, Tx, col, icon, row, text, text_input};
 
 use crate::work::{linked_href, linked_state};
@@ -470,7 +471,7 @@ fn dot(t: &Theme, item: &WorkItem) -> El {
 fn source_tag(t: &Theme, item: &WorkItem) -> Option<El> {
     let (label, ink) = match item.origin.as_ref() {
         Some(origin) => {
-            let other = origin.bot.as_ref().map_or("", |bot| bot.name.as_str());
+            let other = origin.bot.as_ref().map(bot_label).unwrap_or_default();
             match origin.kind.as_str() {
                 "job" => ("Job".to_owned(), t.sources[1]),
                 "handoff-sent" => (format!("To {other}"), t.sources[2]),
@@ -764,7 +765,7 @@ fn open_item(item: &WorkItem, cx: &Ctx, look: &Look) -> El {
         facts = facts.child(fact("last", format!("Last run {label}"), ink, t.muted));
     }
     if let Some(origin) = &item.origin {
-        let other = origin.bot.as_ref().map_or("", |bot| bot.name.as_str());
+        let other = origin.bot.as_ref().map(bot_label).unwrap_or_default();
         match origin.kind.as_str() {
             "handoff-sent" => {
                 facts = facts.child(quiet(

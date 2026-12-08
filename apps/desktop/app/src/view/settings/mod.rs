@@ -11,6 +11,7 @@ mod activity;
 mod appearance;
 mod channels;
 mod diagnostics;
+mod handoff_links;
 mod history;
 mod inspect;
 mod instructions;

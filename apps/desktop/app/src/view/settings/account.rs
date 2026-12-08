@@ -1,6 +1,6 @@
 //! Settings → Account: what this runtime is called, the other runtimes
-//! this app is paired with, who this device is signed in as, and signing
-//! out.
+//! this app is paired with and handoffs between them, who this device is
+//! signed in as, and signing out.
 //!
 //! The web's Account page (`account-settings.tsx`) also lists connected
 //! devices and passkeys. The web host answers those requests only for a
@@ -73,6 +73,7 @@ pub fn account(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
     }
     groups.push(runtime_name(s, t));
     groups.push(paired_runtimes(s, t));
+    groups.extend(super::handoff_links::handoff_links(s, t));
     pair_dialog(s, look, overlays);
     groups.push(signed_in);
     let in_browser = group(

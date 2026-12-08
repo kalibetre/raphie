@@ -164,6 +164,20 @@ pub struct Host {
     pub memories: Vec<(String, String)>,
     /// Answer corrections and forgets with 409, as while a turn is running.
     pub memory_busy: bool,
+    /// The token this host issues and accepts, [`TOKEN`] when unset: a
+    /// second host gives itself another, so a test can tell which token
+    /// went where.
+    pub token: Option<String>,
+    /// The handoff links this runtime holds and the ones it granted, as
+    /// `GET /api/runtime/handoff-links` lists them.
+    pub handoff_links: Vec<Value>,
+    pub handoff_grants: Vec<Value>,
+    /// Bodies of grant and link requests, as received.
+    pub grant_bodies: Vec<Value>,
+    pub link_bodies: Vec<Value>,
+    /// Refuse new links with this message, as a runtime that can't reach
+    /// the address it was given does.
+    pub refuse_links: Option<String>,
     /// Every request: method, path, and the headers that matter.
     pub requests: Vec<Seen>,
 }
@@ -342,6 +356,22 @@ fn router(fake: Fake) -> Router {
         .route("/api/jobs", get(jobs).post(add_job))
         .route("/api/handoffs", get(handoffs))
         .route("/api/handoffs/{id}/cancel", post(cancel_handoff))
+        .route(
+            "/api/runtime/handoff-links",
+            get(handoff_links).post(create_handoff_link),
+        )
+        .route(
+            "/api/runtime/handoff-links/grants",
+            post(grant_handoff_link),
+        )
+        .route(
+            "/api/runtime/handoff-links/grants/{id}",
+            axum::routing::delete(revoke_handoff_grant),
+        )
+        .route(
+            "/api/runtime/handoff-links/{id}",
+            axum::routing::delete(delete_handoff_link),
+        )
         .route("/api/jobs/runs", get(job_runs))
         .route("/api/bots/{bot}/sessions", get(bot_sessions))
         .route("/api/sessions", get(bot_sessions))
@@ -505,6 +535,111 @@ async fn handoffs(State(fake): State<Fake>, uri: axum::http::Uri, headers: Heade
     }
     let host = fake.host.lock().unwrap();
     Json(json!({ "targets": host.handoff_targets, "items": host.handoffs })).into_response()
+}
+
+async fn handoff_links(State(fake): State<Fake>, headers: HeaderMap) -> Response {
+    record(&fake, "GET", "/api/runtime/handoff-links".into(), &headers);
+    if let Some(denied) = refuse(&fake, &headers) {
+        return denied;
+    }
+    let host = fake.host.lock().unwrap();
+    Json(json!({ "links": host.handoff_links, "grants": host.handoff_grants })).into_response()
+}
+
+/// Grants a link to the runtime named, with a token shown once.
+async fn grant_handoff_link(
+    State(fake): State<Fake>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    record(
+        &fake,
+        "POST",
+        "/api/runtime/handoff-links/grants".into(),
+        &headers,
+    );
+    if let Some(denied) = refuse(&fake, &headers) {
+        return denied;
+    }
+    let mut host = fake.host.lock().unwrap();
+    host.grant_bodies.push(body.clone());
+    let id = format!("grant-{}", host.grant_bodies.len());
+    let grant = json!({
+        "id": id, "runtime": body["runtime"], "createdAt": 1, "usedAt": null
+    });
+    host.handoff_grants.push(grant.clone());
+    Json(json!({ "grant": grant, "token": format!("link-token-{id}") })).into_response()
+}
+
+/// Starts using a link: the real runtime checks it at the address first.
+async fn create_handoff_link(
+    State(fake): State<Fake>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    record(&fake, "POST", "/api/runtime/handoff-links".into(), &headers);
+    if let Some(denied) = refuse(&fake, &headers) {
+        return denied;
+    }
+    let mut host = fake.host.lock().unwrap();
+    host.link_bodies.push(body.clone());
+    if let Some(message) = host.refuse_links.clone() {
+        return (StatusCode::BAD_GATEWAY, Json(json!({ "error": message }))).into_response();
+    }
+    let link = json!({
+        "id": format!("grant-{}", host.link_bodies.len()),
+        "runtime": { "id": "runtime-b", "name": "attic" },
+        "address": body["address"],
+        "state": "reachable",
+        "checkedAt": 1,
+        "bots": [{ "id": "b-archivist", "name": "Archivist" }],
+    });
+    host.handoff_links.push(link.clone());
+    Json(link).into_response()
+}
+
+async fn revoke_handoff_grant(
+    State(fake): State<Fake>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    record(
+        &fake,
+        "DELETE",
+        format!("/api/runtime/handoff-links/grants/{id}"),
+        &headers,
+    );
+    if let Some(denied) = refuse(&fake, &headers) {
+        return denied;
+    }
+    fake.host
+        .lock()
+        .unwrap()
+        .handoff_grants
+        .retain(|grant| grant["id"] != id);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn delete_handoff_link(
+    State(fake): State<Fake>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    record(
+        &fake,
+        "DELETE",
+        format!("/api/runtime/handoff-links/{id}"),
+        &headers,
+    );
+    if let Some(denied) = refuse(&fake, &headers) {
+        return denied;
+    }
+    fake.host
+        .lock()
+        .unwrap()
+        .handoff_links
+        .retain(|link| link["id"] != id);
+    StatusCode::NO_CONTENT.into_response()
 }
 
 /// Stops a working handoff; a finished one answers 409, as the runtime does.
@@ -1551,7 +1686,7 @@ fn record(fake: &Fake, method: &'static str, path: String, headers: &HeaderMap) 
 /// The web host's gateway: `None` for a valid bearer token, else the 401.
 fn refuse(fake: &Fake, headers: &HeaderMap) -> Option<Response> {
     let host = fake.host.lock().unwrap();
-    let expected = format!("Bearer {TOKEN}");
+    let expected = format!("Bearer {}", host.token.as_deref().unwrap_or(TOKEN));
     let ok = headers.get("authorization").and_then(|v| v.to_str().ok()) == Some(expected.as_str());
     if ok && !host.revoked {
         None
@@ -1603,7 +1738,8 @@ async fn device_token(State(fake): State<Fake>, headers: HeaderMap) -> Response 
         )
             .into_response();
     }
-    Json(json!({ "access_token": TOKEN, "token_type": "Bearer", "expires_in": 2592000 }))
+    let token = host.token.clone().unwrap_or_else(|| TOKEN.to_owned());
+    Json(json!({ "access_token": token, "token_type": "Bearer", "expires_in": 2592000 }))
         .into_response()
 }
 
