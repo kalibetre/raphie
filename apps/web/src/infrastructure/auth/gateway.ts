@@ -6,19 +6,32 @@ export type Admission = {
   cookies: string[];
   /** Re-reads the session from the database. Null for public pages. */
   stillValid: (() => Promise<boolean>) | null;
-  /** Signed in with a device's token: the request comes from the desktop app. */
+  /** Signed in with a device's token rather than a browser session. */
   native?: boolean;
+  /** Which kind of device: the desktop app, or another web host paired
+   * with this runtime on behalf of its own signed-in browser. */
+  app?: DeviceApp;
 };
 
+export type DeviceApp = "desktop" | "web-host";
+
 /** Says which app made a request, for the runtime's records ("approved via
- * desktop app"). The gateway sets it; a client never can. */
+ * desktop app"), and that a device made it. The gateway sets it; a client
+ * never can. */
 export const APP_HEADER = "x-raphie-app";
+
+/** The name a web host gives itself when it pairs with another runtime. */
+export const WEB_HOST_AGENT = "Raphie web host";
+
+/** Which app a device is, from the name it signed in with. */
+export const deviceApp = (name: string | undefined): DeviceApp =>
+  name === WEB_HOST_AGENT ? "web-host" : "desktop";
 
 /** The request's headers with {@link APP_HEADER} set from the admission alone. */
 export function markApp(headers: Headers, admission: Admission) {
   const marked = new Headers(headers);
   marked.delete(APP_HEADER);
-  if (admission.native) marked.set(APP_HEADER, "desktop");
+  if (admission.native) marked.set(APP_HEADER, admission.app ?? "desktop");
   return marked;
 }
 
@@ -40,7 +53,7 @@ const isEventStream = (response: Response) =>
     .startsWith("text/event-stream") === true;
 
 /** Bound input before buffering even when Content-Length is absent or false. */
-async function boundedBody(request: Request): Promise<string | null> {
+export async function boundedBody(request: Request): Promise<string | null> {
   if (!request.body) return "";
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
@@ -355,6 +368,7 @@ export function createGateway(options: {
         if (!session) return denyUnauthenticated(request, url, false);
         return {
           native,
+          ...(native ? { app: deviceApp(session.device) } : {}),
           cookies: native ? [] : session.cookies,
           stillValid: async () =>
             (await service.session(request.headers, publicOrigin)) !== null,

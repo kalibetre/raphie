@@ -10,6 +10,10 @@ import {
   webOrigins,
 } from "./src/infrastructure/auth/auth-storage.ts";
 import { createGateway } from "./src/infrastructure/auth/gateway.ts";
+import {
+  openPairedRuntimes,
+  providePairedRuntimes,
+} from "./src/infrastructure/http/paired-runtimes.server.ts";
 
 // A release is one executable and this host a second entry point in it, so
 // its own files are found from the executable's root, beside `Bun.main`.
@@ -46,6 +50,8 @@ const directory = authDirectory(
 );
 const auth = await openAuthService({ directory, origins, role: "server" });
 console.log(`Authentication store: ${directory}`);
+const pairedRuntimes = openPairedRuntimes(directory);
+providePairedRuntimes(pairedRuntimes);
 if (!auth.configured())
   console.warn(
     "Raphie is locked until an administrator is created: run `raphie auth setup`.",
@@ -73,6 +79,7 @@ for (const signal of ["SIGINT", "SIGTERM"])
     void server
       .stop(true)
       .finally(() => auth.close())
+      .finally(() => pairedRuntimes.close())
       .finally(() =>
         logged(
           `Raphie web stopped after ${((performance.now() - started) / 1000).toFixed(1)}s`,

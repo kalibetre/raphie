@@ -62,7 +62,27 @@ Installed copies run both processes through the `raphie` launcher and service, o
 `x-raphie-client` is a cross-site request marker, not a credential. Anything that can open a socket to the runtime port with the right `Host` header acts as the owner. Keep the runtime on loopback and reach Raphie remotely only through the web host. See [security](/architecture/security/) and [remote access](/operate/remote-access/).
 :::
 
-The web host also serves its own routes, which never reach the runtime: `/api/auth/*` (sign-in, passkeys, device sign-in and approval, authorized devices), `/api/web/connection`, `/auth/status` and `/_raphie/health`.
+The web host also serves its own routes, which never reach the runtime: `/api/auth/*` (sign-in, passkeys, device sign-in and approval, authorized devices), `/api/web/connection`, `/api/web/paired-runtimes`, `/api/web/runtimes/:runtimeId/api/...`, `/auth/status` and `/_raphie/health`.
+
+## Paired runtimes
+
+A web host can pair with another runtime's web host the way the desktop app does, with a device code approved there, and forward requests for that runtime's bots. The token stays on this host, in `paired-runtimes.sqlite`; the browser never sees it. These routes answer a signed-in browser only: a device gets 403 and pairs with each runtime itself.
+
+| Route                                        | Does                                                                                                                                                                                                                                 |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/web/paired-runtimes`               | Lists paired runtimes: `id`, `name`, `address`, `paired`, `pairedAt`.                                                                                                                                                                |
+| `POST /api/web/paired-runtimes/pairings`     | Body `{ "address" }`, the other web host's origin (`https://`, or `http://` only for `127.0.0.1`, `localhost` or `[::1]`). Returns a pairing ID, the user code and the other host's approval page. At most 16 pairings wait at once. |
+| `POST /api/web/paired-runtimes/pairings/:id` | Asks once whether the code was approved: `pending`, `slow_down`, `denied`, `expired`, or `paired` with the runtime. Poll no faster than the returned interval; a poll made while another is out answers `pending`.                   |
+| `DELETE /api/web/paired-runtimes/:runtimeId` | Forgets the runtime and its token. The other runtime lists this host as a device until it is disconnected there.                                                                                                                     |
+| `/api/web/runtimes/:runtimeId/api/...`       | Forwards the rest of the path to the paired runtime's web host with this host's token, event streams included. Its `/api/auth` and `/api/web` routes are never reachable this way.                                                   |
+
+A runtime already paired at another address can't be paired again at a new one until it is forgotten, so one host can't take over another's identity.
+
+A forwarded request sends only the body, `content-type`, `accept`, `last-event-id`, `x-raphie-client` and the conditional and range headers. Its answer keeps only its content, range and caching headers, and gains `content-security-policy: sandbox; default-src 'none'` and `x-content-type-options: nosniff`; HTML, XML, SVG or JavaScript is sent as a download. The other runtime has 30 seconds to start answering; an event stream then runs until either side closes it.
+
+A forwarded request answers 404 `runtime_not_paired` for an unknown runtime, 503 when it does not answer in time, and 401 `runtime_unpaired` once its sign-in gate refuses the token, for example after this host is disconnected there. Pair it again to reach it. Other 401s from the runtime, such as a provider asking to be signed in again, pass through unchanged.
+
+The other runtime records requests made this way as coming from a web host, not the desktop app, so an approval made in this host's browser is not shown as "via desktop app".
 
 ## Addressing a bot
 

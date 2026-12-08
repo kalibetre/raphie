@@ -13,6 +13,7 @@ import {
   APP_HEADER,
   createGateway,
   markApp,
+  WEB_HOST_AGENT,
 } from "../src/infrastructure/auth/gateway.ts";
 
 const origin = "http://127.0.0.1:4320";
@@ -876,4 +877,46 @@ test("the real web host gates device enrollment and native API access", async ()
   } finally {
     await web.stop(true);
   }
+});
+
+test("another web host paired as a device is marked as a web host, not the desktop app", async () => {
+  const { check, json, cookie } = await fixture();
+  const issued = (await check(
+    "/api/auth/device/code",
+    json({ client_id: "raphie-native" }),
+  )) as Response;
+  const code = (await issued.json()) as {
+    device_code: string;
+    user_code: string;
+  };
+  await check(
+    `/api/auth/device?user_code=${encodeURIComponent(code.user_code)}`,
+    { headers: { cookie } },
+  );
+  await check(
+    "/api/auth/device/approve",
+    json({ userCode: code.user_code }, { origin, cookie }),
+  );
+  const redeemed = (await check(
+    "/api/auth/device/token",
+    json(
+      {
+        client_id: "raphie-native",
+        device_code: code.device_code,
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      },
+      { "user-agent": WEB_HOST_AGENT },
+    ),
+  )) as Response;
+  const { access_token: token } = (await redeemed.json()) as {
+    access_token: string;
+  };
+  const admission = await check("/api/runtime", {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (admission instanceof Response)
+    throw new Error("Expected device admission.");
+  // Its owner decided in a browser: the runtime records no desktop app, and
+  // the mark still tells this host's own routes a device is asking.
+  expect(markApp(new Headers(), admission).get(APP_HEADER)).toBe("web-host");
 });

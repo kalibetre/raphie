@@ -145,12 +145,13 @@ Every request must also use a configured host; anything else gets `403`. When a 
 
 ## Storage and backups
 
-| File          | Holds                                                         | Mode   |
-| ------------- | ------------------------------------------------------------- | ------ |
-| `auth.sqlite` | The administrator, password hash, sessions, passkeys, devices | `0600` |
-| `auth.secret` | The key that signs session cookies                            | `0600` |
+| File                     | Holds                                                                | Mode   |
+| ------------------------ | -------------------------------------------------------------------- | ------ |
+| `auth.sqlite`            | The administrator, password hash, sessions, passkeys, devices        | `0600` |
+| `auth.secret`            | The key that signs session cookies                                   | `0600` |
+| `paired-runtimes.sqlite` | Other runtimes this web host is paired with, and their device tokens | `0600` |
 
-Both live in the data directory, so your normal [backups](/operate/backup-and-recovery/) include them. Protect those backups: they contain the password hash, live session tokens and the signing key.
+All three live in the data directory, so your normal [backups](/operate/backup-and-recovery/) include them. Protect those backups: they contain the password hash, live session tokens, the signing key and the tokens for paired runtimes.
 
 - Restoring a backup restores the administrator, password and sessions as they were. Run `raphie auth recover` afterwards if any of that is in doubt.
 - If `auth.secret` is lost, Raphie creates a new one. Everyone signs in again, and device sessions and pending device codes are invalidated.
