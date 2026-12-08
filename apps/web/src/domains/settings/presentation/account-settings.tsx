@@ -3,6 +3,7 @@ import { useState } from "react";
 import { signOut } from "../../../infrastructure/http/session";
 import { Button } from "../../../shared/ui/button";
 import { AuthorizedDevices } from "./authorized-devices";
+import { PairedRuntimes } from "./paired-runtimes";
 import { Passkeys } from "./passkeys";
 import { RuntimeName } from "./runtime-name";
 import { Group, Row } from "./settings-group";
@@ -27,6 +28,7 @@ export function AccountSettings() {
   return (
     <>
       <RuntimeName />
+      <PairedRuntimes />
       <Passkeys />
       <AuthorizedDevices />
       <Group

@@ -103,6 +103,34 @@
   .runtime-name-error {
     color: var(--error);
   }
+  /* Settings → Account → Other runtimes. */
+  .paired-runtime-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .runtime-pairing-form {
+    display: grid;
+    gap: 12px;
+  }
+  .runtime-pairing-code {
+    display: grid;
+    justify-items: start;
+    gap: 10px;
+  }
+  .runtime-pairing-label {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 12.5px;
+  }
+  .runtime-pairing-value {
+    margin: 0;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    overflow-wrap: anywhere;
+  }
   .settings-value {
     display: inline-flex;
     align-items: center;
