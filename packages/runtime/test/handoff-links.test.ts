@@ -302,3 +302,59 @@ test("the wait for an unreachable runtime grows to a minute and never gives up",
     1000, 2000, 4000, 8000, 60000, 60000,
   ]);
 });
+
+test("a runtime that answers with its own reason fails the handoff instead of waiting", async () => {
+  const laptop = await runtime(LAPTOP, "laptop");
+  const fake = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) =>
+      new URL(request.url).pathname.endsWith("/bots")
+        ? Response.json({
+            runtime: { id: HOMELAB, name: "homelab" },
+            bots: [
+              {
+                id: "remote-research",
+                name: "Research",
+                description: "",
+                webSearch: false,
+                connections: [],
+              },
+            ],
+          })
+        : Response.json(
+            {
+              code: "no_model",
+              error:
+                "Connect a model provider in Settings before sending a message.",
+            },
+            { status: 503 },
+          ),
+  });
+  try {
+    await laptop.host.links!.add({
+      address: `http://127.0.0.1:${fake.port}`,
+      token:
+        "rhl_aaaaaaaa-0000-4000-8000-000000000009.secretsecretsecretsecret",
+    });
+    const chief = laptop.host.runtime(laptop.first.id);
+    const handoffs = chief.handoffs!;
+    await chief.gateway.sessions.submit(chief.gateway.actors.establish("web"), {
+      eventId: "owner-1",
+      text: "Ask Research to compare memory backends.",
+    });
+    // Four tries, a second, two and four apart, then it fails with the reason.
+    await until(
+      async () => (await handoffs.read())[0]?.status === "failed",
+      1500,
+    );
+    const result = (await chief.gateway.chats.state()).turns.find(
+      (turn) => turn.handoff?.kind === "result",
+    );
+    expect(result?.text).toContain("Connect a model provider");
+    expect(laptop.host.links!.view().links[0]?.state).toBe("reachable");
+  } finally {
+    await fake.stop(true);
+    await laptop.close();
+  }
+});

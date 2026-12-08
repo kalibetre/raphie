@@ -441,11 +441,22 @@ export class HandoffLinks {
     } catch {
       throw new UnreachableError(target.name);
     }
-    if (response.status >= 500 || [408, 429].includes(response.status))
-      throw new UnreachableError(target.name);
     const payload = (await response.json().catch(() => null)) as {
       error?: unknown;
+      code?: unknown;
     } | null;
+    // A runtime that answers with its own reason, such as a bot with no
+    // model, isn't unreachable: that handoff fails instead of waiting.
+    const reason =
+      typeof payload?.code === "string" &&
+      !["unavailable", "auth_unavailable"].includes(payload.code)
+        ? payload.code
+        : undefined;
+    if (
+      (response.status >= 500 && !reason) ||
+      [408, 429].includes(response.status)
+    )
+      throw new UnreachableError(target.name);
     if (response.status === 401 || response.status === 403)
       throw new InputError(
         `${target.name} no longer lets this runtime's bots hand it tasks.`,
@@ -455,9 +466,10 @@ export class HandoffLinks {
     if (!response.ok)
       throw new InputError(
         typeof payload?.error === "string"
-          ? payload.error
+          ? `${target.name}: ${payload.error}`
           : `${target.name} refused the request.`,
         response.status,
+        reason,
       );
     return payload as T;
   }
