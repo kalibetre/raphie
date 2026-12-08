@@ -59,7 +59,7 @@ export function createRequest(draft: TeammateDraft): CreateBotProfile {
 
 /**
  * Meeting a teammate: a name, what it will handle and a colour. Onboarding
- * and "Add a teammate" ask the same, so they share this step.
+ * and "Add bot" ask the same, so they share this step.
  */
 export function MeetStep({
   botId,

@@ -30,7 +30,7 @@ pub fn header(s: &Ui, look: &Look) -> El {
     // In a narrow window the roster is a screen of its own: back to it.
     let toggle = if narrow {
         pressable(
-            icon_button(t, &icons::ARROW_LEFT, 16.0, "Back to your team (⌘B)").key("rd-back-home"),
+            icon_button(t, &icons::ARROW_LEFT, 16.0, "Back to bots (⌘B)").key("rd-back-home"),
             true,
             |s: &mut Ui| s.go_home(),
         )

@@ -113,16 +113,6 @@
        10px from the edge, with text a further 10px in. */
     padding: 12px 10px 14px;
   }
-  .roster-label {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 10px 12px;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    color: var(--muted-foreground);
-  }
   /* The team fills the sidebar and scrolls past it. */
   .bot-roster-scroll {
     flex: 1;
@@ -344,7 +334,6 @@
   [data-collapsible="icon"] .bot-roster {
     padding: 12px 8px 14px;
   }
-  [data-collapsible="icon"] .roster-label,
   [data-collapsible="icon"] .bot-roster-copy,
   [data-collapsible="icon"] .roster-request-copy,
   [data-collapsible="icon"] .roster-brand-name,

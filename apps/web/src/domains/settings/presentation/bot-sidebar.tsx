@@ -110,12 +110,11 @@ export function BotSidebar({
           )}
         </section>
       )}
-      <div className="roster-label">Your team</div>
       <ScrollArea
         className="bot-roster-scroll [&_[data-slot=scroll-area-scrollbar]]:hidden"
-        viewportLabel="Your team"
+        viewportLabel="Bots"
       >
-        <nav className="bot-roster-list" aria-label="Your team">
+        <nav className="bot-roster-list" aria-label="Bots">
           {bots.map((b) => {
             const selected = b.id === botId && b.runtime === runtime;
             const status = presence(
@@ -153,24 +152,24 @@ export function BotSidebar({
           })}
           {missing && (
             <button className="sidebar-empty" onClick={onRetry}>
-              Couldn’t load your team. Retry
+              Couldn’t load your bots. Retry
             </button>
           )}
           {!missing && !bots.length && (
-            <p className="sidebar-empty">Loading your team…</p>
+            <p className="sidebar-empty">Loading your bots…</p>
           )}
           {tip(
             "add",
-            "Add a teammate",
+            "Add bot",
             <button
               className="bot-roster-item roster-add"
-              aria-label="Add a teammate"
+              aria-label="Add bot"
               onClick={onCreate}
             >
               <span className="roster-avatar roster-add-icon">
                 <Plus size={15} />
               </span>
-              <span className="bot-roster-copy">Add a teammate</span>
+              <span className="bot-roster-copy">Add bot</span>
             </button>,
           )}
         </nav>

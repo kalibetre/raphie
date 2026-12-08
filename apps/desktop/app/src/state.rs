@@ -2594,7 +2594,7 @@ impl Ui {
 
     /// Puts the "Create a bot" form on screen: the one left unfinished, if
     /// there is one, else a fresh one.
-    /// A new "Add a teammate" form. It starts knowing what the first bot
+    /// A new "Add bot" form. It starts knowing what the first bot
     /// knows of the owner, as the web's does; with no bots there is none
     /// to copy.
     fn fresh_new_bot(&self) -> ProfileDraft {
@@ -4688,7 +4688,7 @@ impl Ui {
 
     /// Leaves "Create a bot" without creating one, for the selected bot's
     /// Profile. The unfinished form is dropped: Cancel means discard.
-    /// Leaves "Add a teammate" without adding one, and drops the draft.
+    /// Leaves "Add bot" without adding one, and drops the draft.
     pub fn cancel_new_bot(&mut self) {
         self.profile = ProfileDraft::empty();
         self.model.profile_error = None;

@@ -464,7 +464,7 @@ pub fn settings_profile_paired(ui: &mut Ui) {
     }));
 }
 
-/// "Add a teammate" with paired runtimes: it asks where the new one runs.
+/// "Add bot" with paired runtimes: it asks where the new one runs.
 pub fn add_teammate_runs_on(ui: &mut Ui) {
     settings_account(ui);
     pair_team(ui);
@@ -897,7 +897,7 @@ pub fn settings_history_restore(ui: &mut Ui) {
     ui.open_revisions = [4, 3].into_iter().collect();
 }
 
-/// "Add a teammate", with a name and what they handle typed.
+/// "Add bot", with a name and what they handle typed.
 pub fn settings_new_bot(ui: &mut Ui) {
     settings_account(ui);
     ui.open_settings(Some(Page::NewBot));
@@ -914,7 +914,7 @@ fn teammate_presets() -> Vec<raphie_core::contracts::PersonalityPreset> {
     ]))
 }
 
-/// "Add a teammate" choosing how they work, from the built-in personalities.
+/// "Add bot" choosing how they work, from the built-in personalities.
 pub fn add_teammate_work(ui: &mut Ui) {
     settings_new_bot(ui);
     ui.model
@@ -923,7 +923,7 @@ pub fn add_teammate_work(ui: &mut Ui) {
     ui.adding_work = true;
 }
 
-/// "Add a teammate" choosing what the new one knows about the owner, with
+/// "Add bot" choosing what the new one knows about the owner, with
 /// the list of bots to copy from open.
 pub fn add_teammate_work_knows(ui: &mut Ui) {
     add_teammate_work(ui);

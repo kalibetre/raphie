@@ -8,7 +8,7 @@
 use raphie_core::contracts::{BotProfile, SessionSummary};
 use raphie_core::model::StreamStatus;
 use rune::color::hex;
-use rune::{Color, El, LiveRegion, ScrollSpec, TextCase, col, el, icon, row, text};
+use rune::{Color, El, LiveRegion, ScrollSpec, col, el, icon, row, text};
 
 use super::Look;
 use crate::avatar::{MARK_FACE, bot_avatar, sage_tone};
@@ -160,15 +160,6 @@ pub fn presence(s: &Ui, bot_id: &str) -> Presence {
     }
 }
 
-/// The section label above a group (the web's `.roster-label`).
-fn label(t: &Theme, words: &str) -> El {
-    text(words)
-        .font(font(10.0, 400.0).tracking(1.0))
-        .color(t.muted_foreground)
-        // Drawn in capitals; screen readers hear the words as written.
-        .text_case(TextCase::Uppercase)
-}
-
 pub fn roster(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
     let width = s.visible_roster_width();
@@ -182,7 +173,7 @@ pub fn roster(s: &Ui, look: &Look) -> El {
     let bots_list = col()
         .key("rd-bots")
         .role("navigation")
-        .label("Your team")
+        .label("Bots")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -202,7 +193,6 @@ pub fn roster(s: &Ui, look: &Look) -> El {
         // own buttons and the build badge, and moves the window.
         .child(band(s, look, width))
         .children(requests(s, look))
-        .child(row().w_full().px(20.0).pb(8.0).child(label(t, "Your team")))
         .child(bots_list)
         .child(footer(s, look))
 }
@@ -213,7 +203,7 @@ pub fn roster(s: &Ui, look: &Look) -> El {
 pub const RAIL: f32 = 84.0;
 
 /// The roster folded to a rail: what waits on the owner, each teammate and
-/// "Add a teammate" as avatars named on hover, then the brand mark and the
+/// "Add bot" as avatars named on hover, then the brand mark and the
 /// gear. The web's collapsed `.bot-roster`.
 pub fn rail(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
@@ -225,7 +215,7 @@ pub fn rail(s: &Ui, look: &Look) -> El {
     let bots_list = col()
         .key("rd-bots")
         .role("navigation")
-        .label("Your team")
+        .label("Bots")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -340,8 +330,8 @@ fn rail_add(t: &Theme) -> El {
     let row = row()
         .key("rd-add-teammate")
         .role("button")
-        .label("Add a teammate")
-        .help("Add a teammate")
+        .label("Add bot")
+        .help("Add bot")
         .w_full()
         .py(7.0)
         .center()
@@ -380,7 +370,7 @@ fn avatar_with_presence(bot: &BotProfile, status: Presence, selected: bool, look
         })
 }
 
-/// The plus in a muted circle, "Add a teammate"'s avatar.
+/// The plus in a muted circle, "Add bot"'s avatar.
 fn add_icon(t: &Theme) -> El {
     row()
         .size(30.0, 30.0)
@@ -491,12 +481,12 @@ fn bot_row(s: &Ui, bot: &BotProfile, look: &Look) -> El {
     pressable(row, true, move |s: &mut Ui| s.choose_bot(&id))
 }
 
-/// "Add a teammate", the last row of the team.
+/// "Add bot", the last row of the team.
 fn add_row(t: &Theme) -> El {
     let row = row()
         .key("rd-add-teammate")
         .role("button")
-        .label("Add a teammate")
+        .label("Add bot")
         .w_full()
         .px(10.0)
         .py(7.0)
@@ -505,11 +495,7 @@ fn add_row(t: &Theme) -> El {
         .radius(9.0)
         .hover(t.hover.alpha(0.55))
         .child(add_icon(t))
-        .child(one_line(
-            "Add a teammate",
-            font(13.0, 400.0),
-            t.muted_foreground,
-        ));
+        .child(one_line("Add bot", font(13.0, 400.0), t.muted_foreground));
     pressable(row, true, |s: &mut Ui| s.open_settings(Some(Page::NewBot)))
 }
 

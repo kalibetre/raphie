@@ -212,7 +212,7 @@ export function Workspace({
   const [skippedOnboarding, setSkippedOnboarding] = useState(false);
   const welcomed = useContext(WelcomedContext);
   const mobile = useIsMobile();
-  // A phone opens on your team; this is the chosen bot's chat, open before
+  // A phone opens on the bots; this is the chosen bot's chat, open before
   // its first message gives it an address.
   const [composing, setComposing] = useState(false);
   useEffect(() => {
@@ -385,7 +385,7 @@ export function Workspace({
         : undefined;
   const settings = view === "settings";
 
-  // On a phone your team is a screen of its own, until a bot is chosen.
+  // On a phone the bots are a screen of their own, until a bot is chosen.
   const listScreen =
     mobile && !view && !sessionId && !legacyConversationId && !composing;
   // A bot opens on its chat, once it has one.
