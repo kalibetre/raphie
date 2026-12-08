@@ -132,7 +132,7 @@ pub fn waiting_line(name: &str, questions: u32, approvals: u32) -> String {
 }
 
 pub fn presence(s: &Ui, bot_id: &str) -> Presence {
-    if !s.model.reach.is_up() {
+    if !s.model.bot_reachable(bot_id) {
         return Presence::Offline;
     }
     let sessions = s.sessions_of(bot_id);
@@ -274,10 +274,12 @@ fn rail_requests(s: &Ui, look: &Look) -> Option<El> {
         .model
         .bots
         .iter()
+        // Not while its runtime is out of reach: what it last said may be
+        // done.
+        .filter(|bot| s.model.bot_reachable(&bot.id))
         .filter_map(|bot| Some((bot, waiting_on_owner(&s.sessions_of(&bot.id))?)))
         .collect();
-    // Not while the runtime is out of reach: what it last said may be done.
-    if waiting.is_empty() || !s.model.reach.is_up() {
+    if waiting.is_empty() {
         return None;
     }
     waiting.sort_by_key(|(_, waiting)| std::cmp::Reverse(waiting.last_at));
@@ -399,10 +401,12 @@ fn requests(s: &Ui, look: &Look) -> Option<El> {
         .model
         .bots
         .iter()
+        // Not while its runtime is out of reach: what it last said may be
+        // done.
+        .filter(|bot| s.model.bot_reachable(&bot.id))
         .filter_map(|bot| Some((bot, waiting_on_owner(&s.sessions_of(&bot.id))?)))
         .collect();
-    // Not while the runtime is out of reach: what it last said may be done.
-    if waiting.is_empty() || !s.model.reach.is_up() {
+    if waiting.is_empty() {
         return None;
     }
     waiting.sort_by_key(|(_, waiting)| std::cmp::Reverse(waiting.last_at));
@@ -518,26 +522,44 @@ pub fn plain(preview: &str) -> String {
         .join(" ")
 }
 
-/// The brand, where Raphie runs, and the settings gear at the brand mark's
-/// size. "Not answering" when the last check found Raphie down, and
-/// "Reconnecting…" while the open conversation's stream is down.
+/// The brand and the settings gear at the brand mark's size, with
+/// "Reconnecting…" while the open conversation's stream is down. Which
+/// runtime a bot runs on is on its Profile, not here (the web's
+/// `.roster-footer`).
 fn footer(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
-    let answering = s.model.reach.is_up();
-    let streaming = s
+    let reconnecting = s
         .model
         .conversation
         .as_ref()
-        .is_none_or(|c| c.stream != StreamStatus::Reconnecting);
-    let online = answering && streaming;
-    let origin = s.model.origin.as_ref();
-    let place = match (s.model.runtime_name(), origin) {
-        (Some(name), _) => name.to_owned(),
-        (None, Some(origin)) if !origin.is_local() => origin.host(),
-        _ => "This Mac".to_owned(),
-    };
+        .is_some_and(|c| c.stream == StreamStatus::Reconnecting);
     let wordmark = font(13.0, 650.0).tracking(-0.1);
     let brand = sage_tone();
+    let mut status = row()
+        .key("rd-stream-status")
+        .grow(1.0)
+        .min_w(0.0)
+        .ml(4.0)
+        .gap(6.0)
+        .center_y()
+        .live_region(LiveRegion::Polite);
+    if reconnecting {
+        status = status
+            .child(
+                el().size(6.0, 6.0)
+                    .radius(3.0)
+                    .fill(t.attention)
+                    .a11y_hidden(),
+            )
+            .child(
+                one_line(
+                    "Reconnecting…".to_owned(),
+                    font(12.0, 400.0),
+                    t.muted_foreground,
+                )
+                .shrink(),
+            );
+    }
     row()
         .key("rd-account")
         .w_full()
@@ -548,37 +570,7 @@ fn footer(s: &Ui, look: &Look) -> El {
         .center_y()
         .child(bot_avatar(MARK_FACE, brand, MARK))
         .child(text("raphie").font(wordmark).color(t.foreground))
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .ml(4.0)
-                .gap(6.0)
-                .center_y()
-                .help(origin.map(ToString::to_string).unwrap_or_default())
-                .child(
-                    el().size(6.0, 6.0)
-                        .radius(3.0)
-                        .fill(if online { t.accent } else { t.attention })
-                        .a11y_hidden(),
-                )
-                .child(
-                    one_line(
-                        if !answering {
-                            "Not answering".to_owned()
-                        } else if streaming {
-                            place
-                        } else {
-                            "Reconnecting…".to_owned()
-                        },
-                        font(12.0, 400.0),
-                        t.muted_foreground,
-                    )
-                    .key("rd-stream-status")
-                    .shrink()
-                    .live_region(LiveRegion::Polite),
-                ),
-        )
+        .child(status)
         .child(
             icon_button(t, &icons::SETTINGS, GEAR, "Settings (⌘,)")
                 .key("rd-settings")

@@ -98,6 +98,9 @@ pub struct Host {
     pub telemetry_off: bool,
     /// The runtime's name once a test renamed it; `homelab` until then.
     pub runtime_name: Option<String>,
+    /// The bots it lists instead of the two it starts with, so a second
+    /// host can run bots of its own.
+    pub bots: Option<Vec<Value>>,
     /// The identity `/api/runtime` reports, `workspace-1` when unset: a
     /// second host gives itself another to be another runtime.
     pub runtime_id: Option<String>,
@@ -1707,6 +1710,9 @@ async fn bots(State(fake): State<Fake>, headers: HeaderMap) -> Response {
 /// The bots as the runtime lists them: the two it starts with, less any a
 /// test deleted, then any a test created.
 fn bot_list(host: &Host) -> Vec<Value> {
+    if let Some(bots) = &host.bots {
+        return bots.clone();
+    }
     let revision = host.profile_revision.max(1);
     let mut items = vec![
         json!({ "id": FIRST_BOT, "name": "Raphie", "description": "", "personality": "", "color": null,

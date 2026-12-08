@@ -19,7 +19,7 @@ use rune::{
 use rune_kit::Dialog;
 
 use super::instructions::{Instructions, instructions_field};
-use super::parts::{SaveBar, Scope, page, save_bar as save_bar_of};
+use super::parts::{SaveBar, Scope, group, page, save_bar as save_bar_of, setting};
 use crate::avatar::{PALETTE_NAMES, Tones, bot_avatar, tone_of};
 use crate::icons;
 use crate::sections::{BotSection, Page};
@@ -69,7 +69,12 @@ pub fn profile(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El 
         )
         .self_start()
     };
-    let mut groups = vec![identity, personality, own_instructions(s, t)];
+    let mut groups = vec![
+        where_it_runs(s, &bot.id, t),
+        identity,
+        personality,
+        own_instructions(s, t),
+    ];
     groups.extend(built_in_instructions(s, t));
     groups.push(replies(s, t));
     groups.extend(self_updates(s, t));
@@ -88,6 +93,42 @@ pub fn profile(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El 
         },
         groups,
         look,
+    )
+}
+
+/// Which runtime the bot runs on: its own page says so, since the roster
+/// lists every runtime's bots without naming where they run (the web's
+/// `bot-runtime.tsx`).
+fn where_it_runs(s: &Ui, bot_id: &str, t: &Theme) -> El {
+    let runtime = s.model.runtime_of(bot_id);
+    let paired = s
+        .model
+        .paired_runtimes
+        .iter()
+        .flatten()
+        .find(|paired| paired.id == runtime);
+    let (name, description) = if runtime.is_empty() {
+        (
+            s.model.runtime_name().unwrap_or("This runtime").to_owned(),
+            "The runtime this app signed in to.".to_owned(),
+        )
+    } else {
+        match paired {
+            Some(paired) => (
+                paired.name.clone(),
+                format!("A paired runtime, at {}.", paired.origin.host()),
+            ),
+            None => (
+                "A paired runtime".to_owned(),
+                "A paired runtime.".to_owned(),
+            ),
+        }
+    };
+    group(
+        t,
+        "Where it runs",
+        "",
+        vec![setting(t, None, &name, &description, None).key("rd-profile-runtime")],
     )
 }
 

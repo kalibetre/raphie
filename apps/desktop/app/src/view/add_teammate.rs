@@ -29,6 +29,8 @@ pub(super) struct MeetCopy<'a> {
     pub lede: &'static str,
     /// The prefix of the step's element keys.
     pub keys: &'static str,
+    /// Where the teammate will run, when there is a choice.
+    pub place: Option<El>,
 }
 
 /// "Nothing": the new teammate starts knowing nothing of the owner.
@@ -89,6 +91,7 @@ pub fn add_teammate(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
             heading: "Meet your new teammate",
             lede: "Give them a name, a colour and something to look after.",
             keys: "rd-add",
+            place: runs_on(s, look, overlays),
         };
         (0, meet_step(s, look, copy, cancel, next))
     };
@@ -189,7 +192,8 @@ pub(super) fn meet_step(
                                 .font(font(12.0, 400.0))
                                 .color(t.faint)
                                 .wrap(),
-                        ),
+                        )
+                        .children(copy.place),
                 )
                 .child(swatches),
         )
@@ -209,12 +213,14 @@ pub(super) fn meet_step(
 /// teammate starts with, copied once, or nothing. Shown only while other
 /// bots exist; the first one is chosen until the owner picks another.
 fn knows(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> Option<El> {
-    if s.model.bots.is_empty() {
+    // Only a bot on the same runtime can lend what it knows.
+    let bots = s.model.bots_of(&s.runs_on);
+    if bots.is_empty() {
         return None;
     }
     let t = &look.theme;
     // The handler outlives this frame, so it owns its copy of the choices.
-    let choices = owner_from_choices(&s.model.bots);
+    let choices = owner_from_choices(&bots);
     let names: Vec<&str> = choices.iter().map(|(_, label)| label.as_str()).collect();
     // Found by the bot's id, never by its name.
     let current = choices
@@ -256,6 +262,60 @@ fn knows(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> Option<El> {
                     .wrap(),
             ),
     )
+}
+
+/// "Runs on": the runtime a new teammate is created on, shown only when
+/// this app is paired with another. Starts as the open bot's runtime, as
+/// the web's does.
+fn runs_on(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> Option<El> {
+    let choices = unique_labels(s.runtime_choices());
+    if choices.len() < 2 {
+        return None;
+    }
+    let t = &look.theme;
+    let names: Vec<&str> = choices.iter().map(|(_, label)| label.as_str()).collect();
+    let current = choices
+        .iter()
+        .find(|(id, _)| *id == s.runs_on)
+        .map(|(_, label)| label.as_str());
+    let width = (s.workspace_width - 48.0).clamp(220.0, 440.0);
+    let select = Select::new("rd-add-runs-on", &names)
+        .label("Runs on")
+        .appearance(SelectAppearance::Field)
+        .width(width)
+        .current(current)
+        .open(s.choosing_runs_on)
+        .disabled(s.model.creating_bot)
+        .on_toggle(|s: &mut Ui| s.choosing_runs_on = !s.choosing_runs_on)
+        .on_close(|s: &mut Ui| s.choosing_runs_on = false)
+        .on_choose(move |s: &mut Ui, chosen: &str, _: &mut Tx| {
+            if let Some((id, _)) = choices.iter().find(|(_, label)| label == chosen) {
+                s.choose_runs_on(id.clone());
+            }
+        })
+        .build(&look.kit, overlays);
+    Some(
+        col()
+            .key("rd-add-runs-on-field")
+            .w_full()
+            .mt(8.0)
+            .gap(6.0)
+            .child(field_label(t, "Runs on"))
+            .child(select),
+    )
+}
+
+/// Makes each option's text unique with zero-width spaces, since the
+/// kit's `Select` hands back only the text (see `owner_from_choices`).
+fn unique_labels(choices: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut unique: Vec<(String, String)> = Vec::with_capacity(choices.len());
+    for (id, mut label) in choices {
+        while unique.iter().any(|(_, taken)| *taken == label) {
+            label.push('\u{200B}');
+        }
+        unique.push((id, label));
+    }
+    unique
 }
 
 /// The copy choices as `(bot id, option text)`: "Nothing" first, then

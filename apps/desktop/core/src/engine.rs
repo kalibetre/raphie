@@ -18,6 +18,7 @@
 //! this into a compile-time guarantee: a task cannot hold `&mut Engine`,
 //! because the run loop already owns it.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc as std_mpsc;
@@ -292,6 +293,8 @@ pub enum Command {
     /// Create a bot.
     CreateBot {
         bot: NewBot,
+        /// The paired runtime to create it on; `""` for the signed-in one.
+        runtime: String,
     },
     /// Delete a bot and everything the runtime keeps for it. `name` and
     /// `revision` are the bot as the owner confirmed it.
@@ -633,6 +636,9 @@ impl Client {
             pairing: None,
             pairing_generation: 0,
             main_id: None,
+            others: HashMap::new(),
+            watchers: HashMap::new(),
+            bot_home: HashMap::new(),
         };
         runtime.spawn(engine.run(commands));
         Client {
@@ -695,6 +701,29 @@ enum Input {
     },
     /// The paired runtimes as just checked.
     PairedChecked(Vec<PairedRuntimeView>),
+    /// A paired runtime's client, with its token, ready for its bots.
+    PairedApi {
+        runtime: String,
+        api: ApiClient,
+    },
+    /// A runtime's bots as it just listed them; `runtime` is `""` for the
+    /// signed-in one.
+    Listed {
+        runtime: String,
+        bots: Vec<BotProfile>,
+    },
+    /// A bot was created on `runtime`.
+    Created {
+        runtime: String,
+        profile: BotProfile,
+    },
+    /// A paired runtime refused this app's token.
+    Refused {
+        runtime: String,
+    },
+    /// The signed-in runtime refused this app's token, checked after some
+    /// request was refused.
+    SignedOut,
 }
 
 /// Sends events to the UI and wakes it. Cloned into every task.
@@ -777,6 +806,13 @@ struct Engine {
     pairing_generation: u64,
     /// The identity of the runtime this app signed in to, once known.
     main_id: Option<String>,
+    /// Each paired runtime's client, by runtime id, once its token is read.
+    others: HashMap<String, ApiClient>,
+    /// Lists each paired runtime's bots and checks that it answers.
+    watchers: HashMap<String, Task>,
+    /// The paired runtime each of its bots runs on; a bot not here runs on
+    /// the signed-in one. Bot ids are UUIDs, unique across runtimes.
+    bot_home: HashMap<String, String>,
 }
 
 impl Engine {
@@ -812,9 +848,28 @@ impl Engine {
                         self.drop_main_from_paired();
                     }
                 }
-                Input::Expired => {
+                Input::Expired => self.confirm_expired(),
+                Input::SignedOut => {
                     if let Some(api) = self.api.take() {
                         self.sign_out(api.origin().clone(), Some(signed_out_notice()));
+                    }
+                }
+                Input::PairedApi { runtime, api } => {
+                    if self.watchers.contains_key(&runtime) {
+                        self.others.insert(runtime, api);
+                    }
+                }
+                Input::Listed { runtime, bots } => self.listed(runtime, bots),
+                Input::Created { runtime, profile } => {
+                    if !runtime.is_empty() {
+                        self.bot_home.insert(profile.id.clone(), runtime.clone());
+                    }
+                    self.emit.emit(Event::BotCreated { runtime, profile });
+                }
+                Input::Refused { runtime } => {
+                    if let Some(known) = self.paired.iter_mut().find(|known| known.id == runtime) {
+                        known.paired = false;
+                        self.emit.emit(Event::PairedRuntimes(self.paired.clone()));
                     }
                 }
             }
@@ -931,7 +986,7 @@ impl Engine {
             Command::TestMemory { bot_id } => self.test_memory(bot_id),
             Command::LoadBotHistory { bot_id } => self.load_bot_history(bot_id),
             Command::LoadPersonalityPresets => self.load_personality_presets(),
-            Command::CreateBot { bot } => self.create_bot(bot),
+            Command::CreateBot { bot, runtime } => self.create_bot(bot, runtime),
             Command::DeleteBot {
                 bot_id,
                 name,
@@ -1111,6 +1166,7 @@ impl Engine {
         tell_host_version(&self.emit, &api);
         // The runtime's name, for where the bots run.
         self.load_runtime_info();
+        self.watch_paired();
         // Who is signed in, for Settings → Account. Nothing depends on it, so
         // a failure only leaves the name out.
         let emit = self.emit.clone();
@@ -1139,7 +1195,10 @@ impl Engine {
             match answer {
                 Ok(bots) => {
                     let first = first_bot(&bots);
-                    emit.emit(Event::Bots(bots));
+                    let _ = inbox.send(Input::Listed {
+                        runtime: String::new(),
+                        bots,
+                    });
                     if let Some(bot_id) = first {
                         let _ = inbox.send(Input::Command(Command::SelectBot { bot_id }));
                     }
@@ -1168,6 +1227,9 @@ impl Engine {
         self.reach = None;
         self.bot_id = None;
         self.session_id = None;
+        self.watchers.clear();
+        self.others.clear();
+        self.bot_home.clear();
     }
 
     fn sign_out(&mut self, origin: Origin, notice: Option<String>) {
@@ -1270,6 +1332,12 @@ impl Engine {
                 self.paired.push(runtime);
                 self.save_paired();
                 self.emit.emit(Event::PairedRuntimes(self.paired.clone()));
+                // Paired again: its new token replaces the old client.
+                if let Some(id) = self.paired.last().map(|runtime| runtime.id.clone()) {
+                    self.watchers.remove(&id);
+                    self.others.remove(&id);
+                }
+                self.watch_paired();
                 if current {
                     self.emit.emit(Event::Pairing(Pairing::Paired(name)));
                 }
@@ -1314,6 +1382,7 @@ impl Engine {
         if self.paired.len() != before {
             self.save_paired();
             self.emit.emit(Event::PairedRuntimes(self.paired.clone()));
+            self.watch_paired();
         }
     }
 
@@ -1321,6 +1390,7 @@ impl Engine {
         self.paired.retain(|runtime| runtime.origin != origin);
         self.save_paired();
         self.emit.emit(Event::PairedRuntimes(self.paired.clone()));
+        self.watch_paired();
         // The signed-in runtime's token belongs to the sign-in.
         if self.api.as_ref().is_some_and(|api| api.origin() == &origin) {
             return;
@@ -1421,10 +1491,95 @@ impl Engine {
         });
     }
 
+    // ----- Bots on paired runtimes -----
+
+    /// The client for the runtime `bot_id` runs on: the signed-in one, or
+    /// a paired one once its token is read.
+    fn api_for(&self, bot_id: &str) -> Option<ApiClient> {
+        match self.bot_home.get(bot_id) {
+            Some(runtime) => self.others.get(runtime).cloned(),
+            None => self.api.clone(),
+        }
+    }
+
+    /// The client for the open bot's runtime.
+    fn active_api(&self) -> Option<ApiClient> {
+        self.bot_id
+            .as_deref()
+            .and_then(|bot_id| self.api_for(bot_id))
+    }
+
+    /// The paired runtime `bot_id` runs on; `""` for the signed-in one.
+    fn runtime_of(&self, bot_id: &str) -> String {
+        self.bot_home.get(bot_id).cloned().unwrap_or_default()
+    }
+
+    /// A runtime's bots as it just listed them: each paired one's are
+    /// remembered as running there, then the app hears of them.
+    fn listed(&mut self, runtime: String, bots: Vec<BotProfile>) {
+        if !runtime.is_empty() {
+            if !self.watchers.contains_key(&runtime) {
+                // Forgotten while it answered.
+                return;
+            }
+            self.bot_home.retain(|_, home| home != &runtime);
+            for bot in &bots {
+                self.bot_home.insert(bot.id.clone(), runtime.clone());
+            }
+        }
+        self.emit.emit(Event::Bots { runtime, bots });
+    }
+
+    /// Follows every paired runtime while signed in: one watcher each,
+    /// started for a runtime newly paired and stopped for one forgotten.
+    fn watch_paired(&mut self) {
+        if self.api.is_none() {
+            return;
+        }
+        let listed: Vec<String> = self
+            .paired
+            .iter()
+            .map(|runtime| runtime.id.clone())
+            .collect();
+        self.watchers.retain(|id, _| listed.contains(id));
+        self.others.retain(|id, _| listed.contains(id));
+        self.bot_home.retain(|_, home| listed.contains(home));
+        self.emit.emit(Event::PairedRuntimes(self.paired.clone()));
+        for runtime in self.paired.clone() {
+            if self.watchers.contains_key(&runtime.id) {
+                continue;
+            }
+            let id = runtime.id.clone();
+            let task = Task::spawn(watch_runtime(
+                runtime,
+                self.store.clone(),
+                self.inbox.clone(),
+                self.emit.clone(),
+                self.config.reach_every,
+            ));
+            self.watchers.insert(id, task);
+        }
+    }
+
+    /// Some request was refused. Signs out only if the signed-in runtime
+    /// refuses this app too: a paired runtime refusing it is shown on that
+    /// runtime instead, by its watcher.
+    fn confirm_expired(&mut self) {
+        let Some(api) = self.api.clone() else { return };
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            if let Err(ApiError::Unauthenticated) = api.reach().await {
+                let _ = inbox.send(Input::SignedOut);
+            }
+        });
+    }
+
     // ----- Bots and sessions -----
 
     fn select_bot(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else { return };
+        let Some(api) = self.api_for(&bot_id) else {
+            return;
+        };
         self.bot_id = Some(bot_id.clone());
         self.session_id = None;
         self.session_stream = None;
@@ -1448,7 +1603,7 @@ impl Engine {
     }
 
     fn load_more_sessions(&mut self, after: String) {
-        let (Some(api), Some(bot_id)) = (self.api.clone(), self.bot_id.clone()) else {
+        let (Some(api), Some(bot_id)) = (self.active_api(), self.bot_id.clone()) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1469,7 +1624,7 @@ impl Engine {
         self.session_id = session_id.clone();
         self.session_stream = None;
         let (Some(api), Some(bot_id), Some(session_id)) =
-            (self.api.clone(), self.bot_id.clone(), session_id)
+            (self.active_api(), self.bot_id.clone(), session_id)
         else {
             return;
         };
@@ -1489,7 +1644,7 @@ impl Engine {
     }
 
     fn load_older(&mut self, session_id: String, before: String) {
-        let (Some(api), Some(bot_id)) = (self.api.clone(), self.bot_id.clone()) else {
+        let (Some(api), Some(bot_id)) = (self.active_api(), self.bot_id.clone()) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1518,7 +1673,7 @@ impl Engine {
         approval_mode: Option<ApprovalMode>,
         quote: Option<QuoteRef>,
     ) {
-        let (Some(api), Some(bot_id)) = (self.api.clone(), self.bot_id.clone()) else {
+        let (Some(api), Some(bot_id)) = (self.active_api(), self.bot_id.clone()) else {
             self.emit.emit(Event::MessageFailed {
                 message: "Choose a bot before sending.".into(),
             });
@@ -1573,12 +1728,13 @@ impl Engine {
     }
 
     fn load_inbox(&mut self, session_bots: Vec<String>, job_bots: Vec<String>) {
-        let Some(api) = self.api.clone() else {
-            return;
-        };
         // One task per request, so a slow bot does not hold up the rest.
+        // Each bot is asked on its own runtime.
         for bot_id in session_bots {
-            let (api, emit, inbox) = (api.clone(), self.emit.clone(), self.inbox.clone());
+            let Some(api) = self.api_for(&bot_id) else {
+                continue;
+            };
+            let (emit, inbox) = (self.emit.clone(), self.inbox.clone());
             tokio::spawn(async move {
                 match api.sessions(&bot_id, None).await {
                     Ok(page) => emit.emit(Event::InboxSessions {
@@ -1595,7 +1751,10 @@ impl Engine {
             });
         }
         for bot_id in job_bots {
-            let (api, emit, inbox) = (api.clone(), self.emit.clone(), self.inbox.clone());
+            let Some(api) = self.api_for(&bot_id) else {
+                continue;
+            };
+            let (emit, inbox) = (self.emit.clone(), self.inbox.clone());
             tokio::spawn(async move {
                 match api.job_notifications(&bot_id).await {
                     Ok(page) => emit.emit(Event::JobUpdates {
@@ -1617,7 +1776,7 @@ impl Engine {
     }
 
     fn acknowledge_run(&mut self, bot_id: String, run_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1635,7 +1794,7 @@ impl Engine {
 
     /// One step of a subscription sign-in; the answer reports where it is.
     fn provider_sign_in(&mut self, bot_id: String, step: SignInStep) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1674,7 +1833,7 @@ impl Engine {
     }
 
     fn mark_read(&mut self, bot_id: String, session_id: String, reply_count: u32) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let inbox = self.inbox.clone();
@@ -1690,7 +1849,7 @@ impl Engine {
     }
 
     fn load_preview(&mut self, bot_id: String, id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1738,7 +1897,7 @@ impl Engine {
     }
 
     fn load_approval_mode(&mut self, session_id: String) {
-        let (Some(api), Some(bot_id)) = (self.api.clone(), self.bot_id.clone()) else {
+        let (Some(api), Some(bot_id)) = (self.active_api(), self.bot_id.clone()) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1755,7 +1914,7 @@ impl Engine {
     }
 
     fn set_approval_mode(&mut self, session_id: String, mode: ApprovalMode) {
-        let (Some(api), Some(bot_id)) = (self.api.clone(), self.bot_id.clone()) else {
+        let (Some(api), Some(bot_id)) = (self.active_api(), self.bot_id.clone()) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1773,7 +1932,7 @@ impl Engine {
     }
 
     fn choose_model(&mut self, session_id: String, model: ModelSelection) {
-        let (Some(api), Some(bot_id)) = (self.api.clone(), self.bot_id.clone()) else {
+        let (Some(api), Some(bot_id)) = (self.active_api(), self.bot_id.clone()) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1792,7 +1951,7 @@ impl Engine {
     }
 
     fn attach(&mut self, bot_id: String, uploads: Vec<Upload>) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1820,7 +1979,7 @@ impl Engine {
     }
 
     fn download_attachment(&mut self, bot_id: String, id: String, name: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1859,7 +2018,7 @@ impl Engine {
     }
 
     fn decide(&mut self, approval_id: String, decision: Decision, scope: Scope) {
-        let (Some(api), Some(bot_id)) = (self.api.clone(), self.bot_id.clone()) else {
+        let (Some(api), Some(bot_id)) = (self.active_api(), self.bot_id.clone()) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1882,7 +2041,7 @@ impl Engine {
     }
 
     fn answer(&mut self, ask_id: String, answer: AskAnswer) {
-        let (Some(api), Some(bot_id)) = (self.api.clone(), self.bot_id.clone()) else {
+        let (Some(api), Some(bot_id)) = (self.active_api(), self.bot_id.clone()) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1903,7 +2062,7 @@ impl Engine {
     }
 
     fn load_settings(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1926,7 +2085,7 @@ impl Engine {
     }
 
     fn set_default_model(&mut self, bot_id: String, model_id: String, connection_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -1951,7 +2110,7 @@ impl Engine {
     }
 
     fn change_connection(&mut self, bot_id: String, change: ConnectionChange) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2001,7 +2160,7 @@ impl Engine {
     }
 
     fn load_memory(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2021,7 +2180,7 @@ impl Engine {
     }
 
     fn save_memory(&mut self, bot_id: String, update: MemoryUpdate) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2040,7 +2199,7 @@ impl Engine {
     }
 
     fn test_memory(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2060,7 +2219,7 @@ impl Engine {
     }
 
     fn load_bot_history(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2098,8 +2257,16 @@ impl Engine {
         });
     }
 
-    fn create_bot(&mut self, bot: NewBot) {
-        let Some(api) = self.api.clone() else {
+    fn create_bot(&mut self, bot: NewBot, runtime: String) {
+        let api = if runtime.is_empty() {
+            self.api.clone()
+        } else {
+            self.others.get(&runtime).cloned()
+        };
+        let Some(api) = api else {
+            self.emit.emit(Event::BotCreateFailed {
+                message: "That runtime is not answering. Try again once it does.".into(),
+            });
             return;
         };
         let emit = self.emit.clone();
@@ -2107,10 +2274,13 @@ impl Engine {
         tokio::spawn(async move {
             match api.create_bot(&bot).await {
                 Ok(profile) => {
-                    emit.emit(Event::BotCreated(profile));
+                    let _ = inbox.send(Input::Created {
+                        runtime: runtime.clone(),
+                        profile,
+                    });
                     // The list as the host has it now, in its order.
                     if let Ok(bots) = api.bots().await {
-                        emit.emit(Event::Bots(bots));
+                        let _ = inbox.send(Input::Listed { runtime, bots });
                     }
                 }
                 Err(ApiError::Unauthenticated) => {
@@ -2124,9 +2294,10 @@ impl Engine {
     }
 
     fn delete_bot(&mut self, bot_id: String, name: String, revision: u32) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
+        let runtime = self.runtime_of(&bot_id);
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
@@ -2143,7 +2314,7 @@ impl Engine {
                     // The bot may have changed elsewhere: read the list so
                     // the page shows it as it is now.
                     if let Ok(bots) = api.bots().await {
-                        emit.emit(Event::Bots(bots));
+                        let _ = inbox.send(Input::Listed { runtime, bots });
                     }
                     emit.emit(Event::BotDeleteFailed {
                         message: error.to_string(),
@@ -2154,7 +2325,7 @@ impl Engine {
     }
 
     fn load_skills(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2174,7 +2345,7 @@ impl Engine {
     }
 
     fn load_skill(&mut self, bot_id: String, name: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2204,7 +2375,7 @@ impl Engine {
         from: i64,
         to: i64,
     ) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2222,7 +2393,7 @@ impl Engine {
     }
 
     fn undo_skill_change(&mut self, bot_id: String, id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2251,7 +2422,7 @@ impl Engine {
     }
 
     fn change_skill(&mut self, bot_id: String, change: SkillChange) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2308,7 +2479,7 @@ impl Engine {
     }
 
     fn load_owner(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2358,7 +2529,7 @@ impl Engine {
     }
 
     fn save_owner(&mut self, bot_id: String, owner: SaveOwnerProfile) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2378,7 +2549,7 @@ impl Engine {
     }
 
     fn load_sandbox(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2401,7 +2572,7 @@ impl Engine {
     }
 
     fn save_sandbox(&mut self, bot_id: String, update: SandboxUpdate) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2452,7 +2623,7 @@ impl Engine {
     }
 
     fn load_bot_activity(&mut self, bot_id: String, run: Option<String>) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2557,7 +2728,7 @@ impl Engine {
     }
 
     fn load_handoffs(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2575,7 +2746,7 @@ impl Engine {
     }
 
     fn cancel_handoff(&mut self, bot_id: String, id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2598,7 +2769,7 @@ impl Engine {
     }
 
     fn load_work(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2610,7 +2781,7 @@ impl Engine {
 
     /// Stops an item's run, then fetches the lists again.
     fn cancel_work(&mut self, bot_id: String, id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2636,7 +2807,7 @@ impl Engine {
     /// Opens a work item (without `id`) or changes one, then fetches the
     /// lists again.
     fn save_work(&mut self, bot_id: String, id: Option<String>, change: WorkChange) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2673,7 +2844,7 @@ impl Engine {
     }
 
     fn load_jobs(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2693,7 +2864,7 @@ impl Engine {
     }
 
     fn add_job(&mut self, bot_id: String, job: NewJob) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2712,7 +2883,7 @@ impl Engine {
     }
 
     fn change_job(&mut self, bot_id: String, id: String, action: JobAction) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2741,7 +2912,7 @@ impl Engine {
         before: Option<String>,
         ticket: u64,
     ) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2770,7 +2941,7 @@ impl Engine {
     }
 
     fn load_workspace_files(&mut self, bot_id: String, path: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2797,7 +2968,7 @@ impl Engine {
         name: String,
         revision: u64,
     ) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2838,7 +3009,7 @@ impl Engine {
     }
 
     fn load_channels(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2858,7 +3029,7 @@ impl Engine {
     }
 
     fn load_channel_home(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2878,7 +3049,7 @@ impl Engine {
     }
 
     fn change_channel(&mut self, bot_id: String, change: ChannelChange) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2927,7 +3098,7 @@ impl Engine {
     }
 
     fn load_mcp(&mut self, bot_id: String) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2947,7 +3118,7 @@ impl Engine {
     }
 
     fn add_mcp(&mut self, bot_id: String, connection: NewMcpConnection) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2966,7 +3137,7 @@ impl Engine {
     }
 
     fn change_mcp(&mut self, bot_id: String, id: String, action: McpAction) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -2985,7 +3156,7 @@ impl Engine {
     }
 
     fn browse_memory(&mut self, bot_id: String, after: Option<String>, ticket: u64) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -3007,7 +3178,7 @@ impl Engine {
     }
 
     fn search_memory(&mut self, bot_id: String, query: String, ticket: u64) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -3033,7 +3204,7 @@ impl Engine {
     /// Corrects a memory (`content` is what it should say) or forgets it
     /// (`None`).
     fn change_memory(&mut self, bot_id: String, id: String, content: Option<String>) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
         let emit = self.emit.clone();
@@ -3060,11 +3231,15 @@ impl Engine {
         let Some(api) = self.api.clone() else {
             return;
         };
-        let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
             match api.bots().await {
-                Ok(bots) => emit.emit(Event::Bots(bots)),
+                Ok(bots) => {
+                    let _ = inbox.send(Input::Listed {
+                        runtime: String::new(),
+                        bots,
+                    });
+                }
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }
@@ -3075,9 +3250,10 @@ impl Engine {
     }
 
     fn save_profile(&mut self, bot_id: String, update: UpdateBotProfile) {
-        let Some(api) = self.api.clone() else {
+        let Some(api) = self.api_for(&bot_id) else {
             return;
         };
+        let runtime = self.runtime_of(&bot_id);
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
@@ -3097,7 +3273,7 @@ impl Engine {
                     // The save may have lost to another client's: fetch the
                     // list so the page can say the bot changed elsewhere.
                     if let Ok(bots) = api.bots().await {
-                        emit.emit(Event::Bots(bots));
+                        let _ = inbox.send(Input::Listed { runtime, bots });
                     }
                     emit.emit(Event::ProfileFailed {
                         bot_id,
@@ -3109,7 +3285,7 @@ impl Engine {
     }
 
     fn control(&mut self, session_id: String, action: ControlAction, turn_id: Option<String>) {
-        let (Some(api), Some(bot_id)) = (self.api.clone(), self.bot_id.clone()) else {
+        let (Some(api), Some(bot_id)) = (self.active_api(), self.bot_id.clone()) else {
             return;
         };
         let emit = self.emit.clone();
@@ -3194,6 +3370,64 @@ async fn save_token(
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
+}
+
+/// Lists a paired runtime's bots every `every`, which also tells whether it
+/// answers. Its bots show offline while it does not, and for good once it
+/// refuses this app's token, until it is paired again.
+async fn watch_runtime(
+    runtime: PairedRuntimeView,
+    store: Arc<dyn TokenStore>,
+    inbox: mpsc::UnboundedSender<Input>,
+    emit: Emitter,
+    every: Duration,
+) {
+    let id = runtime.id.clone();
+    let down = |emit: &Emitter| {
+        emit.emit(Event::RuntimeReach {
+            runtime: id.clone(),
+            up: false,
+        })
+    };
+    let origin = runtime.origin.clone();
+    let token = tokio::task::spawn_blocking(move || store.load(&origin)).await;
+    let (Ok(Ok(Some(token))), Ok(api)) = (token, ApiClient::new(runtime.origin.clone())) else {
+        down(&emit);
+        return;
+    };
+    let api = api.with_token(token);
+    let _ = inbox.send(Input::PairedApi {
+        runtime: id.clone(),
+        api: api.clone(),
+    });
+    let mut last = None;
+    loop {
+        let up = match api.bots().await {
+            Ok(bots) => {
+                let _ = inbox.send(Input::Listed {
+                    runtime: id.clone(),
+                    bots,
+                });
+                true
+            }
+            Err(ApiError::Unauthenticated) => {
+                let _ = inbox.send(Input::Refused {
+                    runtime: id.clone(),
+                });
+                down(&emit);
+                return;
+            }
+            Err(_) => false,
+        };
+        if last != Some(up) {
+            last = Some(up);
+            emit.emit(Event::RuntimeReach {
+                runtime: id.clone(),
+                up,
+            });
+        }
+        sleep(every).await;
+    }
 }
 
 /// Follows an event stream until cancelled, turning each JSON event into an

@@ -85,6 +85,11 @@ export function TeammateFlow({
   // With several runtimes, a new teammate may run on any of them; it starts
   // on the open bot's.
   const [runsOn, setRunsOn] = useState(workspace.runtime);
+  // A runtime copies what a bot knows only from its own bots.
+  const placeBots =
+    team.find((roster) => roster.runtime === runsOn)?.bots ??
+    bots.data?.items ??
+    [];
   const elsewhere = useMutation({
     mutationFn: (input: ReturnType<typeof createRequest>) =>
       backend.paired(runsOn).api<BotProfile>("/api/bots", input),
@@ -184,7 +189,15 @@ export function TeammateFlow({
                   <span>Runs on</span>
                   <Select
                     value={runsOn}
-                    onValueChange={(value) => setRunsOn(value ?? "")}
+                    onValueChange={(value) => {
+                      const next = value ?? "";
+                      setRunsOn(next);
+                      change({
+                        ownerFrom:
+                          team.find((roster) => roster.runtime === next)
+                            ?.bots[0]?.id ?? "",
+                      });
+                    }}
                   >
                     <SelectTrigger aria-label="Runs on">
                       <SelectValue>{placeName(team, runsOn)}</SelectValue>
@@ -234,7 +247,7 @@ export function TeammateFlow({
             botId={botId}
             draft={draft}
             presets={presets}
-            knows={bot ? undefined : bots.data?.items}
+            knows={bot ? undefined : placeBots}
             onChange={change}
             error={error}
             actions={

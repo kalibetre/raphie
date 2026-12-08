@@ -210,6 +210,7 @@ fn teammate(s: &Ui, look: &Look) -> El {
         heading: "Meet your new teammate",
         lede: "Give them a name, a colour and something to look after.",
         keys: "rd-onboarding",
+        place: None,
     };
     meet_step(s, look, copy, back, |s: &mut Ui| s.onboarding_next())
 }

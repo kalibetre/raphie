@@ -116,8 +116,11 @@ pub enum Event {
     },
     /// The built-in personalities a bot can start from.
     PersonalityPresets(Vec<PersonalityPreset>),
-    /// A bot was created; this is it.
-    BotCreated(BotProfile),
+    /// A bot was created on `runtime` (`""` for the signed-in one).
+    BotCreated {
+        runtime: String,
+        profile: BotProfile,
+    },
     BotCreateFailed {
         message: String,
     },
@@ -429,7 +432,17 @@ pub enum Event {
     Account(Option<Account>),
     /// The release the signed-in Raphie runs.
     HostVersion(String),
-    Bots(Vec<BotProfile>),
+    /// A runtime's bots: the signed-in one's when `runtime` is `""`, or
+    /// the paired runtime's with that id.
+    Bots {
+        runtime: String,
+        bots: Vec<BotProfile>,
+    },
+    /// Whether a paired runtime answered its last check.
+    RuntimeReach {
+        runtime: String,
+        up: bool,
+    },
     BotSelected {
         bot_id: String,
     },
@@ -1034,7 +1047,14 @@ pub struct Model {
     pub saving_profile: bool,
     /// Why the last profile save failed, until the next attempt.
     pub profile_error: Option<String>,
+    /// Every bot the owner can reach, in one team: the signed-in runtime's
+    /// first, then each paired runtime's.
     pub bots: Vec<BotProfile>,
+    /// The paired runtime each of its bots runs on; a bot not here runs on
+    /// the signed-in one.
+    pub bot_runtimes: HashMap<String, String>,
+    /// Paired runtimes that did not answer their last check.
+    pub runtimes_down: HashSet<String>,
     /// The host's bot list has arrived, so an empty `bots` means the
     /// runtime has none rather than that they are on their way.
     pub bots_loaded: bool,
@@ -1184,6 +1204,8 @@ impl Default for Model {
             saving_profile: false,
             profile_error: None,
             bots: Vec::new(),
+            bot_runtimes: HashMap::new(),
+            runtimes_down: HashSet::new(),
             bots_loaded: false,
             bot_id: None,
             sessions: Vec::new(),
@@ -1323,13 +1345,15 @@ impl Model {
                 self.bot_history_error = Some((bot_id, message));
             }
             Event::PersonalityPresets(items) => self.personality_presets = Some(items),
-            Event::BotCreated(profile) => {
+            Event::BotCreated { runtime, profile } => {
                 self.creating_bot = false;
                 self.profile_error = None;
                 let id = profile.id.clone();
                 // The list is read again too; until then show the new bot.
                 if !self.bots.iter().any(|bot| bot.id == id) {
-                    self.bots.push(profile);
+                    let mut bots = self.bots_of(&runtime);
+                    bots.push(profile);
+                    self.set_bots(&runtime, bots);
                 }
                 return vec![Effect::BotCreated(id)];
             }
@@ -1428,7 +1452,22 @@ impl Model {
             Event::RuntimeInfo { origin, info } => {
                 self.runtime_info = Some((origin, info));
             }
-            Event::PairedRuntimes(runtimes) => self.paired_runtimes = Some(runtimes),
+            Event::PairedRuntimes(runtimes) => {
+                // A forgotten runtime's bots leave the team.
+                let gone: HashSet<String> = self
+                    .bot_runtimes
+                    .iter()
+                    .filter(|(_, home)| !runtimes.iter().any(|runtime| &runtime.id == *home))
+                    .map(|(bot, _)| bot.clone())
+                    .collect();
+                if !gone.is_empty() {
+                    self.bots.retain(|bot| !gone.contains(&bot.id));
+                    self.bot_runtimes.retain(|bot, _| !gone.contains(bot));
+                }
+                self.runtimes_down
+                    .retain(|id| runtimes.iter().any(|runtime| &runtime.id == id));
+                self.paired_runtimes = Some(runtimes);
+            }
             Event::Pairing(pairing) => self.pairing = pairing,
             Event::OwnerSaveFailed { bot_id, message } => {
                 self.saving_owner.remove(&bot_id);
@@ -1701,9 +1740,18 @@ impl Model {
                 self.saving_profile = false;
                 self.profile_error = Some(message);
             }
-            Event::Bots(bots) => {
-                self.bots = bots;
-                self.bots_loaded = true;
+            Event::Bots { runtime, bots } => {
+                if runtime.is_empty() {
+                    self.bots_loaded = true;
+                }
+                self.set_bots(&runtime, bots);
+            }
+            Event::RuntimeReach { runtime, up } => {
+                if up {
+                    self.runtimes_down.remove(&runtime);
+                } else {
+                    self.runtimes_down.insert(runtime);
+                }
             }
             Event::BotSelected { bot_id } => self.select_bot(bot_id),
             Event::Sessions { bot_id, page, more } => {
@@ -2073,6 +2121,79 @@ impl Model {
     pub fn built_in_instructions(&self) -> Option<&str> {
         let (origin, info) = self.runtime_info.as_ref()?;
         (self.origin.as_ref() == Some(origin)).then_some(info.built_in_instructions.as_str())
+    }
+
+    /// The paired runtime `bot_id` runs on; `""` for the signed-in one.
+    pub fn runtime_of(&self, bot_id: &str) -> &str {
+        self.bot_runtimes.get(bot_id).map_or("", String::as_str)
+    }
+
+    /// Whether the runtime `bot_id` runs on answered its last check.
+    pub fn bot_reachable(&self, bot_id: &str) -> bool {
+        match self.bot_runtimes.get(bot_id) {
+            Some(runtime) => !self.runtimes_down.contains(runtime),
+            None => self.reach.is_up(),
+        }
+    }
+
+    /// The bots of one runtime, in the team's order.
+    pub fn bots_of(&self, runtime: &str) -> Vec<BotProfile> {
+        self.bots
+            .iter()
+            .filter(|bot| self.runtime_of(&bot.id) == runtime)
+            .cloned()
+            .collect()
+    }
+
+    /// Replaces one runtime's bots, keeping the team's order: the signed-in
+    /// runtime's first, then each paired runtime's in the order it was
+    /// paired. A runtime not yet listed goes last.
+    pub fn set_bots(&mut self, runtime: &str, bots: Vec<BotProfile>) {
+        let gone: Vec<String> = self
+            .bots
+            .iter()
+            .filter(|bot| self.runtime_of(&bot.id) == runtime)
+            .map(|bot| bot.id.clone())
+            .collect();
+        for id in &gone {
+            self.bot_runtimes.remove(id);
+        }
+        self.bots.retain(|bot| !gone.contains(&bot.id));
+        if !runtime.is_empty() {
+            for bot in &bots {
+                self.bot_runtimes.insert(bot.id.clone(), runtime.to_owned());
+            }
+        }
+        self.bots.extend(bots);
+        let order: Vec<&str> = std::iter::once("")
+            .chain(self.paired_runtimes.iter().flatten().map(|r| r.id.as_str()))
+            .collect();
+        let rank = |runtime: &str| {
+            order
+                .iter()
+                .position(|known| *known == runtime)
+                .unwrap_or(order.len())
+        };
+        let ranks: HashMap<String, usize> = self
+            .bots
+            .iter()
+            .map(|bot| (bot.id.clone(), rank(self.runtime_of(&bot.id))))
+            .collect();
+        // Stable: each runtime keeps its own order.
+        self.bots.sort_by_key(|bot| ranks[&bot.id]);
+    }
+
+    /// The name of the runtime `bot_id` runs on, once known.
+    pub fn bot_runtime_name(&self, bot_id: &str) -> Option<&str> {
+        match self.bot_runtimes.get(bot_id) {
+            Some(runtime) => self
+                .paired_runtimes
+                .iter()
+                .flatten()
+                .find(|paired| &paired.id == runtime)
+                .map(|paired| paired.name.as_str()),
+            None => self.runtime_name(),
+        }
     }
 
     /// The signed-in runtime's own name, once it has said it; `None`

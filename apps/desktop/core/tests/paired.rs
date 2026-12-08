@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use raphie_core::model::{AuthState, Event, Pairing};
 use raphie_core::settings::Settings;
-use support::{Driver, FakeHost, TOKEN};
+use support::{Driver, FIRST_BOT, FakeHost, TOKEN};
 
 /// Signed in to `main`, with settings kept at `path`.
 fn signed_in(main: &FakeHost, store: &MemoryStore, path: &std::path::Path) -> Driver {
@@ -351,4 +351,98 @@ fn pairing_waits_to_know_which_runtime_this_app_signed_in_to() {
         |m, _| matches!(&m.pairing, Pairing::Failed(message) if message.contains("not answering")),
     );
     assert!(other.requests("/api/auth/device/code").is_empty());
+}
+
+#[test]
+fn a_paired_runtimes_bots_join_the_team_and_are_asked_there() {
+    // This app's own runtime runs one bot; the paired one runs the fake's
+    // usual two, so the first bot's routes are served there.
+    let main = FakeHost::start();
+    main.with(|h| {
+        h.bots = Some(vec![serde_json::json!({
+            "id": "b-home", "name": "Home", "description": "", "personality": "",
+            "color": null, "revision": 1, "createdAt": 1, "updatedAt": 1
+        })])
+    });
+    let other = other_runtime();
+    let store = MemoryStore::new();
+    let path = settings_file("team");
+    let config = EngineConfig {
+        settings_path: Some(path.clone()),
+        reach_every: Duration::from_millis(40),
+        ..support::fast_config()
+    };
+    let mut driver = Driver::with_config(Arc::new(store.clone()), config);
+    driver.send(Command::Connect {
+        origin: main.origin.clone(),
+    });
+    driver.until("signed in", |m, _| m.auth == AuthState::SignedIn);
+    driver.send(Command::PairRuntime {
+        origin: other.origin.clone(),
+    });
+    driver.until("paired", |m, _| matches!(m.pairing, Pairing::Paired(_)));
+
+    // One team: this runtime's bot first, then the paired runtime's.
+    driver.until("the team", |m, _| m.bots.len() == 3);
+    let ids: Vec<&str> = driver.model.bots.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(ids, ["b-home", FIRST_BOT, "b-research"]);
+    assert_eq!(driver.model.runtime_of("b-home"), "");
+    assert_eq!(driver.model.runtime_of(FIRST_BOT), "runtime-b");
+
+    // Opening one of its bots asks that runtime, with that runtime's token.
+    driver.send(Command::SelectBot {
+        bot_id: FIRST_BOT.into(),
+    });
+    driver.until("its sessions", |m, _| {
+        m.bot_id.as_deref() == Some(FIRST_BOT) && m.sessions_loaded
+    });
+    assert!(!other.requests("/api/sessions/events").is_empty());
+    assert!(main.requests("/api/sessions/events").is_empty());
+
+    // A bot created there is created there.
+    driver.send(Command::CreateBot {
+        bot: raphie_core::contracts::NewBot {
+            name: "Archivist".into(),
+            description: "Files things".into(),
+            personality: "Be tidy.".into(),
+            reply_style: Default::default(),
+            self_updates: None,
+            color: None,
+            owner_from: None,
+        },
+        runtime: "runtime-b".into(),
+    });
+    driver.until("created there", |m, _| {
+        m.bots
+            .iter()
+            .any(|bot| bot.name == "Archivist" && m.runtime_of(&bot.id) == "runtime-b")
+    });
+    assert_eq!(other.with(|h| h.bot_creates.len()), 1);
+    assert_eq!(main.with(|h| h.bot_creates.len()), 0);
+
+    // Away: only its bots are offline.
+    other.with(|h| h.runtime_down = true);
+    driver.until("its bots offline", |m, _| {
+        !m.bot_reachable(FIRST_BOT) && m.bot_reachable("b-home")
+    });
+    other.with(|h| h.runtime_down = false);
+    driver.until("back", |m, _| m.bot_reachable(FIRST_BOT));
+
+    // Refusing this app there asks to pair it again, and signs nothing out.
+    other.with(|h| h.revoked = true);
+    driver.until("refused", |m, _| {
+        m.paired_runtimes
+            .as_ref()
+            .is_some_and(|r| r.len() == 1 && !r[0].paired)
+            && !m.bot_reachable(FIRST_BOT)
+    });
+    assert_eq!(driver.model.auth, AuthState::SignedIn);
+
+    // Forgotten: its bots leave the team.
+    driver.send(Command::ForgetRuntime {
+        origin: other.origin.clone(),
+    });
+    driver.until("only this runtime's", |m, _| {
+        m.bots.iter().map(|b| b.id.as_str()).collect::<Vec<_>>() == ["b-home"]
+    });
 }

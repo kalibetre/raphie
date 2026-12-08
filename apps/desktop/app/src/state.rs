@@ -396,6 +396,11 @@ pub struct Ui {
     /// The list of bots a new teammate can start knowing the owner from
     /// is open.
     pub choosing_owner_from: bool,
+    /// The runtime a new teammate is created on: `""` for the signed-in
+    /// one, or a paired runtime's id. Starts as the open bot's.
+    pub runs_on: String,
+    /// The list of runtimes a new teammate can run on is open.
+    pub choosing_runs_on: bool,
     /// Onboarding said hello in this window, with no bots at all: the bot
     /// it creates continues where it left off instead of saying hello again.
     pub welcomed: bool,
@@ -661,6 +666,8 @@ impl Ui {
             onboarding: Onboarding::Welcome,
             adding_work: false,
             choosing_owner_from: false,
+            runs_on: String::new(),
+            choosing_runs_on: false,
             welcomed: false,
             onboarding_skipped: HashSet::new(),
             workspace_width: 0.0,
@@ -1361,10 +1368,24 @@ impl Ui {
         }
     }
 
-    /// Keeps the bots the signed-in runtime just listed, saving the copy
-    /// when it changed.
-    fn keep_roster(&mut self, bots: &[raphie_core::contracts::BotProfile]) {
-        let Some(origin) = self.model.origin.as_ref() else {
+    /// The address of a runtime: the signed-in one for `""`, or the
+    /// paired runtime with that id.
+    fn runtime_origin(&self, runtime: &str) -> Option<&raphie_core::origin::Origin> {
+        if runtime.is_empty() {
+            return self.model.origin.as_ref();
+        }
+        self.model
+            .paired_runtimes
+            .iter()
+            .flatten()
+            .find(|paired| paired.id == runtime)
+            .map(|paired| &paired.origin)
+    }
+
+    /// Keeps the bots a runtime just listed, saving the copy when it
+    /// changed.
+    fn keep_roster(&mut self, runtime: &str, bots: &[raphie_core::contracts::BotProfile]) {
+        let Some(origin) = self.runtime_origin(runtime).cloned() else {
             return;
         };
         // Tests and headless runs have no engine and must not write files.
@@ -1384,7 +1405,28 @@ impl Ui {
             return;
         }
         if let Some(origin) = self.model.origin.as_ref() {
-            self.model.bots = self.rosters.bots(origin.as_str());
+            let kept = self.rosters.bots(origin.as_str());
+            self.model.set_bots("", kept);
+        }
+    }
+
+    /// The paired runtimes are listed: each one's bots it listed last,
+    /// until it lists them again, so a runtime away shows its bots offline.
+    fn show_kept_paired(&mut self) {
+        let runtimes: Vec<(String, String)> = self
+            .model
+            .paired_runtimes
+            .iter()
+            .flatten()
+            .map(|paired| (paired.id.clone(), paired.origin.as_str().to_owned()))
+            .collect();
+        for (runtime, origin) in runtimes {
+            if self.model.bots_of(&runtime).is_empty() {
+                let kept = self.rosters.bots(&origin);
+                if !kept.is_empty() {
+                    self.model.set_bots(&runtime, kept);
+                }
+            }
         }
     }
 
@@ -2506,9 +2548,18 @@ impl Ui {
     /// in a colour no teammate wears yet, as the web picks.
     fn start_new_bot(&mut self) {
         self.ensure_presets();
+        if !self.profile.creating && !self.parked_profiles.contains_key(NEW_BOT) {
+            self.runs_on = self
+                .model
+                .bot_id
+                .as_deref()
+                .map(|bot_id| self.model.runtime_of(bot_id).to_owned())
+                .unwrap_or_default();
+        }
         self.show_new_bot();
         self.adding_work = false;
         self.choosing_owner_from = false;
+        self.choosing_runs_on = false;
         if self.profile.color.is_none() {
             let tones = crate::avatar::Tones::assign(&self.model.bots);
             let worn: Vec<String> = self
@@ -2547,7 +2598,47 @@ impl Ui {
     /// knows of the owner, as the web's does; with no bots there is none
     /// to copy.
     fn fresh_new_bot(&self) -> ProfileDraft {
-        ProfileDraft::new_bot(self.model.bots.first().map(|bot| bot.id.clone()))
+        ProfileDraft::new_bot(
+            self.model
+                .bots_of(&self.runs_on)
+                .first()
+                .map(|bot| bot.id.clone()),
+        )
+    }
+
+    /// The runtimes a new teammate can run on, as `(id, name)`: the
+    /// signed-in one, then each paired runtime that accepts this app.
+    pub fn runtime_choices(&self) -> Vec<(String, String)> {
+        let own = self
+            .model
+            .runtime_name()
+            .unwrap_or("This runtime")
+            .to_owned();
+        std::iter::once((String::new(), own))
+            .chain(
+                self.model
+                    .paired_runtimes
+                    .iter()
+                    .flatten()
+                    .filter(|paired| paired.paired)
+                    .map(|paired| (paired.id.clone(), paired.name.clone())),
+            )
+            .collect()
+    }
+
+    /// A new teammate is to run on `runtime`. It can only start knowing
+    /// what a bot on the same runtime knows, so that choice starts over.
+    pub fn choose_runs_on(&mut self, runtime: String) {
+        self.choosing_runs_on = false;
+        if self.runs_on == runtime {
+            return;
+        }
+        self.profile.owner_from = self
+            .model
+            .bots_of(&runtime)
+            .first()
+            .map(|bot| bot.id.clone());
+        self.runs_on = runtime;
     }
 
     /// A new teammate copies only from a bot that still exists: once the
@@ -2557,7 +2648,7 @@ impl Ui {
         if !self.model.bots_loaded {
             return;
         }
-        let bots = &self.model.bots;
+        let bots = self.model.bots_of(&self.runs_on);
         let drafts =
             std::iter::once(&mut self.profile).chain(self.parked_profiles.get_mut(NEW_BOT));
         for draft in drafts.filter(|draft| draft.creating) {
@@ -2623,7 +2714,8 @@ impl Ui {
         }
         if let Some(bot) = self.profile.new_bot_request() {
             if self.model.begin_create_bot() {
-                self.command(Command::CreateBot { bot });
+                let runtime = self.runs_on.clone();
+                self.command(Command::CreateBot { bot, runtime });
             }
             return;
         }
@@ -4948,9 +5040,10 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
             ui.pairing_open = false;
         }
         // Every list the runtime gives is kept, for when it cannot answer.
-        if let Event::Bots(bots) = &event {
-            ui.keep_roster(bots);
+        if let Event::Bots { runtime, bots } = &event {
+            ui.keep_roster(runtime, bots);
         }
+        let paired_listed = matches!(event, Event::PairedRuntimes(_));
         let signed_in = matches!(event, Event::SignedIn { .. });
         for effect in ui.model.apply(event) {
             match effect {
@@ -5112,6 +5205,9 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
         // Until the runtime lists its bots, the ones it listed last show.
         if signed_in {
             ui.show_kept_roster();
+        }
+        if paired_listed {
+            ui.show_kept_paired();
         }
     }
     ui.follow_profile();

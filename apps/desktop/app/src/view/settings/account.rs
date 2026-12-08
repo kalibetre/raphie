@@ -130,7 +130,7 @@ pub fn account(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
     )
 }
 
-/// What this runtime is called beside its bots, and renaming it (the web's
+/// What this runtime is called on its bots' Profiles, and renaming it (the web's
 /// `runtime-name.tsx`).
 fn runtime_name(s: &Ui, t: &Theme) -> El {
     let row = match s.saved_runtime_name() {
