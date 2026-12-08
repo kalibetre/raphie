@@ -36,6 +36,16 @@ test("a new teammate can start knowing what another bot knows of the owner", () 
   assert.match(html, /Start with what another bot knows about you/);
   assert.match(html, /Juniper/);
   assert.match(html, /copied once/);
+  // Cards to choose from, not a dropdown: the chosen bot's is checked.
+  assert.match(html, /role="radiogroup"/);
+  assert.match(
+    html,
+    /role="radio"[^>]*aria-checked="true"[^>]*>(?:(?!<\/button>).)*Juniper/s,
+  );
+  assert.match(
+    html,
+    /role="radio"[^>]*aria-checked="false"[^>]*>(?:(?!<\/button>).)*Nothing/s,
+  );
 });
 
 test("with no other bot, or when editing one, there is nothing to copy", () => {

@@ -8112,14 +8112,16 @@ fn a_new_teammate_can_start_knowing_what_another_bot_knows_or_nothing() {
     for dark in [false, true] {
         let mut rt = render(scenes::add_teammate_work, dark);
         assert!(rt.find("rd-teammate-owner-from-field").is_some());
-        click(&mut rt, "rd-teammate-owner-from-trigger");
-        assert!(rt.state.choosing_owner_from);
-        let shown = screen_text(&rt);
-        assert!(shown.lines().any(|line| line == "Nothing"));
-        assert!(shown.lines().any(|line| line == "Research"));
-        let nothing = element_with_label(&rt, "Nothing");
-        click(&mut rt, &nothing);
-        assert!(!rt.state.choosing_owner_from);
+        // A card for nothing and one per bot, the first bot chosen.
+        assert_eq!(rt.state.profile.owner_from.as_deref(), Some(FIRST_BOT));
+        assert!(rt.find("rd-teammate-owner-from-none").is_some());
+        assert!(
+            rt.find(&format!("rd-teammate-owner-from-{FIRST_BOT}"))
+                .is_some()
+        );
+        assert!(rt.find("rd-teammate-owner-from-b-research").is_some());
+        assert_eq!(element(&rt, "rd-teammate-owner-from").role, "radiogroup");
+        click(&mut rt, "rd-teammate-owner-from-none");
         assert_eq!(rt.state.profile.owner_from, None);
         click(&mut rt, "rd-add-create");
         let Some(Command::CreateBot { bot, .. }) = rt.state.sent.last().cloned() else {
@@ -8130,9 +8132,8 @@ fn a_new_teammate_can_start_knowing_what_another_bot_knows_or_nothing() {
         assert!(body.get("ownerFrom").is_none());
     }
     // Another bot's copy.
-    let mut rt = render(scenes::add_teammate_work_knows, false);
-    let research = element_with_label(&rt, "Research");
-    click(&mut rt, &research);
+    let mut rt = render(scenes::add_teammate_work, false);
+    click(&mut rt, "rd-teammate-owner-from-b-research");
     assert_eq!(rt.state.profile.owner_from.as_deref(), Some("b-research"));
     click(&mut rt, "rd-add-create");
     let Some(Command::CreateBot { bot, .. }) = rt.state.sent.last().cloned() else {
@@ -8162,33 +8163,9 @@ fn a_bot_named_nothing_is_chosen_by_its_id_not_mistaken_for_nothing() {
             bots,
         },
     );
-    click(&mut rt, "rd-teammate-owner-from-trigger");
-    // Two options read "Nothing": the choice of none, then the bot.
-    let options: Vec<(String, String)> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.role == "option")
-        .filter_map(|e| Some((e.label?, e.key?)))
-        .filter(|(label, _)| label.trim_end_matches('\u{200B}') == "Nothing")
-        .collect();
-    assert_eq!(options.len(), 2, "{options:?}");
-    assert_ne!(options[0].0, options[1].0, "each option's text is its own");
-    click(&mut rt, &options[1].1);
+    click(&mut rt, "rd-teammate-owner-from-b-nothing");
     assert_eq!(rt.state.profile.owner_from.as_deref(), Some("b-nothing"));
-    // The closed field shows the bot's name.
-    assert!(
-        screen_text(&rt)
-            .lines()
-            .any(|line| line.trim_end_matches('\u{200B}') == "Nothing")
-    );
-    click(&mut rt, "rd-teammate-owner-from-trigger");
-    let first = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.role == "option" && e.label.as_deref() == Some("Nothing"))
-        .and_then(|e| e.key)
-        .expect("the choice of none");
-    click(&mut rt, &first);
+    click(&mut rt, "rd-teammate-owner-from-none");
     assert_eq!(rt.state.profile.owner_from, None);
     click(&mut rt, "rd-add-create");
     let Some(Command::CreateBot { bot, .. }) = rt.state.sent.last().cloned() else {

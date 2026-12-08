@@ -7,9 +7,8 @@
 //! mode) and `teammate-steps.tsx`, and the `.onboarding-field` rules in
 //! `bot-workspace.css`.
 
-use raphie_core::contracts::BotProfile;
 use rune::color::hex;
-use rune::{Color, El, Tx, col, el, row, text};
+use rune::{Color, El, Tx, col, el, icon, row, text};
 use rune_kit::{Select, SelectAppearance};
 
 use super::Look;
@@ -18,7 +17,7 @@ use crate::avatar::{PALETTE_NAMES, bot_avatar, tone_of};
 use crate::icons;
 use crate::state::Ui;
 use crate::theme::{Theme, font};
-use crate::widgets::{Field, Kind, Size, button, icon_button, pressable, text_field};
+use crate::widgets::{Field, Kind, Size, button, icon_button, one_line, pressable, text_field};
 
 const STEPS: [&str; 3] = ["Meet your new teammate", "How they work", "A way to think"];
 
@@ -71,7 +70,7 @@ pub fn add_teammate(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
             !creating,
             |s: &mut Ui| s.save_profile(),
         );
-        let knows = knows(s, look, overlays);
+        let knows = knows(s, look);
         (1, work_step(s, look, "new-bot", knows, back, create))
     } else {
         let cancel = pressable(
@@ -209,44 +208,60 @@ pub(super) fn meet_step(
 }
 
 /// "Start with what another bot knows about you": the bot whose owner
-/// profile a new
-/// teammate starts with, copied once, or nothing. Shown only while other
-/// bots exist; the first one is chosen until the owner picks another.
-fn knows(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> Option<El> {
+/// profile a new teammate starts with, copied once, or nothing, as a card
+/// each, chosen like a personality (the web's `.onboarding-knows`). Shown
+/// only while other bots run where the new one will; the first one is
+/// chosen until the owner picks another.
+fn knows(s: &Ui, look: &Look) -> Option<El> {
     // Only a bot on the same runtime can lend what it knows.
     let bots = s.model.bots_of(&s.runs_on);
     if bots.is_empty() {
         return None;
     }
     let t = &look.theme;
-    // The handler outlives this frame, so it owns its copy of the choices.
-    let choices = owner_from_choices(&bots);
-    let names: Vec<&str> = choices.iter().map(|(_, label)| label.as_str()).collect();
-    // Found by the bot's id, never by its name.
-    let current = choices
-        .iter()
-        .find(|(id, _)| *id == s.profile.owner_from)
-        .map_or(KNOWS_NOTHING, |(_, label)| label.as_str());
-    // As wide as the card, which a narrow window makes narrower.
-    let width = (s.workspace_width - 48.0).clamp(220.0, 440.0);
-    let select = Select::new("rd-teammate-owner-from", &names)
+    let disabled = s.model.creating_bot;
+    // A blank face: the muted circle "Add bot" wears, with a cross.
+    let nothing = row()
+        .size(22.0, 22.0)
+        .center()
+        .radius(11.0)
+        .fill(t.muted)
+        .a11y_hidden()
+        .child(icon(&icons::X, 12.0).color(t.muted_foreground));
+    let mut cards = vec![knows_card(
+        t,
+        "rd-teammate-owner-from-none",
+        KNOWS_NOTHING,
+        nothing,
+        s.profile.owner_from.is_none(),
+        disabled,
+        None,
+    )];
+    for bot in &bots {
+        cards.push(knows_card(
+            t,
+            &format!("rd-teammate-owner-from-{}", bot.id),
+            &bot.name,
+            bot_avatar(&bot.id, look.tones.of(&bot.id), 22.0),
+            s.profile.owner_from.as_deref() == Some(bot.id.as_str()),
+            disabled,
+            Some(bot.id.clone()),
+        ));
+    }
+    // Two to a row; an odd last card keeps its half.
+    let mut grid = col()
+        .key("rd-teammate-owner-from")
+        .role("radiogroup")
         .label(KNOWS_LABEL)
-        .appearance(SelectAppearance::Field)
-        .width(width)
-        .current(Some(current))
-        .open(s.choosing_owner_from)
-        .disabled(s.model.creating_bot)
-        .on_toggle(|s: &mut Ui| s.choosing_owner_from = !s.choosing_owner_from)
-        .on_close(|s: &mut Ui| s.choosing_owner_from = false)
-        .on_choose(move |s: &mut Ui, chosen: &str, _: &mut Tx| {
-            // Each option's text is unique (see `owner_from_choices`), so
-            // it names one bot id, or none.
-            if let Some((id, _)) = choices.iter().find(|(_, label)| label == chosen) {
-                s.profile.owner_from = id.clone();
-            }
-            s.choosing_owner_from = false;
-        })
-        .build(&look.kit, overlays);
+        .w_full()
+        .gap(8.0);
+    // Each card sits in a bare half (see `knows_card`), so its border and
+    // padding never make it wider than its neighbour.
+    let mut cards = cards.into_iter().peekable();
+    while let Some(first) = cards.next() {
+        let second = cards.next().unwrap_or_else(|| el().grow(1.0).min_w(0.0));
+        grid = grid.child(row().w_full().gap(8.0).child(first).child(second));
+    }
     Some(
         col()
             .key("rd-teammate-owner-from-field")
@@ -254,7 +269,7 @@ fn knows(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> Option<El> {
             .mt(8.0)
             .gap(6.0)
             .child(field_label(t, KNOWS_LABEL))
-            .child(select)
+            .child(grid)
             .child(
                 text("Your name, time zone and a few lines about you, copied once. Each bot keeps its own from then on.")
                     .font(font(12.0, 400.0))
@@ -262,6 +277,44 @@ fn knows(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> Option<El> {
                     .wrap(),
             ),
     )
+}
+
+/// One choice of what a new teammate starts knowing: `from` is the bot to
+/// copy from, or `None` for nothing.
+fn knows_card(
+    t: &Theme,
+    key: &str,
+    name: &str,
+    face: El,
+    on: bool,
+    disabled: bool,
+    from: Option<String>,
+) -> El {
+    let card = row()
+        .key(key.to_owned())
+        .role("radio")
+        .label(name.to_owned())
+        .checked(on)
+        .w_full()
+        .min_w(0.0)
+        .gap(10.0)
+        .px(12.0)
+        .py(10.0)
+        .center_y()
+        .radius(11.0)
+        .fill(t.card)
+        .border(
+            if on { 2.0 } else { 1.0 },
+            if on { t.foreground } else { t.border },
+        )
+        .hover(t.hover)
+        .focus_ring(2.0, 2.0, t.accent)
+        .child(face)
+        .child(one_line(name.to_owned(), font(13.5, 560.0), t.foreground).shrink());
+    let card = pressable(card, !disabled, move |s: &mut Ui| {
+        s.profile.owner_from = from.clone();
+    });
+    col().grow(1.0).min_w(0.0).child(card)
 }
 
 /// "Runs on": the runtime a new teammate is created on, shown only when
@@ -306,7 +359,7 @@ fn runs_on(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> Option<El> {
 }
 
 /// Makes each option's text unique with zero-width spaces, since the
-/// kit's `Select` hands back only the text (see `owner_from_choices`).
+/// kit's `Select` hands back only the text: two runtimes may share a name.
 fn unique_labels(choices: Vec<(String, String)>) -> Vec<(String, String)> {
     let mut unique: Vec<(String, String)> = Vec::with_capacity(choices.len());
     for (id, mut label) in choices {
@@ -316,23 +369,6 @@ fn unique_labels(choices: Vec<(String, String)>) -> Vec<(String, String)> {
         unique.push((id, label));
     }
     unique
-}
-
-/// The copy choices as `(bot id, option text)`: "Nothing" first, then
-/// each bot by name, as the web lists them by id. The kit's `Select` hands
-/// back only an option's text, so text that repeats an earlier option's,
-/// such as a bot named "Nothing", gets zero-width spaces after it: it reads
-/// the same and still picks its own bot.
-pub(crate) fn owner_from_choices(bots: &[BotProfile]) -> Vec<(Option<String>, String)> {
-    let mut choices: Vec<(Option<String>, String)> = vec![(None, KNOWS_NOTHING.to_owned())];
-    for bot in bots {
-        let mut label = bot.name.clone();
-        while choices.iter().any(|(_, taken)| *taken == label) {
-            label.push('\u{200B}');
-        }
-        choices.push((Some(bot.id.clone()), label));
-    }
-    choices
 }
 
 /// How a teammate works: a built-in personality to start from, and for a

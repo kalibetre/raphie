@@ -1,4 +1,5 @@
 import type { CreateBotProfile, PersonalityPreset } from "@raphie/contracts";
+import { X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -7,13 +8,6 @@ import {
 } from "../../domains/settings/application/bot-tone";
 import { BotAvatar } from "../../domains/settings/presentation/bot-avatar";
 import { Input } from "../../shared/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../../shared/ui/select";
 
 /** A teammate as the owner shapes it, first or new. */
 export type TeammateDraft = {
@@ -24,8 +18,6 @@ export type TeammateDraft = {
   /** The bot whose owner profile a new one starts with; "" for none. */
   ownerFrom?: string;
 };
-
-const KNOWS_NOTHING = "nothing";
 
 /**
  * A teammate about to be added: a colour no teammate wears yet, and knowing
@@ -151,7 +143,7 @@ export function WorkStep({
   draft: TeammateDraft;
   presets: readonly PersonalityPreset[] | undefined;
   /** Bots a new one can start knowing the owner from; none when editing. */
-  knows?: readonly { id: string; name: string }[];
+  knows?: readonly { id: string; name: string; color?: string | null }[];
   onChange: (change: Partial<TeammateDraft>) => void;
   error?: string;
   /** Back, and the step that finishes. */
@@ -190,36 +182,40 @@ export function WorkStep({
       ) : null}
       {knows?.length ? (
         <div className="onboarding-field">
-          <label htmlFor="onboarding-owner-from">
+          <span id="onboarding-owner-from">
             Start with what another bot knows about you
-          </label>
-          <Select
-            value={draft.ownerFrom || KNOWS_NOTHING}
-            onValueChange={(value) =>
-              onChange({
-                ownerFrom: value === KNOWS_NOTHING ? "" : String(value),
-              })
-            }
+          </span>
+          <div
+            className="onboarding-knows"
+            role="radiogroup"
+            aria-labelledby="onboarding-owner-from"
           >
-            <SelectTrigger id="onboarding-owner-from">
-              <SelectValue>
-                {(value: string) =>
-                  value === KNOWS_NOTHING
-                    ? "Nothing"
-                    : (knows.find((bot) => bot.id === value)?.name ??
-                      "Another bot")
-                }
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={KNOWS_NOTHING}>Nothing</SelectItem>
-              {knows.map((bot) => (
-                <SelectItem key={bot.id} value={bot.id}>
-                  {bot.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            <button
+              type="button"
+              role="radio"
+              className="onboarding-knows-item"
+              aria-checked={!draft.ownerFrom}
+              onClick={() => onChange({ ownerFrom: "" })}
+            >
+              <span className="onboarding-knows-nothing" aria-hidden="true">
+                <X />
+              </span>
+              <span className="onboarding-knows-name">Nothing</span>
+            </button>
+            {knows.map((bot) => (
+              <button
+                key={bot.id}
+                type="button"
+                role="radio"
+                className="onboarding-knows-item"
+                aria-checked={draft.ownerFrom === bot.id}
+                onClick={() => onChange({ ownerFrom: bot.id })}
+              >
+                <BotAvatar id={bot.id} color={bot.color ?? undefined} />
+                <span className="onboarding-knows-name">{bot.name}</span>
+              </button>
+            ))}
+          </div>
           <small>
             Your name, time zone and a few lines about you, copied once. Each
             bot keeps its own from then on.

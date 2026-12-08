@@ -393,9 +393,6 @@ pub struct Ui {
     pub onboarding: Onboarding,
     /// Adding a teammate: past naming them, on choosing how they work.
     pub adding_work: bool,
-    /// The list of bots a new teammate can start knowing the owner from
-    /// is open.
-    pub choosing_owner_from: bool,
     /// The runtime a new teammate is created on: `""` for the signed-in
     /// one, or a paired runtime's id. Starts as the open bot's.
     pub runs_on: String,
@@ -665,7 +662,6 @@ impl Ui {
             settings_nav_home: false,
             onboarding: Onboarding::Welcome,
             adding_work: false,
-            choosing_owner_from: false,
             runs_on: String::new(),
             choosing_runs_on: false,
             welcomed: false,
@@ -2558,7 +2554,6 @@ impl Ui {
         }
         self.show_new_bot();
         self.adding_work = false;
-        self.choosing_owner_from = false;
         self.choosing_runs_on = false;
         if self.profile.color.is_none() {
             let tones = crate::avatar::Tones::assign(&self.model.bots);

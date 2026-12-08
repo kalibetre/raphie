@@ -1009,6 +1009,59 @@
     color: var(--muted-foreground);
     font-size: 12.5px;
   }
+  /* What a new bot starts knowing of the owner: one card per bot, two to
+     a row, chosen the way a personality is. */
+  .onboarding-knows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .onboarding-knows-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: var(--card);
+    color: var(--foreground);
+    text-align: left;
+  }
+  .onboarding-knows-item:hover {
+    background: var(--hover);
+  }
+  .onboarding-knows-item[aria-checked="true"] {
+    border-color: var(--foreground);
+    box-shadow: inset 0 0 0 1px var(--foreground);
+  }
+  .onboarding-knows-item .bot-avatar {
+    flex: none;
+    width: 22px;
+    height: 22px;
+  }
+  /* A blank face: the muted circle "Add bot" wears, with a cross. */
+  .onboarding-knows-nothing {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--muted);
+    color: var(--muted-foreground);
+  }
+  .onboarding-knows-nothing svg {
+    width: 12px;
+    height: 12px;
+  }
+  .onboarding-knows-name {
+    overflow: hidden;
+    font-size: 13.5px;
+    font-weight: 560;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 @layer components {
   .onboarding-actions-end {

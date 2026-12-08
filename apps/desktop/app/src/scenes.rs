@@ -923,11 +923,10 @@ pub fn add_teammate_work(ui: &mut Ui) {
     ui.adding_work = true;
 }
 
-/// "Add bot" choosing what the new one knows about the owner, with
-/// the list of bots to copy from open.
+/// "Add bot" starting with what Research knows about the owner.
 pub fn add_teammate_work_knows(ui: &mut Ui) {
     add_teammate_work(ui);
-    ui.choosing_owner_from = true;
+    ui.profile.owner_from = Some("b-research".into());
 }
 
 /// A bot's Profile with "Delete bot" asking for its name.
