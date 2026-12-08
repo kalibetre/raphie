@@ -7,7 +7,8 @@ type BackendConnection = {
   workspace: BackendWorkspace;
   /** Backend-wide scope that outlives bot changes: the bot list and inbox. */
   backend: BackendWorkspace;
-  selectBot: (id: string) => Promise<void>;
+  /** Opens a bot, on the selected bot's runtime unless `runtime` names another. */
+  selectBot: (id: string, runtime?: string) => Promise<void>;
 };
 
 export const BackendContext = createContext<BackendConnection | undefined>(

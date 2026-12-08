@@ -7,28 +7,37 @@ import type {
 import { useMutation, useQuery } from "@tanstack/react-query";
 
 import { useBackend } from "../../../infrastructure/http/backend-context";
+import type { BackendWorkspace } from "../../../infrastructure/http/backend-workspace";
 
+/** Where one runtime's bot list is cached; `""` is this host's own. */
+export const botsKey = (runtime: string) => ["bots", runtime] as const;
+
+/**
+ * One runtime's bot list, in the backend-wide cache so it survives bot
+ * changes without a refetch.
+ */
+export const botsQuery = (backend: BackendWorkspace, runtime: string) => ({
+  queryKey: botsKey(runtime),
+  queryFn: () =>
+    backend.paired(runtime).api<{ items: BotProfile[] }>("/api/bots"),
+  retry: false,
+  // A failed list stays failed until the next check: refetching it as a
+  // view mounts would report it pending and unmount the workspace.
+  retryOnMount: false,
+  refetchInterval: 30000,
+});
+
+/** The bots of the runtime the selected bot runs on. */
 export function useBots() {
   const { workspace, backend } = useBackend();
-  // The bot list is backend-wide, so it survives bot changes without a refetch.
   const client = backend.queries;
-  const query = useQuery(
-    {
-      queryKey: ["bots"],
-      queryFn: () => backend.api<{ items: BotProfile[] }>("/api/bots"),
-      retry: false,
-      // A failed list stays failed until the next check: refetching it as a
-      // view mounts would report it pending and unmount the workspace.
-      retryOnMount: false,
-      refetchInterval: 30000,
-    },
-    client,
-  );
+  const key = botsKey(workspace.runtime);
+  const query = useQuery(botsQuery(backend, workspace.runtime), client);
   const save = useMutation({
     mutationFn: (input: UpdateBotProfile) =>
       workspace.api<BotProfile>(`/api/bots/${workspace.botId}/profile`, input),
     onSuccess: (profile) => {
-      client.setQueryData<{ items: BotProfile[] }>(["bots"], (current) => ({
+      client.setQueryData<{ items: BotProfile[] }>(key, (current) => ({
         items: current?.items.map((bot) =>
           bot.id === profile.id ? profile : bot,
         ) ?? [profile],
@@ -54,10 +63,12 @@ export function useBots() {
       ),
     onSuccess: (_, profile) => {
       workspace.clearBotDrafts();
-      client.setQueryData<{ items: BotProfile[] }>(["bots"], (current) => ({
+      client.setQueryData<{ items: BotProfile[] }>(key, (current) => ({
         items: current?.items.filter((bot) => bot.id !== profile.id) ?? [],
       }));
-      client.removeQueries({ queryKey: ["bot-inbox", profile.id] });
+      client.removeQueries({
+        queryKey: ["bot-inbox", workspace.runtime, profile.id],
+      });
     },
   });
   return { ...query, save, create, remove };

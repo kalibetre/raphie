@@ -11,6 +11,7 @@ import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { useBackend } from "../../../../infrastructure/http/backend-context";
 import { Button } from "../../../../shared/ui/button";
 import { useIsMobile } from "../../../../shared/ui/use-mobile";
 import { BotAvatar } from "../../../settings/presentation/bot-avatar";
@@ -45,17 +46,19 @@ export function useOpenSession() {
   const navigate = useNavigate();
   const lastSession = useLastSession();
   const mobile = useIsMobile();
+  // Handoffs stay on one runtime: the other bot runs beside this one.
+  const runtime = useBackend().workspace.runtime || undefined;
   return (botId: string, requested?: string | null) => {
     const sessionId = requested ?? (mobile ? null : lastSession(botId));
     return sessionId
       ? navigate({
           to: "/sessions/$sessionId",
           params: { sessionId },
-          search: { bot: botId },
+          search: { bot: botId, runtime },
         })
       : navigate({
           to: "/",
-          search: { bot: botId },
+          search: { bot: botId, runtime },
         });
   };
 }

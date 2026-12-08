@@ -23,10 +23,17 @@ export const Route = createFileRoute("/")({
     /** The step of that run to open, by the id its events carry. */
     step?: string;
     bot?: string;
+    /** The paired runtime the bot runs on; none for this host's own. */
+    runtime?: string;
   } => ({
     bot:
       typeof search.bot === "string" && /^[a-zA-Z0-9-]{1,80}$/.test(search.bot)
         ? search.bot
+        : undefined,
+    runtime:
+      typeof search.runtime === "string" &&
+      /^[a-zA-Z0-9-]{1,80}$/.test(search.runtime)
+        ? search.runtime
         : undefined,
     conversation:
       Number.isSafeInteger(Number(search.conversation)) &&

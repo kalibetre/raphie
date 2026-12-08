@@ -20,7 +20,7 @@ test("deleting a bot clears its text and attachment drafts without touching othe
     workspace.draftKey(),
     workspace.draftKey("session"),
     `${workspace.draftKey("session")}:attachments`,
-    lastSessionKey(workspace.url, workspace.botId),
+    lastSessionKey(workspace.home, workspace.botId),
     `raphie:inspector-open:${workspace.botId}`,
   ];
   const preserved = [
@@ -267,5 +267,41 @@ test("a bot's requests go under its prefix, and the install's own routes stay wh
   } finally {
     workspace.dispose();
     globalThis.fetch = original;
+  }
+});
+
+test("a paired runtime's bot is reached through this host, and keeps its own drafts", async () => {
+  const original = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: string) => {
+    asked.push(input);
+    return Response.json({});
+  }) as typeof fetch;
+  const here = new BackendWorkspace("http://one", "bot-1");
+  const attic = new BackendWorkspace("http://one", "bot-1", "attic-id");
+  const atticInstall = new BackendWorkspace("http://one", "", "attic-id");
+  try {
+    await attic.api("/api/sessions?limit=100");
+    await attic.api("/api/bots");
+    await attic.api("/api/web/paired-runtimes");
+    await atticInstall.api("/api/runtime");
+    await here.api("/api/sessions?limit=100");
+    assert.deepEqual(asked, [
+      "/api/web/runtimes/attic-id/api/bots/bot-1/sessions?limit=100",
+      "/api/web/runtimes/attic-id/api/bots",
+      // This host's own routes never go to the other runtime.
+      "/api/web/paired-runtimes",
+      "/api/web/runtimes/attic-id/api/runtime",
+      "/api/bots/bot-1/sessions?limit=100",
+    ]);
+    // The same bot id on two runtimes: two drafts.
+    assert.notEqual(here.draftKey("s"), attic.draftKey("s"));
+    assert.equal(attic.scoped("bot-2").runtime, "attic-id");
+    assert.equal(attic.scoped("bot-2").home, attic.home);
+  } finally {
+    globalThis.fetch = original;
+    here.dispose();
+    attic.dispose();
+    atticInstall.dispose();
   }
 });
