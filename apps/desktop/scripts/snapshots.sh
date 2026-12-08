@@ -23,6 +23,7 @@ for scene in sign-in sign-in-this-mac device-code onboarding onboarding-teammate
   settings-work settings-work-edit settings-work-running conversation-work \
   settings-jobs settings-jobs-create \
   settings-account settings-account-unreachable settings-account-runtime-down \
+  settings-account-runtimes settings-account-pairing settings-account-pairing-code \
   settings-owner settings-owner-edited \
   composer-slash settings-skills settings-skills-editor settings-skills-new settings-skills-import \
   settings-diagnostics settings-activity settings-about settings-about-update settings-about-nightly dev-build nightly-build \

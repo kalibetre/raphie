@@ -27,7 +27,7 @@ use raphie_core::local_install;
 use raphie_core::mcp::McpAction;
 use raphie_core::memory::{CONTENT_LIMIT, QUERY_LIMIT};
 use raphie_core::mentions::{MentionQuery, insert_mention, mention_matches, mention_query};
-use raphie_core::model::{AuthState, Effect, Event, Model, SkillOutcome};
+use raphie_core::model::{AuthState, Effect, Event, Model, Pairing, SkillOutcome};
 use raphie_core::model_library::{self, ModelFilter, PickerFilter};
 use raphie_core::origin::Origin;
 use raphie_core::projections::tool_steps;
@@ -466,6 +466,15 @@ pub struct Ui {
     /// Settings → Account: the runtime's name as typed, and the saved name
     /// it started from (`None` until the name has loaded).
     pub runtime_name: TextEdit,
+    /// Settings → Account's "Pair a runtime" dialog, while open, and the
+    /// address typed into it.
+    pub pairing_open: bool,
+    pub pair_address: TextEdit,
+    /// The address a pairing was last tried with, so its error is shown
+    /// only until the address changes.
+    pub pair_tried: String,
+    /// What the last change to the paired runtimes did, under their list.
+    pub runtimes_notice: Option<String>,
     runtime_name_from: Option<String>,
     /// Settings → Diagnostics: its filter, and the time window in hours.
     pub spans: InspectView,
@@ -684,6 +693,10 @@ impl Ui {
             deleting_bot: false,
             delete_confirmation: TextEdit::new(""),
             runtime_name: TextEdit::new(""),
+            pairing_open: false,
+            pair_address: TextEdit::new(""),
+            pair_tried: String::new(),
+            runtimes_notice: None,
             runtime_name_from: None,
             spans: InspectView::new(),
             trace_hours: 1,
@@ -2434,6 +2447,8 @@ impl Ui {
             self.runtime_name_from = None;
             self.follow_runtime_name();
             self.command(Command::LoadInstall);
+            self.runtimes_notice = None;
+            self.command(Command::LoadPairedRuntimes);
         }
         if page == Page::Diagnostics {
             self.spans = InspectView::new();
@@ -3346,6 +3361,54 @@ impl Ui {
             && name.chars().count() <= RUNTIME_NAME_LIMIT
             && self.saved_runtime_name().is_some_and(|saved| saved != name)
             && !self.model.renaming_runtime
+    }
+
+    /// Opens "Pair a runtime", with `address` filled in to pair one again.
+    pub fn open_pairing(&mut self, address: &str) {
+        self.pair_address = TextEdit::new(address);
+        self.pairing_open = true;
+        self.runtimes_notice = None;
+        self.model.pairing = Pairing::Idle;
+    }
+
+    /// The dialog's close button, Escape, or Cancel: stops waiting too.
+    pub fn close_pairing(&mut self) {
+        if self.model.pairing.in_progress() {
+            self.command(Command::CancelPairing);
+        }
+        self.pairing_open = false;
+        self.model.pairing = Pairing::Idle;
+    }
+
+    /// Pairs with the runtime at the address typed into the dialog.
+    pub fn pair_runtime(&mut self) {
+        if !self.pairing_open || self.model.pairing.in_progress() {
+            return;
+        }
+        self.pair_tried = self.pair_address.text.clone();
+        match Origin::parse(&self.pair_address.text) {
+            Ok(origin) => self.command(Command::PairRuntime { origin }),
+            Err(error) => self.model.pairing = Pairing::Failed(error.to_string()),
+        }
+    }
+
+    /// Forgets a paired runtime, saying what that leaves behind there.
+    pub fn forget_runtime(&mut self, origin: Origin, name: &str) {
+        self.command(Command::ForgetRuntime { origin });
+        self.runtimes_notice = Some(format!(
+            "Forgot {name}. It lists this app as a device until you disconnect it there."
+        ));
+    }
+
+    /// A pairing finished: close the dialog and say so under the list.
+    fn follow_pairing(&mut self) {
+        if let Pairing::Paired(name) = &self.model.pairing {
+            if self.pairing_open {
+                self.runtimes_notice = Some(format!("Paired with {name}."));
+            }
+            self.pairing_open = false;
+            self.model.pairing = Pairing::Idle;
+        }
     }
 
     /// Renames the runtime to what Settings → Account's field holds.
@@ -4882,6 +4945,7 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
         // for Raphie on this Mac again, in case it started since.
         if matches!(event, Event::SignedOut { .. }) {
             ui.command(Command::FindLocalInstall);
+            ui.pairing_open = false;
         }
         // Every list the runtime gives is kept, for when it cannot answer.
         if let Event::Bots(bots) = &event {
@@ -5056,6 +5120,7 @@ pub fn receive(ui: &mut Ui, events: Vec<Event>, tx: &mut Tx) -> bool {
     ui.follow_sandbox();
     ui.follow_owner();
     ui.follow_runtime_name();
+    ui.follow_pairing();
     ui.settle_owner_from();
     ui.follow_skill();
     ui.ensure_models();

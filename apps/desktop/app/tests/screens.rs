@@ -25,8 +25,9 @@ use raphie_core::inbox::Target;
 use raphie_core::jobs::JobAction;
 use raphie_core::mcp::{McpAction, NewMcpConnection};
 use raphie_core::memory::{KeyChange, MemoryUpdate};
-use raphie_core::model::{AuthState, Event, Reach, SkillOutcome};
+use raphie_core::model::{AuthState, Event, Pairing, Reach, SkillOutcome};
 use raphie_core::model_library::PickerFilter;
+use raphie_core::origin::Origin;
 use raphie_core::sandbox::SandboxUpdate;
 use raphie_core::settings::ThemeChoice;
 use raphie_core::updates::{ReleaseChannel, current_version};
@@ -1104,7 +1105,12 @@ fn account_warns_when_raphie_stops_answering_and_offers_another_address() {
     click(&mut rt, "rd-account-check");
     assert_eq!(rt.state.sent.len(), sent);
 
-    let mut rt = render(scenes::settings_account_unreachable, false);
+    // Other runtimes sits above it: a taller window keeps it in view.
+    let mut rt = render_sized(
+        scenes::settings_account_unreachable,
+        false,
+        (SIZE.0, SIZE.1 * 2.0),
+    );
     assert!(screen_text(&rt).contains("Can't reach Raphie"));
     click(&mut rt, "rd-account-change-address");
     assert_eq!(rt.state.sent.last(), Some(&Command::ChangeAddress));
@@ -8288,6 +8294,7 @@ fn where_the_bots_run_is_the_runtimes_own_name() {
             info: raphie_core::contracts::RuntimeInfo {
                 built_in_instructions: String::new(),
                 name: Some("homelab".into()),
+                ..Default::default()
             },
         });
     };
@@ -8367,4 +8374,85 @@ fn the_last_roster_shows_offline_while_the_runtime_is_not_answering() {
             .as_deref(),
         Some("Offline")
     );
+}
+
+#[test]
+fn the_account_page_pairs_forgets_and_pairs_again_other_runtimes() {
+    let mut rt = render(scenes::settings_account_runtimes, false);
+    let text = screen_text(&rt);
+    assert!(text.contains("Other runtimes"), "{text}");
+    assert!(text.contains("attic.tail1234.ts.net"), "{text}");
+    assert!(
+        text.contains("studio.tail1234.ts.net no longer accepts this app. Pair it again."),
+        "{text}"
+    );
+    // Opening the page checks them again.
+    assert!(rt.state.sent.contains(&Command::LoadPairedRuntimes));
+
+    // Only the one that refused offers to pair again, with its address.
+    assert!(rt.find("rd-paired-again-runtime-attic").is_none());
+    click(&mut rt, "rd-paired-again-runtime-studio");
+    assert!(rt.state.pairing_open);
+    assert_eq!(rt.state.pair_address.text, "https://studio.tail1234.ts.net");
+    click(&mut rt, "rd-pair-submit");
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::PairRuntime {
+            origin: Origin::parse("https://studio.tail1234.ts.net").unwrap()
+        })
+    );
+
+    // Waiting for approval, closing stops it.
+    deliver(
+        &mut rt,
+        Event::Pairing(Pairing::Approve {
+            origin: Origin::parse("https://studio.tail1234.ts.net").unwrap(),
+            code: raphie_core::auth::DeviceCode {
+                user_code: "WXYZ-1234".into(),
+                verification_url: "https://studio.tail1234.ts.net/device?user_code=WXYZ-1234"
+                    .into(),
+                expires_in: 600,
+            },
+        }),
+    );
+    assert!(screen_text(&rt).contains("WXYZ-1234"));
+    click(&mut rt, "rd-pair-cancel");
+    assert_eq!(rt.state.sent.last(), Some(&Command::CancelPairing));
+    assert!(!rt.state.pairing_open);
+
+    // An address it can't use is refused before asking anything.
+    click(&mut rt, "rd-pair-runtime");
+    rt.update(|ui, _| ui.pair_address = TextEdit::new("http://studio.local"));
+    settle(&mut rt);
+    let before = rt.state.sent.len();
+    click(&mut rt, "rd-pair-submit");
+    assert_eq!(rt.state.sent.len(), before);
+    assert!(screen_text(&rt).contains("Use https://, or http:// only for 127.0.0.1 or localhost."));
+    // The error is about that address: editing it clears the message.
+    rt.update(|ui, _| ui.pair_address = TextEdit::new("https://studio.tail1234.ts.net"));
+    settle(&mut rt);
+    assert!(rt.find("rd-pair-error").is_none());
+
+    // Approved: the dialog closes and says so under the list.
+    deliver(&mut rt, Event::Pairing(Pairing::Paired("studio".into())));
+    assert!(!rt.state.pairing_open);
+    assert!(screen_text(&rt).contains("Paired with studio."));
+
+    click(&mut rt, "rd-paired-forget-runtime-attic");
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::ForgetRuntime {
+            origin: Origin::parse("https://attic.tail1234.ts.net").unwrap()
+        })
+    );
+    assert!(
+        screen_text(&rt)
+            .contains("Forgot attic. It lists this app as a device until you disconnect it there.")
+    );
+
+    // Signing out closes a pairing left open.
+    click(&mut rt, "rd-pair-runtime");
+    assert!(rt.state.pairing_open);
+    deliver(&mut rt, Event::SignedOut { notice: None });
+    assert!(!rt.state.pairing_open);
 }
