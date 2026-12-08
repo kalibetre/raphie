@@ -396,8 +396,6 @@ pub struct Ui {
     /// The runtime a new teammate is created on: `""` for the signed-in
     /// one, or a paired runtime's id. Starts as the open bot's.
     pub runs_on: String,
-    /// The list of runtimes a new teammate can run on is open.
-    pub choosing_runs_on: bool,
     /// Onboarding said hello in this window, with no bots at all: the bot
     /// it creates continues where it left off instead of saying hello again.
     pub welcomed: bool,
@@ -663,7 +661,6 @@ impl Ui {
             onboarding: Onboarding::Welcome,
             adding_work: false,
             runs_on: String::new(),
-            choosing_runs_on: false,
             welcomed: false,
             onboarding_skipped: HashSet::new(),
             workspace_width: 0.0,
@@ -2554,7 +2551,6 @@ impl Ui {
         }
         self.show_new_bot();
         self.adding_work = false;
-        self.choosing_runs_on = false;
         if self.profile.color.is_none() {
             let tones = crate::avatar::Tones::assign(&self.model.bots);
             let worn: Vec<String> = self
@@ -2624,7 +2620,6 @@ impl Ui {
     /// A new teammate is to run on `runtime`. It can only start knowing
     /// what a bot on the same runtime knows, so that choice starts over.
     pub fn choose_runs_on(&mut self, runtime: String) {
-        self.choosing_runs_on = false;
         if self.runs_on == runtime {
             return;
         }

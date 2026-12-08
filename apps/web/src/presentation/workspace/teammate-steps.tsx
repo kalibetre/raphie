@@ -1,5 +1,5 @@
 import type { CreateBotProfile, PersonalityPreset } from "@raphie/contracts";
-import { X } from "lucide-react";
+import { Server, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -228,6 +228,46 @@ export function WorkStep({
         </p>
       )}
       {actions}
+    </div>
+  );
+}
+
+/**
+ * Where a new teammate runs, chosen from the runtimes this one is paired
+ * with: a segmented control for a few, pills once there are more.
+ */
+export function RunsOn({
+  choices,
+  value,
+  onChange,
+}: {
+  choices: readonly { runtime: string; name: string }[];
+  value: string;
+  onChange: (runtime: string) => void;
+}) {
+  return (
+    <div className="onboarding-field">
+      <span id="onboarding-runs-on">Runs on</span>
+      <div
+        className="onboarding-runs-on"
+        data-many={choices.length > 3 || undefined}
+        role="radiogroup"
+        aria-labelledby="onboarding-runs-on"
+      >
+        {choices.map((choice) => (
+          <button
+            key={choice.runtime}
+            type="button"
+            role="radio"
+            className="onboarding-runs-on-item"
+            aria-checked={choice.runtime === value}
+            onClick={() => onChange(choice.runtime)}
+          >
+            <Server aria-hidden="true" />
+            <span className="onboarding-runs-on-name">{choice.name}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

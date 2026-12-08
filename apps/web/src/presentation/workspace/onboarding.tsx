@@ -20,16 +20,10 @@ import { useBackend } from "../../infrastructure/http/backend-context";
 import brandMark from "../../shared/favicon.svg?inline";
 import { Button } from "../../shared/ui/button";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../../shared/ui/select";
-import {
   createRequest,
   MeetStep,
   newTeammate,
+  RunsOn,
   startingPersonality,
   type TeammateDraft,
   WorkStep,
@@ -185,32 +179,21 @@ export function TeammateFlow({
             onChange={change}
             place={
               mode.kind === "new" && team.length > 1 ? (
-                <label className="onboarding-field">
-                  <span>Runs on</span>
-                  <Select
-                    value={runsOn}
-                    onValueChange={(value) => {
-                      const next = value ?? "";
-                      setRunsOn(next);
-                      change({
-                        ownerFrom:
-                          team.find((roster) => roster.runtime === next)
-                            ?.bots[0]?.id ?? "",
-                      });
-                    }}
-                  >
-                    <SelectTrigger aria-label="Runs on">
-                      <SelectValue>{placeName(team, runsOn)}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {team.map((roster) => (
-                        <SelectItem key={roster.runtime} value={roster.runtime}>
-                          {placeName(team, roster.runtime)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </label>
+                <RunsOn
+                  choices={team.map((roster) => ({
+                    runtime: roster.runtime,
+                    name: placeName(team, roster.runtime),
+                  }))}
+                  value={runsOn}
+                  onChange={(next) => {
+                    setRunsOn(next);
+                    change({
+                      ownerFrom:
+                        team.find((roster) => roster.runtime === next)?.bots[0]
+                          ?.id ?? "",
+                    });
+                  }}
+                />
               ) : undefined
             }
             onNext={() => {

@@ -8556,9 +8556,13 @@ fn a_new_teammate_runs_where_the_owner_chooses() {
         .collect();
     assert_eq!(choices, ["This runtime", "attic", "studio"]);
 
+    // A segment each, and the open bot's runtime is chosen.
+    assert!(rt.find("rd-add-runs-on-here").is_some());
+    assert!(rt.find("rd-add-runs-on-runtime-studio").is_some());
+
     // On attic, it can only start knowing what attic's bots know.
-    rt.update(|ui, _| ui.choose_runs_on("runtime-attic".into()));
-    settle(&mut rt);
+    click(&mut rt, "rd-add-runs-on-runtime-attic");
+    assert_eq!(rt.state.runs_on, "runtime-attic");
     assert_eq!(rt.state.profile.owner_from.as_deref(), Some("b-archivist"));
     rt.update(|ui, _| {
         ui.model.apply(Event::PersonalityPresets(Vec::new()));

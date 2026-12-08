@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   createRequest,
   newTeammate,
+  RunsOn,
   WorkStep,
 } from "../src/presentation/workspace/teammate-steps";
 
@@ -72,4 +73,27 @@ test("a new teammate starts from the first bot, and the create asks for that cop
     false,
   );
   assert.equal(newTeammate([], "Be brief.").ownerFrom, "");
+});
+
+test("a new teammate's runtime is chosen from a segmented control, pills past three", () => {
+  const runsOn = (count: number) =>
+    renderToStaticMarkup(
+      <RunsOn
+        choices={Array.from({ length: count }, (_, at) => ({
+          runtime: at ? `r${at}` : "",
+          name: at ? `paired ${at}` : "homelab",
+        }))}
+        value="r1"
+        onChange={() => {}}
+      />,
+    );
+  const few = runsOn(2);
+  assert.match(few, /Runs on/);
+  assert.match(few, /role="radiogroup"/);
+  assert.match(
+    few,
+    /role="radio"[^>]*aria-checked="true"[^>]*>(?:(?!<\/button>).)*paired 1/s,
+  );
+  assert.doesNotMatch(few, /data-many/);
+  assert.match(runsOn(4), /data-many/);
 });
