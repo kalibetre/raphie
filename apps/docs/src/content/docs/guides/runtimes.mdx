@@ -1,0 +1,94 @@
+---
+title: Several runtimes
+description: Run bots on more than one machine, such as a laptop and a home server, and reach all of them from one sidebar.
+sidebar:
+  order: 10.5
+---
+
+import { Steps } from "@astrojs/starlight/components";
+
+import { Arrow, Box, Flow, Row } from "~/components/diagram";
+
+Each Raphie machine is a **runtime** that runs its own bots. Pair the web workspace or the desktop app with your other runtimes, and their bots join the sidebar beside this runtime's own. A bot still lives entirely on the machine it runs on, and shows **Offline** while that machine is asleep or can't be reached.
+
+## How it fits together
+
+Runtimes never talk to each other. The client does the pairing: the desktop app pairs with each runtime itself, and the web workspace pairs through the web host that serves it, so the browser keeps one address and one sign-in.
+
+<Flow caption="The browser reaches homelab's bots through laptop's web host, which is paired with homelab as one of its devices.">
+  <Box title="Browser" tone="person" />
+  <Arrow label="HTTPS" />
+  <Row label="laptop" accent>
+    <Box title="Web host">sign-in · paired runtimes</Box>
+    <Arrow right />
+    <Box title="Runtime" tone="accent">
+      Raphie · Research
+    </Box>
+  </Row>
+  <Arrow label="HTTPS, as a paired device" />
+  <Row label="homelab">
+    <Box title="Web host">sign-in · devices</Box>
+    <Arrow right />
+    <Box title="Runtime">Scout</Box>
+  </Row>
+</Flow>
+
+Everything about a bot stays on its runtime: its profile, conversations, memory, workspace, work items, schedules, channels and credentials. Nothing is copied between runtimes, so there is nothing to keep in sync.
+
+## Name your runtimes
+
+A runtime is named after its machine, such as `homelab`. A machine known only by its address, such as `192.168.1.20`, starts with the whole address. Change the name in **Settings → Account → This runtime**.
+
+The name belongs to the runtime, so every client paired with it shows the new name: at once in the client you renamed it from, and within half a minute in the others.
+
+## Pair a runtime
+
+<Steps>
+
+1. Open **Settings → Account → Other runtimes** and choose **Pair a runtime**.
+2. Enter the other machine's web address, such as its tailnet name. It must use `https://`, or `http://` only for `127.0.0.1` or `localhost`.
+3. Open that runtime's web page, signed in there, check that it shows the same code, and approve the device.
+4. The client finishes by itself, and that runtime's bots join the sidebar.
+
+</Steps>
+
+In the web workspace it is the web host that pairs, as a device of the other runtime, and keeps the token on the server. The desktop app pairs by itself and keeps each token in the Keychain under the runtime's address.
+
+:::caution
+Pairing the web host opens the other runtime's bots to anyone who can sign in to this web host.
+:::
+
+**Forget** drops the token on this client; the other runtime lists the web host or app as a device until you disconnect it there. A runtime that no longer accepts the client, for example after you disconnected it there, shows **Pair again**; one that doesn't answer stays paired. Neither the client's own runtime nor a runtime already paired at another address can be paired.
+
+## Find a bot and where it runs
+
+The sidebar lists every runtime's bots in one list and doesn't say which runtime each one runs on. Open a bot's **Profile** to see it under **Where it runs**.
+
+A bot on a paired runtime works like any other: its conversations, files, jobs and settings live on that runtime, and the client reaches them through the pairing. In the web workspace its address carries the runtime too, as `?runtime=<id>&bot=<id>`, so a bookmark or reload opens the same bot.
+
+## Add a bot on another runtime
+
+When more than one runtime is reachable, **Add bot** asks where the new bot **Runs on**, starting with the runtime of the bot you have open. **Start with what another bot knows about you** then offers only the bots on that runtime. See [create a bot](/guides/bots/#create-a-bot).
+
+## When a runtime is offline
+
+Each client keeps the last list of bots each runtime gave it: the browser in its own storage, the desktop app in `rosters.json` beside its settings. While a runtime doesn't answer, its bots still show, each marked **Offline**, and the bots of the other runtimes carry on. Only the bots' names, descriptions and colours are kept, never conversations.
+
+An offline bot's own work stops with its machine. A bot on a sleeping laptop doesn't answer Telegram, Slack or Discord, or run its [scheduled jobs](/guides/schedules/), until the laptop wakes; overdue jobs then run once. Nothing moves a bot to another runtime.
+
+## Limits
+
+| What                                                               | Works between runtimes?                   |
+| ------------------------------------------------------------------ | ----------------------------------------- |
+| [Handoffs](/guides/handoffs/)                                      | No, only between bots on the same runtime |
+| Copying what a bot knows about you into a new bot                  | No, only from a bot on the same runtime   |
+| Telegram and Slack: refusing a bot or app another bot already uses | No, each runtime checks only its own bots |
+| Moving a bot to another runtime                                    | No                                        |
+
+Connect each Telegram bot or Slack app to one bot on one runtime: two runtimes using the same one would compete for its messages.
+
+## Related
+
+- [Clients compared](/guides/clients/)
+- [Desktop app](/guides/desktop/#pair-other-runtimes)
+- [Remote access](/operate/remote-access/)
