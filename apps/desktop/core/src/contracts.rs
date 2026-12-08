@@ -320,6 +320,16 @@ pub struct RuntimeInfo {
     /// runtime that does not send it.
     #[serde(default)]
     pub name: Option<String>,
+    /// Which runtime this is: its installation, stable across addresses;
+    /// none from a runtime that does not send it.
+    #[serde(default)]
+    pub identity: Option<RuntimeIdentity>,
+}
+
+/// `RuntimeIdentity`: the part of a runtime's identity a client needs.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct RuntimeIdentity {
+    pub id: String,
 }
 
 /// `RuntimeSettings` in `packages/contracts/src/settings/views.ts`: one bot's

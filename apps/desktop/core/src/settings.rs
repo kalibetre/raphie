@@ -29,6 +29,22 @@ pub struct Settings {
     /// `panel_width`; unknown fields are ignored, so they still load.
     #[serde(default)]
     pub roster_width: Option<u32>,
+    /// Other runtimes this app is paired with, beside the one it signed in
+    /// to, in the order they were paired. Their tokens are in the OS
+    /// credential store, under each one's origin.
+    #[serde(default)]
+    pub paired: Vec<PairedRuntime>,
+}
+
+/// Another of the owner's runtimes, paired from Settings → Account.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct PairedRuntime {
+    /// Its web host's origin.
+    pub origin: String,
+    /// The runtime's identity, which stays the same if its address changes.
+    pub id: String,
+    /// What it calls itself, as it last said.
+    pub name: String,
 }
 
 /// The appearance chosen in Settings → Appearance.
@@ -86,6 +102,11 @@ mod tests {
             theme: ThemeChoice::Dark,
             model_favorites: vec!["openrouter-1:anthropic/claude".into()],
             roster_width: Some(300),
+            paired: vec![PairedRuntime {
+                origin: "https://homelab.example".into(),
+                id: "runtime-b".into(),
+                name: "homelab".into(),
+            }],
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);

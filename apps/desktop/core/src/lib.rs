@@ -48,6 +48,7 @@ pub mod mentions;
 pub mod model;
 pub mod model_library;
 pub mod origin;
+pub mod paired;
 pub mod permissions;
 pub mod projections;
 pub mod replies;

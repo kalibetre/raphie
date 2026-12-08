@@ -366,7 +366,7 @@ fn approve_device(code: &DeviceCode, look: &Look) -> El {
 }
 
 /// "WXYZ-1234" read out as "W X Y Z, 1 2 3 4" for screen readers.
-fn spell_out(code: &str) -> String {
+pub(crate) fn spell_out(code: &str) -> String {
     code.split('-')
         .map(|part| part.chars().map(String::from).collect::<Vec<_>>().join(" "))
         .collect::<Vec<_>>()

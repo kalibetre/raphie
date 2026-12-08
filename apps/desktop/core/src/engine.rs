@@ -27,11 +27,11 @@ use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, sleep};
+use tokio::time::sleep;
 
 use crate::api::{ApiClient, ApiError, ChannelAnswer, bot_path};
 use crate::attachments::{FileBytes, MAX_BYTES, TOO_LARGE, Upload, upload_name};
-use crate::auth::{AccessToken, DevicePolicy, DevicePoll, Secret, TokenStore};
+use crate::auth::{AccessToken, DevicePolicy, Secret, TokenStore};
 use crate::channels::{Channel, ChannelChange};
 use crate::contracts::ApprovalMode;
 use crate::contracts::ModelSelection;
@@ -50,8 +50,12 @@ use crate::jobs::{JobAction, NewJob};
 use crate::local_install;
 use crate::mcp::{McpAction, NewMcpConnection};
 use crate::memory::MemoryUpdate;
-use crate::model::{AnswerOutcome, DecisionOutcome, Event, Reach, SkillOutcome, StreamStatus};
+use crate::model::{
+    AnswerOutcome, DecisionOutcome, Event, PairedRuntimeView, Pairing, Reach, SkillOutcome,
+    StreamStatus,
+};
 use crate::origin::Origin;
+use crate::paired::{self, Unapproved};
 use crate::sandbox::SandboxUpdate;
 use crate::settings::Settings;
 use crate::sse::SseParser;
@@ -113,6 +117,21 @@ pub enum Command {
     ChangeAddress,
     /// Ask now whether the signed-in Raphie answers.
     CheckReach,
+    /// List the other runtimes this app is paired with, checking that each
+    /// still accepts it.
+    LoadPairedRuntimes,
+    /// Pair with another runtime at `origin`, or pair one that refused this
+    /// app again: a device code approved there.
+    PairRuntime {
+        origin: Origin,
+    },
+    /// Stop waiting for a pairing's approval.
+    CancelPairing,
+    /// Forget a paired runtime's token. It lists this app as a device until
+    /// it is disconnected there.
+    ForgetRuntime {
+        origin: Origin,
+    },
     SelectBot {
         bot_id: String,
     },
@@ -589,6 +608,11 @@ impl Client {
             .expect("the engine's runtime starts");
         let (inbox, commands) = mpsc::unbounded_channel();
         let (events_tx, events) = std_mpsc::channel();
+        let paired = config
+            .settings_path
+            .as_deref()
+            .map(|path| paired::from_settings(&Settings::load(path)))
+            .unwrap_or_default();
         let engine = Engine {
             store,
             config,
@@ -605,6 +629,10 @@ impl Client {
             session_stream: None,
             reach: None,
             bots_missing: Default::default(),
+            paired,
+            pairing: None,
+            pairing_generation: 0,
+            main_id: None,
         };
         runtime.spawn(engine.run(commands));
         Client {
@@ -654,6 +682,19 @@ enum Input {
     /// The runtime answers again after signing in found it out of reach:
     /// list its bots, as signing in would have.
     LoadBots,
+    /// A pairing ended: the runtime now paired, or why not. `generation`
+    /// tells a pairing since cancelled or replaced from the current one.
+    Paired {
+        generation: u64,
+        result: Result<PairedRuntimeView, String>,
+    },
+    /// Which runtime the app signed in to at `origin`.
+    MainIdentity {
+        origin: Origin,
+        id: String,
+    },
+    /// The paired runtimes as just checked.
+    PairedChecked(Vec<PairedRuntimeView>),
 }
 
 /// Sends events to the UI and wakes it. Cloned into every task.
@@ -727,6 +768,15 @@ struct Engine {
     /// Signing in could not list the bots because the runtime was out of
     /// reach; the reach check lists them once it answers.
     bots_missing: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The other runtimes this app is paired with, kept in the settings.
+    paired: Vec<PairedRuntimeView>,
+    /// A pairing waiting for its approval.
+    pairing: Option<Task>,
+    /// Counts pairings, so a late answer from one cancelled or replaced
+    /// leaves the dialog alone.
+    pairing_generation: u64,
+    /// The identity of the runtime this app signed in to, once known.
+    main_id: Option<String>,
 }
 
 impl Engine {
@@ -754,6 +804,14 @@ impl Engine {
                     self.emit.emit(Event::BotDeleted { bot_id });
                 }
                 Input::LoadBots => self.load_bots(),
+                Input::Paired { generation, result } => self.paired(generation, result),
+                Input::PairedChecked(checked) => self.paired_checked(checked),
+                Input::MainIdentity { origin, id } => {
+                    if self.api.as_ref().is_some_and(|api| api.origin() == &origin) {
+                        self.main_id = Some(id);
+                        self.drop_main_from_paired();
+                    }
+                }
                 Input::Expired => {
                     if let Some(api) = self.api.take() {
                         self.sign_out(api.origin().clone(), Some(signed_out_notice()));
@@ -767,17 +825,23 @@ impl Engine {
         match command {
             Command::Connect { origin } => self.connect(origin, false),
             Command::Restore { origin } => self.connect(origin, true),
+            Command::LoadPairedRuntimes => self.load_paired_runtimes(),
+            Command::PairRuntime { origin } => self.pair_runtime(origin),
+            Command::CancelPairing => self.stop_pairing(),
+            Command::ForgetRuntime { origin } => self.forget_runtime(origin),
             Command::CancelSignIn => {
                 self.sign_in = None;
                 self.emit.emit(Event::SignedOut { notice: None });
             }
             Command::SignOut => {
                 if let Some(api) = self.api.take() {
+                    self.stop_pairing();
                     self.sign_out(api.origin().clone(), None);
                 }
             }
             Command::ChangeAddress => {
                 if self.api.take().is_some() {
+                    self.stop_pairing();
                     self.leave_host();
                     self.emit.emit(Event::SignedOut { notice: None });
                 }
@@ -1037,6 +1101,10 @@ impl Engine {
             origin: api.origin().clone(),
         });
         self.api = Some(api.clone());
+        self.main_id = None;
+        // A runtime paired before is now the signed-in one: it shares its
+        // token with the sign-in, so it leaves the list of other runtimes.
+        self.drop_main_from_paired();
         self.bot_id = None;
         self.session_id = None;
         self.watch_reach(api.clone());
@@ -1116,6 +1184,166 @@ impl Engine {
             };
             emit.emit(Event::SignedOut { notice });
         });
+    }
+
+    // ----- Other runtimes -----
+
+    /// Lists the paired runtimes at once, then again once each is checked.
+    fn load_paired_runtimes(&mut self) {
+        self.emit.emit(Event::PairedRuntimes(self.paired.clone()));
+        let store = self.store.clone();
+        let inbox = self.inbox.clone();
+        let runtimes = self.paired.clone();
+        tokio::spawn(async move {
+            let checked = paired::check(runtimes, store).await;
+            let _ = inbox.send(Input::PairedChecked(checked));
+        });
+    }
+
+    fn pair_runtime(&mut self, origin: Origin) {
+        if self.api.as_ref().is_some_and(|api| api.origin() == &origin) {
+            self.emit.emit(Event::Pairing(Pairing::Failed(
+                "That address is the runtime this app signed in to.".into(),
+            )));
+            return;
+        }
+        self.emit
+            .emit(Event::Pairing(Pairing::Asking(origin.clone())));
+        self.pairing_generation += 1;
+        let generation = self.pairing_generation;
+        let main = self.api.clone();
+        let main_id = self.main_id.clone();
+        let known = self.paired.clone();
+        let store = self.store.clone();
+        let policy = self.config.device;
+        let emit = self.emit.clone();
+        let inbox = self.inbox.clone();
+        self.pairing = Some(Task::spawn(async move {
+            let code_origin = origin.clone();
+            let approved = paired::approve(origin, main, main_id, policy, |code| {
+                emit.emit(Event::Pairing(Pairing::Approve {
+                    origin: code_origin,
+                    code,
+                }));
+            })
+            .await;
+            match approved {
+                // Approved there: finish apart from this task, so cancelling
+                // now cannot leave a token kept but unlisted.
+                Ok(approved) => {
+                    tokio::spawn(async move {
+                        let result = paired::finish(approved, known, store).await;
+                        let _ = inbox.send(Input::Paired { generation, result });
+                    });
+                }
+                Err(message) => {
+                    let _ = inbox.send(Input::Paired {
+                        generation,
+                        result: Err(message),
+                    });
+                }
+            }
+        }));
+    }
+
+    /// Stops waiting for a pairing; one already approved still finishes,
+    /// and is listed without a word.
+    fn stop_pairing(&mut self) {
+        self.pairing = None;
+        self.pairing_generation += 1;
+        self.emit.emit(Event::Pairing(Pairing::Idle));
+    }
+
+    /// A pairing ended. A runtime paired again, at its address or under its
+    /// identity, replaces its old entry. One that ended after it was
+    /// cancelled is listed, since its token is kept, but says nothing.
+    fn paired(&mut self, generation: u64, result: Result<PairedRuntimeView, String>) {
+        let current = generation == self.pairing_generation;
+        if current {
+            self.pairing = None;
+        }
+        match result {
+            Ok(runtime) => {
+                let name = runtime.name.clone();
+                self.paired
+                    .retain(|known| known.id != runtime.id && known.origin != runtime.origin);
+                self.paired.push(runtime);
+                self.save_paired();
+                self.emit.emit(Event::PairedRuntimes(self.paired.clone()));
+                if current {
+                    self.emit.emit(Event::Pairing(Pairing::Paired(name)));
+                }
+            }
+            Err(message) if current => self.emit.emit(Event::Pairing(Pairing::Failed(message))),
+            Err(_) => {}
+        }
+    }
+
+    /// A check's answers, applied to the runtimes still listed: one forgotten
+    /// or paired while it ran stays as it is now.
+    fn paired_checked(&mut self, checked: Vec<PairedRuntimeView>) {
+        let mut renamed = false;
+        for runtime in &mut self.paired {
+            if let Some(answer) = checked
+                .iter()
+                .find(|answer| answer.origin == runtime.origin && answer.id == runtime.id)
+            {
+                runtime.paired = answer.paired;
+                if runtime.name != answer.name {
+                    runtime.name = answer.name.clone();
+                    renamed = true;
+                }
+            }
+        }
+        // Only names are kept in the file; whether each is paired is checked.
+        if renamed {
+            self.save_paired();
+        }
+        self.emit.emit(Event::PairedRuntimes(self.paired.clone()));
+    }
+
+    /// Drops the signed-in runtime from the paired list, by address or by
+    /// identity, leaving its token to the sign-in.
+    fn drop_main_from_paired(&mut self) {
+        let Some(api) = &self.api else { return };
+        let before = self.paired.len();
+        let main_id = self.main_id.as_deref();
+        self.paired.retain(|runtime| {
+            &runtime.origin != api.origin() && Some(runtime.id.as_str()) != main_id
+        });
+        if self.paired.len() != before {
+            self.save_paired();
+            self.emit.emit(Event::PairedRuntimes(self.paired.clone()));
+        }
+    }
+
+    fn forget_runtime(&mut self, origin: Origin) {
+        self.paired.retain(|runtime| runtime.origin != origin);
+        self.save_paired();
+        self.emit.emit(Event::PairedRuntimes(self.paired.clone()));
+        // The signed-in runtime's token belongs to the sign-in.
+        if self.api.as_ref().is_some_and(|api| api.origin() == &origin) {
+            return;
+        }
+        let store = self.store.clone();
+        let emit = self.emit.clone();
+        tokio::spawn(async move {
+            if let Err(message) = paired::forget(store, origin).await {
+                emit.emit(Event::Problem(message));
+            }
+        });
+    }
+
+    /// Keeps the paired list in the settings file, beside the appearance
+    /// and the last origin.
+    fn save_paired(&self) {
+        if let Some(path) = &self.config.settings_path {
+            let mut settings = Settings::load(path);
+            settings.paired = paired::to_settings(&self.paired);
+            // A list that is not saved is paired again next launch; the
+            // tokens are kept either way.
+            let _ = settings.save(path);
+        }
     }
 
     // ----- Whether Raphie answers -----
@@ -2107,10 +2335,18 @@ impl Engine {
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
             match api.runtime_info().await {
-                Ok(info) => emit.emit(Event::RuntimeInfo {
-                    origin: api.origin().clone(),
-                    info,
-                }),
+                Ok(info) => {
+                    if let Some(identity) = &info.identity {
+                        let _ = inbox.send(Input::MainIdentity {
+                            origin: api.origin().clone(),
+                            id: identity.id.clone(),
+                        });
+                    }
+                    emit.emit(Event::RuntimeInfo {
+                        origin: api.origin().clone(),
+                        info,
+                    });
+                }
                 Err(ApiError::Unauthenticated) => {
                     let _ = inbox.send(Input::Expired);
                 }
@@ -2936,30 +3172,14 @@ async fn sign_in(
     }
 
     // 2. A new device code, approved by the owner in a browser.
-    let (code, device_code, interval) =
-        api.request_device_code().await.map_err(|e| e.to_string())?;
-    let deadline = Instant::now() + Duration::from_secs(code.expires_in);
-    emit.emit(Event::DeviceCode(code));
-    let mut wait = policy.initial_interval(interval);
-    loop {
-        sleep(wait).await;
-        if Instant::now() >= deadline {
-            return Err("The sign-in code expired. Start again.".into());
+    match paired::await_approval(&api, policy, |code| emit.emit(Event::DeviceCode(code))).await {
+        Ok(token) => {
+            save_token(&store, &origin, token.clone()).await?;
+            Ok(Some(api.with_token(token)))
         }
-        let answer = api
-            .poll_device_token(&device_code)
-            .await
-            .map_err(|e| e.to_string())?;
-        wait = policy.next_interval(wait, &answer);
-        match answer {
-            DevicePoll::Pending | DevicePoll::SlowDown => continue,
-            DevicePoll::Granted(token) => {
-                save_token(&store, &origin, token.clone()).await?;
-                return Ok(Some(api.with_token(token)));
-            }
-            DevicePoll::Denied => return Err("Sign-in was denied in the browser.".into()),
-            DevicePoll::Expired => return Err("The sign-in code expired. Start again.".into()),
-        }
+        Err(Unapproved::Denied) => Err("Sign-in was denied in the browser.".into()),
+        Err(Unapproved::Expired) => Err("The sign-in code expired. Start again.".into()),
+        Err(Unapproved::Failed(message)) => Err(message),
     }
 }
 

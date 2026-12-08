@@ -98,6 +98,11 @@ pub struct Host {
     pub telemetry_off: bool,
     /// The runtime's name once a test renamed it; `homelab` until then.
     pub runtime_name: Option<String>,
+    /// The identity `/api/runtime` reports, `workspace-1` when unset: a
+    /// second host gives itself another to be another runtime.
+    pub runtime_id: Option<String>,
+    /// How long `/api/runtime` takes to answer, to hold a check open.
+    pub runtime_delay: Option<std::time::Duration>,
     /// The exported spans, and the bot's durable events oldest first, as
     /// the runtime lists them.
     pub spans: Vec<Value>,
@@ -1616,6 +1621,10 @@ async fn github_releases(State(fake): State<Fake>, headers: HeaderMap) -> Respon
 /// What `raphie status` and the app's connection check ask the runtime.
 async fn runtime_info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
     record(&fake, "GET", "/api/runtime".into(), &headers);
+    let delay = fake.host.lock().unwrap().runtime_delay;
+    if let Some(delay) = delay {
+        tokio::time::sleep(delay).await;
+    }
     if let Some(refused) = refuse(&fake, &headers) {
         return refused;
     }
@@ -1626,9 +1635,10 @@ async fn runtime_info(State(fake): State<Fake>, headers: HeaderMap) -> Response 
         )
             .into_response();
     }
+    let host = fake.host.lock().unwrap();
     Json(json!({
-        "identity": { "id": "workspace-1" },
-        "name": fake.host.lock().unwrap().runtime_name.clone().unwrap_or_else(|| "homelab".into()),
+        "identity": { "id": host.runtime_id.as_deref().unwrap_or("workspace-1") },
+        "name": host.runtime_name.clone().unwrap_or_else(|| "homelab".into()),
         "builtInInstructions": BUILT_IN_INSTRUCTIONS,
     }))
     .into_response()

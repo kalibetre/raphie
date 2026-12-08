@@ -198,6 +198,10 @@ pub enum Event {
         bot_id: String,
         message: String,
     },
+    /// The other runtimes this app is paired with, as last checked.
+    PairedRuntimes(Vec<PairedRuntimeView>),
+    /// Where pairing another runtime has got to.
+    Pairing(Pairing),
     /// Sandbox settings were saved; these are they at their new revision.
     SandboxSaved {
         bot_id: String,
@@ -601,6 +605,38 @@ pub enum StreamStatus {
     Reconnecting,
 }
 
+/// Another runtime this app is paired with, for Settings → Account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PairedRuntimeView {
+    pub origin: Origin,
+    pub id: String,
+    pub name: String,
+    /// False once it refused this app's token: pair it again to use it.
+    pub paired: bool,
+}
+
+/// Pairing another runtime, from entering its address to its approval.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Pairing {
+    #[default]
+    Idle,
+    /// Asking the runtime at this address for a code.
+    Asking(Origin),
+    /// Approve this code on the runtime's own web page.
+    Approve { origin: Origin, code: DeviceCode },
+    /// It stopped, and why.
+    Failed(String),
+    /// Paired with the runtime of this name.
+    Paired(String),
+}
+
+impl Pairing {
+    /// Still waiting on the other runtime.
+    pub fn in_progress(&self) -> bool {
+        matches!(self, Pairing::Asking(_) | Pairing::Approve { .. })
+    }
+}
+
 /// Whether the signed-in Raphie answers: the web host at its address, and
 /// the runtime behind it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -881,6 +917,10 @@ pub struct Model {
     /// What the signed-in backend's runtime says about itself, with the
     /// address it came from: one answer for every bot of that backend.
     pub runtime_info: Option<(Origin, RuntimeInfo)>,
+    /// The other runtimes this app is paired with, once loaded.
+    pub paired_runtimes: Option<Vec<PairedRuntimeView>>,
+    /// Where pairing another runtime has got to.
+    pub pairing: Pairing,
     /// A save of the owner profile is on its way.
     pub saving_owner: HashSet<String>,
     /// Why the last save of the owner profile failed, until the next attempt.
@@ -1085,6 +1125,8 @@ impl Default for Model {
             owners: HashMap::new(),
             owner_error: None,
             runtime_info: None,
+            paired_runtimes: None,
+            pairing: Pairing::Idle,
             saving_owner: HashSet::new(),
             owner_save_error: HashMap::new(),
             owner_message: HashMap::new(),
@@ -1386,6 +1428,8 @@ impl Model {
             Event::RuntimeInfo { origin, info } => {
                 self.runtime_info = Some((origin, info));
             }
+            Event::PairedRuntimes(runtimes) => self.paired_runtimes = Some(runtimes),
+            Event::Pairing(pairing) => self.pairing = pairing,
             Event::OwnerSaveFailed { bot_id, message } => {
                 self.saving_owner.remove(&bot_id);
                 self.owner_save_error.insert(bot_id, message);

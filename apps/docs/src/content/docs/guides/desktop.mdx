@@ -134,6 +134,12 @@ While signed in, the app asks Raphie every 10 seconds whether it is running, thr
 
 **Settings → Account → Change address** returns to the sign-in screen with the current address filled in. Enter the new one and choose **Connect**. The old address's token stays in the Keychain, so connecting back to it later needs no new approval. Use this when Raphie's web port or tailnet name changes.
 
+## Pair other runtimes
+
+**Settings → Account → Other runtimes** lists other Raphie machines this app is paired with, beside the one it signed in to. Choose **Pair a runtime**, enter that runtime's address (`https://`, or `http://` only for this Mac), then open it in the browser, check that it shows the same code, and approve the device there. The app finishes by itself and keeps that runtime's token in the Keychain under its address.
+
+Opening **Settings → Account** checks each paired runtime. One that no longer accepts this app, for example because it was disconnected there, shows **Pair again**; one that does not answer stays paired. If you connect to a paired runtime with **Change address**, it becomes the runtime the app is signed in to and leaves this list. **Forget** deletes its token on this Mac; the app stays listed as a device on that runtime until you disconnect it there.
+
 ## Sign out or disconnect
 
 | Action                                                       | What happens                                                                                     |

@@ -42,7 +42,7 @@ use crate::widgets::{icon_button, one_line, pressable};
 pub fn settings(s: &Ui, page: &Page, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
     let content = match page {
-        Page::Account => account::account(s, look),
+        Page::Account => account::account(s, look, overlays),
         Page::Appearance => appearance::appearance(s, look),
         Page::About => about::about(s, look),
         // Adding a teammate is a full-window flow, drawn instead of Settings.

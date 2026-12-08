@@ -21,7 +21,7 @@ use raphie_core::engine::Command;
 use raphie_core::flavor::Flavor;
 use raphie_core::inbox::JobUpdates;
 use raphie_core::mcp::McpTransport;
-use raphie_core::model::{AuthState, Event, Reach};
+use raphie_core::model::{AuthState, Event, PairedRuntimeView, Pairing, Reach};
 use raphie_core::model_library::PickerFilter;
 use raphie_core::origin::Origin;
 use raphie_core::updates::{ReleaseChannel, Update, UpdateStatus};
@@ -111,6 +111,12 @@ pub const SCENES: &[Scene] = &[
     ("command-approval", command_approval),
     ("settings-account", settings_account),
     ("settings-account-unreachable", settings_account_unreachable),
+    ("settings-account-runtimes", settings_account_runtimes),
+    ("settings-account-pairing", settings_account_pairing),
+    (
+        "settings-account-pairing-code",
+        settings_account_pairing_code,
+    ),
     (
         "settings-account-runtime-down",
         settings_account_runtime_down,
@@ -369,7 +375,53 @@ pub fn settings_account(ui: &mut Ui) {
         name: "homelab".into(),
     }));
     ui.open_settings(Some(Page::Account));
+    ui.model.apply(Event::PairedRuntimes(Vec::new()));
     ui.expanded_bots.insert(FIRST_BOT.into());
+}
+
+/// Settings → Account with two other runtimes paired, one of which no
+/// longer accepts this app.
+pub fn settings_account_runtimes(ui: &mut Ui) {
+    settings_account(ui);
+    ui.model.apply(Event::PairedRuntimes(vec![
+        PairedRuntimeView {
+            origin: Origin::parse("https://attic.tail1234.ts.net").unwrap(),
+            id: "runtime-attic".into(),
+            name: "attic".into(),
+            paired: true,
+        },
+        PairedRuntimeView {
+            origin: Origin::parse("https://studio.tail1234.ts.net").unwrap(),
+            id: "runtime-studio".into(),
+            name: "studio".into(),
+            paired: false,
+        },
+    ]));
+    ui.runtimes_notice = Some("Paired with attic.".into());
+}
+
+/// "Pair a runtime", with an address it refused.
+pub fn settings_account_pairing(ui: &mut Ui) {
+    settings_account(ui);
+    ui.open_pairing("http://studio.local");
+    ui.pair_tried = "http://studio.local".into();
+    ui.model.apply(Event::Pairing(Pairing::Failed(
+        "Use https://, or http:// only for 127.0.0.1 or localhost.".into(),
+    )));
+}
+
+/// "Pair a runtime", waiting for the code to be approved there.
+pub fn settings_account_pairing_code(ui: &mut Ui) {
+    settings_account(ui);
+    ui.open_pairing("https://attic.tail1234.ts.net");
+    ui.model.apply(Event::Pairing(Pairing::Approve {
+        origin: Origin::parse("https://attic.tail1234.ts.net").unwrap(),
+        code: DeviceCode {
+            user_code: "WXYZ-1234".into(),
+            verification_url: "https://attic.tail1234.ts.net/device?user_code=WXYZ-1234".into(),
+            expires_in: 600,
+        },
+    }));
 }
 
 /// Settings → Account when nothing answers at the address.
@@ -447,6 +499,7 @@ pub fn runtime_named(ui: &mut Ui) {
         info: RuntimeInfo {
             built_in_instructions: BUILT_IN_INSTRUCTIONS.into(),
             name: Some("homelab".into()),
+            ..Default::default()
         },
     });
 }
@@ -482,6 +535,7 @@ pub fn settings_profile(ui: &mut Ui) {
         info: RuntimeInfo {
             built_in_instructions: BUILT_IN_INSTRUCTIONS.into(),
             name: Some("homelab".into()),
+            ..Default::default()
         },
     });
 }
