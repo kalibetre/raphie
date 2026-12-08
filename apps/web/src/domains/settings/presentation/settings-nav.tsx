@@ -24,7 +24,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "../../../shared/ui/sidebar";
-import { useBots } from "../infrastructure/use-bots";
+import { useTeam } from "../infrastructure/use-runtime-roster";
 import { BotAvatar } from "./bot-avatar";
 import {
   isAppSection,
@@ -61,16 +61,27 @@ const expandedKey = "raphie:settings-expanded";
 /** Settings sidebar content: every bot's pages grouped above the app's. */
 export function SettingsNav({
   section,
+  runtime,
   botId,
   onSelect,
   onBack,
 }: {
   section: Section;
+  /** The selected bot's runtime; `""` for this host's own. */
+  runtime: string;
   botId: string;
-  onSelect: (botId: string, section: Section) => void;
+  onSelect: (botId: string, section: Section, runtime: string) => void;
   onBack: () => void;
 }) {
-  const bots = useBots().data?.items ?? [];
+  // Every bot, whichever runtime it runs on, as the sidebar lists them.
+  const bots = useTeam().team.flatMap((roster) =>
+    roster.bots.map((bot) => ({
+      ...bot,
+      runtime: roster.runtime,
+      key: roster.runtime ? `${roster.runtime}/${bot.id}` : bot.id,
+    })),
+  );
+  const selected = runtime ? `${runtime}/${botId}` : botId;
   const { setOpenMobile } = useSidebar();
   const current = parentSection[section] ?? section;
   const app = isAppSection(section) || section === "new-bot";
@@ -81,9 +92,9 @@ export function SettingsNav({
     try {
       const saved = JSON.parse(readLocal(expandedKey) ?? "[]") as unknown;
       const ids = Array.isArray(saved) ? saved.map(String) : [];
-      return ids.includes(botId) ? ids : [...ids, botId];
+      return ids.includes(selected) ? ids : [...ids, selected];
     } catch {
-      return [botId];
+      return [selected];
     }
   });
   const toggle = (id: string, open: boolean) => {
@@ -93,9 +104,9 @@ export function SettingsNav({
     setExpanded(next);
     writeLocal(expandedKey, JSON.stringify(next));
   };
-  const select = (id: string, next: Section) => {
+  const select = (id: string, next: Section, place: string) => {
     setOpenMobile(false);
-    onSelect(id, next);
+    onSelect(id, next, place);
   };
   return (
     <>
@@ -109,13 +120,13 @@ export function SettingsNav({
             <SidebarGroupLabel>Bots</SidebarGroupLabel>
             <SidebarMenu>
               {bots.map((bot) => {
-                const open = expanded.includes(bot.id);
-                const here = !app && bot.id === botId;
+                const open = expanded.includes(bot.key);
+                const here = !app && bot.key === selected;
                 return (
                   <Collapsible
-                    key={bot.id}
+                    key={bot.key}
                     open={open}
-                    onOpenChange={(next) => toggle(bot.id, next)}
+                    onOpenChange={(next) => toggle(bot.key, next)}
                     render={<SidebarMenuItem />}
                   >
                     <CollapsibleTrigger
@@ -146,7 +157,9 @@ export function SettingsNav({
                                 className="w-full"
                                 isActive={active}
                                 aria-current={active ? "page" : undefined}
-                                onClick={() => select(bot.id, entry)}
+                                onClick={() =>
+                                  select(bot.id, entry, bot.runtime)
+                                }
                               >
                                 {label(entry)}
                               </SidebarMenuSubButton>
@@ -168,7 +181,7 @@ export function SettingsNav({
                   <SidebarMenuButton
                     isActive={section === entry}
                     aria-current={section === entry ? "page" : undefined}
-                    onClick={() => select(botId, entry)}
+                    onClick={() => select(botId, entry, runtime)}
                   >
                     {label(entry)}
                   </SidebarMenuButton>

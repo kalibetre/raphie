@@ -55,6 +55,7 @@ export function JobSettings() {
       params: { sessionId },
       search: {
         bot: workspace.botId,
+        runtime: workspace.runtime || undefined,
         message: turnId ?? undefined,
       },
     });

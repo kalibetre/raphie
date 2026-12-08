@@ -229,6 +229,7 @@ export function Workspace({
         params: { sessionId: conversation.sessionId },
         search: {
           bot,
+          runtime,
           view,
           section: view === "settings" ? section : undefined,
         },
@@ -242,6 +243,7 @@ export function Workspace({
     view,
     section,
     bot,
+    runtime,
   ]);
   const busy = !!data?.turns.some(
     (t) => t.conversationId === conversationId && t.status === "pending",
@@ -309,6 +311,7 @@ export function Workspace({
         params: { sessionId: sent.sessionId },
         search: {
           bot,
+          runtime,
         },
       });
   }
@@ -324,6 +327,7 @@ export function Workspace({
         params: { sessionId: selected },
         search: {
           bot,
+          runtime,
           view: nextView,
         },
       });
@@ -332,6 +336,7 @@ export function Workspace({
         to: "/",
         search: {
           bot,
+          runtime,
           view: nextView,
         },
       });
@@ -342,6 +347,7 @@ export function Workspace({
   function openSettings(next: Section, workItem?: string) {
     const search = {
       bot,
+      runtime,
       view: "settings" as const,
       section: next,
       ...(workItem ? { item: workItem } : {}),
@@ -355,13 +361,15 @@ export function Workspace({
     else void navigate({ to: "/", search });
   }
 
-  function selectSettings(id: string, next: Section) {
-    if (id === workspace.botId) openSettings(next);
+  function selectSettings(id: string, next: Section, place: string) {
+    if (id === workspace.botId && place === workspace.runtime)
+      openSettings(next);
     else
       void navigate({
         to: "/",
         search: {
           bot: id,
+          runtime: place || undefined,
           view: "settings",
           section: next,
         },
@@ -465,6 +473,7 @@ export function Workspace({
             {settings ? (
               <SettingsNav
                 section={section}
+                runtime={workspace.runtime}
                 botId={workspace.botId}
                 onBack={() => select(conversationId)}
                 onSelect={selectSettings}
@@ -503,7 +512,9 @@ export function Workspace({
                     onShowAll={() => openSettings("activity")}
                   />
                 }
-                onParent={(next) => selectSettings(workspace.botId, next)}
+                onParent={(next) =>
+                  selectSettings(workspace.botId, next, workspace.runtime)
+                }
               />
             </SettingsMain>
           ) : (
@@ -573,6 +584,7 @@ export function Workspace({
                       params: { sessionId: id },
                       search: {
                         bot: botId,
+                        runtime,
                         message: turnId,
                       },
                     })
@@ -709,6 +721,7 @@ export function Workspace({
                             to: "/",
                             search: {
                               bot,
+                              runtime,
                               view: "settings",
                               section: "skills",
                             },
@@ -729,6 +742,7 @@ export function Workspace({
                               params: { sessionId: conversation.sessionId },
                               search: {
                                 bot,
+                                runtime,
                                 view: "settings",
                                 section: "models",
                               },
@@ -738,6 +752,7 @@ export function Workspace({
                               to: "/",
                               search: {
                                 bot,
+                                runtime,
                                 view: "settings",
                                 section: "models",
                               },

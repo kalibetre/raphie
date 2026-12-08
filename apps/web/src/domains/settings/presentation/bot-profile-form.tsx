@@ -205,6 +205,7 @@ export function BotForm({ profile }: { profile: BotProfile }) {
               to: "/",
               search: {
                 bot: workspace.botId,
+                runtime: workspace.runtime || undefined,
                 view: "settings",
                 section: "bot-history",
               },
