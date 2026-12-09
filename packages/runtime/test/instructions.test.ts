@@ -114,6 +114,7 @@ test("a bot reads Raphie's built-in instructions, then its own when it has them"
     prompt.indexOf("Calendar: Executor."),
   );
   expect(prompt).toContain("grant no capabilities");
+  expect(prompt).toContain('never call them "the owner" in a reply');
   expect(prompt).toContain("in every conversation without being reminded");
   expect(instructionsPrompt(" ")).not.toContain("Your own instructions");
 });
