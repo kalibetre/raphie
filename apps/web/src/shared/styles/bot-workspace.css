@@ -1112,4 +1112,179 @@
   .onboarding-actions-end {
     justify-content: flex-end;
   }
+
+  /* A phone's bar: the open bot's name switches bots, and a pill beside the
+     bell shows the others that need the owner. */
+  .bot-switcher-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    max-width: 180px;
+    height: 32px;
+    padding: 0 8px 0 4px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--foreground);
+  }
+  .bot-switcher-trigger:hover,
+  .bot-switcher-trigger[data-popup-open] {
+    background: var(--hover);
+  }
+  /* Shown even where a phone's bar hides the bot's avatar. */
+  .bot-workspace-header .bot-switcher-trigger .bot-avatar {
+    display: inline-block;
+    flex: none;
+    width: 22px;
+    height: 22px;
+  }
+  .bot-switcher-trigger strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .bot-switcher-chevron {
+    flex: none;
+    color: var(--muted-foreground);
+    transition: transform 120ms ease;
+  }
+  .bot-switcher-trigger[data-popup-open] .bot-switcher-chevron {
+    transform: rotate(180deg);
+  }
+  .needs-you-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px 0 4px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .needs-you-pill.attention {
+    background: var(--attention-soft);
+    color: var(--attention);
+  }
+  .needs-you-pill[data-popup-open] {
+    box-shadow: 0 0 0 1.5px currentColor;
+  }
+  .needs-you-pill-faces {
+    display: inline-flex;
+  }
+  .needs-you-pill-faces .bot-avatar {
+    width: 20px;
+    height: 20px;
+  }
+  .needs-you-pill-faces .bot-avatar + .bot-avatar {
+    margin-left: -7px;
+  }
+  .bot-switcher {
+    width: min(360px, calc(100vw - 16px));
+    max-height: min(70vh, 520px);
+    overflow-y: auto;
+  }
+  .bot-switcher-label {
+    margin: 0;
+    padding: 8px 10px 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+  .bot-switcher-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 48px;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--foreground);
+    text-align: left;
+  }
+  .bot-switcher-item:hover,
+  .bot-switcher-item[aria-current] {
+    background: var(--hover);
+  }
+  .bot-switcher-item .bot-avatar {
+    flex: none;
+    width: 30px;
+    height: 30px;
+  }
+  .bot-switcher-copy {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+  .bot-switcher-copy strong {
+    font-size: 13.5px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bot-switcher-status {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted-foreground);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bot-switcher-status.needs-you,
+  .bot-switcher-status.setup {
+    color: var(--attention);
+  }
+  .bot-switcher-status.replied {
+    color: var(--accent);
+  }
+  .bot-switcher-check {
+    flex: none;
+    color: var(--accent);
+  }
+  .bot-switcher-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .bot-switcher-dot.needs-you {
+    background: var(--attention);
+  }
+  .bot-switcher-footer {
+    display: flex;
+    gap: 4px;
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+  }
+  .bot-switcher-footer button {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--muted-foreground);
+    font-size: 12.5px;
+  }
+  .bot-switcher-footer button:hover {
+    background: var(--hover);
+    color: var(--foreground);
+  }
 }

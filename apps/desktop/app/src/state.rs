@@ -425,6 +425,8 @@ pub struct Ui {
     /// The inbox (notifications across every bot) shows in place of the
     /// conversation.
     pub inbox_open: bool,
+    /// In a narrow window, the list of bots the header's name opens.
+    pub switcher_open: bool,
     pub inbox_filter: InboxFilter,
     /// When the inbox was last asked for, on `poll`'s clock; negative
     /// until the first time.
@@ -674,6 +676,7 @@ impl Ui {
             favorites: Vec::new(),
             new_model: None,
             inbox_open: false,
+            switcher_open: false,
             inbox_filter: InboxFilter::All,
             inbox_asked_at: -INBOX_REFRESH,
             announced: Announcements::default(),
@@ -811,6 +814,7 @@ impl Ui {
                 bot_id: bot_id.to_owned(),
             });
         }
+        self.switcher_open = false;
         self.model.select_bot(bot_id.to_owned());
         self.command(Command::SelectBot {
             bot_id: bot_id.to_owned(),
@@ -851,6 +855,7 @@ impl Ui {
     pub fn go_home(&mut self) {
         self.narrow_home = true;
         self.inbox_open = false;
+        self.switcher_open = false;
     }
 
     /// Sets the roster's width from a drag, within its limits.
@@ -2334,6 +2339,7 @@ impl Ui {
         // In a narrow window, the gear opens on the navigation; a link to
         // one page opens that page.
         self.settings_nav_home = page.is_none();
+        self.switcher_open = false;
         // No bot until the list arrives: Account is there either way.
         let page = page.unwrap_or_else(|| match self.shown_bot_id() {
             Some(bot_id) => Page::Bot {

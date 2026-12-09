@@ -6,14 +6,14 @@
 
 use rune::{Align, El, row, text};
 
-use super::Look;
+use super::{Look, switcher};
 use crate::avatar::{RAPHIE_FACE, bot_avatar};
 use crate::icons;
 use crate::state::Ui;
 use crate::theme::font;
 use crate::widgets::{count_badge, icon_button, one_line, pressable};
 
-pub fn header(s: &Ui, look: &Look) -> El {
+pub fn header(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
     let model = &s.model;
     let bot = model.selected_bot();
@@ -27,29 +27,34 @@ pub fn header(s: &Ui, look: &Look) -> El {
         .map(|o| o.session.title.clone());
 
     let narrow = s.narrow();
-    // In a narrow window the roster is a screen of its own: back to it.
-    let toggle = if narrow {
-        pressable(
-            icon_button(t, &icons::ARROW_LEFT, 16.0, "Back to bots (⌘B)").key("rd-back-home"),
-            true,
-            |s: &mut Ui| s.go_home(),
-        )
+    // In a narrow window the roster is a screen of its own: the bot's name
+    // switches to another bot instead.
+    let switcher = if narrow {
+        switcher::trigger(s, look)
+    } else {
+        None
+    };
+    let mut identity = row().gap(10.0).center_y();
+    if let Some(trigger) = switcher {
+        identity = identity.child(trigger);
+        switcher::list(s, look, overlays);
     } else {
         let button = if s.roster_open {
             icon_button(t, &icons::CHEVRONS_LEFT, 16.0, "Collapse sidebar (⌘B)")
         } else {
             icon_button(t, &icons::CHEVRONS_RIGHT, 16.0, "Expand sidebar (⌘B)")
         };
-        pressable(button.key("rd-toggle-roster"), true, |s: &mut Ui| {
-            s.roster_open = !s.roster_open;
-        })
-    };
-    let mut identity = row().gap(10.0).center_y().child(toggle);
-    // A narrow bar keeps its room for the title; the name says who it is.
-    if !narrow {
-        identity = identity.child(bot_avatar(bot_id, look.tones.of(bot_id), 24.0));
+        identity = identity
+            .child(pressable(
+                button.key("rd-toggle-roster"),
+                true,
+                |s: &mut Ui| {
+                    s.roster_open = !s.roster_open;
+                },
+            ))
+            .child(bot_avatar(bot_id, look.tones.of(bot_id), 24.0));
     }
-    if let Some(bot) = bot {
+    if let Some(bot) = bot.filter(|_| !narrow) {
         // One line: the bar is as short as the one over a Settings page.
         // The bot's description is in the roster, and here on hover.
         let mut name = row()
@@ -61,7 +66,11 @@ pub fn header(s: &Ui, look: &Look) -> El {
         identity = identity.child(name);
     }
 
-    let actions = row().gap(8.0).center_y().child(bell(s, t));
+    let mut actions = row().gap(8.0).center_y();
+    if narrow && let Some(pill) = switcher::pill(s, look) {
+        actions = actions.child(pill);
+    }
+    let actions = actions.child(bell(s, t));
 
     // `grow` takes the room between the two sides, and the title centres in
     // it.

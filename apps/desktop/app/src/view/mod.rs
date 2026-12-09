@@ -40,6 +40,7 @@ mod settings;
 mod setup;
 mod sign_in;
 mod steps;
+mod switcher;
 mod ui_blocks;
 mod viewer;
 mod welcome;
@@ -153,7 +154,7 @@ fn workspace(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
         .child(if s.inbox_open {
             inbox::header(s, look)
         } else {
-            header::header(s, look)
+            header::header(s, look, overlays)
         });
     if let Some(notice) = &s.model.notice {
         main = main.child(notice_banner(notice, t));

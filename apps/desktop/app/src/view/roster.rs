@@ -43,7 +43,7 @@ impl Presence {
         }
     }
 
-    fn color(self, t: &Theme) -> Color {
+    pub(super) fn color(self, t: &Theme) -> Color {
         match self {
             Presence::NeedsYou | Presence::NeedsSetup => t.attention,
             Presence::Replied(_) => t.accent,
@@ -51,7 +51,7 @@ impl Presence {
         }
     }
 
-    fn dot(self, t: &Theme) -> Color {
+    pub(super) fn dot(self, t: &Theme) -> Color {
         match self {
             Presence::NeedsYou => t.attention,
             Presence::NeedsSetup | Presence::Offline => t.muted_foreground,
@@ -119,16 +119,41 @@ pub fn waiting_on_owner<'a>(sessions: &[&'a SessionSummary]) -> Option<WaitingOn
     })
 }
 
-/// The roster's line for what one teammate waits on the owner for.
-/// Each kind is named; a mix is counted as things.
-pub fn waiting_line(name: &str, questions: u32, approvals: u32) -> String {
+/// What one teammate waits on the owner for, after its name. Each kind is
+/// named; a mix is counted as things.
+pub fn waiting_reason(questions: u32, approvals: u32) -> String {
     match (questions, approvals) {
-        (0 | 1, 0) => format!("{name} has a question"),
-        (n, 0) => format!("{name} has {n} questions"),
-        (0, 1) => format!("{name} needs your OK"),
-        (0, n) => format!("{name} needs {n} OKs"),
-        (q, a) => format!("{name} needs you for {} things", q + a),
+        (0 | 1, 0) => "has a question".into(),
+        (n, 0) => format!("has {n} questions"),
+        (0, 1) => "needs your OK".into(),
+        (0, n) => format!("needs {n} OKs"),
+        (q, a) => format!("needs you for {} things", q + a),
     }
+}
+
+/// The roster's line for what one teammate waits on the owner for.
+pub fn waiting_line(name: &str, questions: u32, approvals: u32) -> String {
+    format!("{name} {}", waiting_reason(questions, approvals))
+}
+
+/// The teammates other than the open one that need the owner, for the
+/// header's pill: those waiting on them first, then those with unread
+/// replies, and whether any of them waits. Mirrors `othersNeedingYou` in
+/// `team-presence.ts`.
+pub fn others_needing_you<'a>(
+    teammates: &[(&'a str, Presence)],
+    current: Option<&str>,
+) -> (Vec<&'a str>, bool) {
+    let others = || teammates.iter().filter(move |(id, _)| Some(*id) != current);
+    let waiting: Vec<&str> = others()
+        .filter(|(_, status)| *status == Presence::NeedsYou)
+        .map(|(id, _)| *id)
+        .collect();
+    let attention = !waiting.is_empty();
+    let replied = others()
+        .filter(|(_, status)| matches!(status, Presence::Replied(_)))
+        .map(|(id, _)| *id);
+    (waiting.into_iter().chain(replied).collect(), attention)
 }
 
 pub fn presence(s: &Ui, bot_id: &str) -> Presence {
@@ -672,6 +697,26 @@ mod tests {
         assert_eq!(
             waiting_line("Raphie", 1, 2),
             "Raphie needs you for 3 things"
+        );
+    }
+
+    #[test]
+    fn the_pill_lists_other_teammates_waiting_first_then_unread() {
+        let team = [
+            ("a", Presence::Replied(2)),
+            ("b", Presence::NeedsYou),
+            ("c", Presence::Working),
+            ("d", Presence::NeedsYou),
+        ];
+        assert_eq!(others_needing_you(&team, Some("d")), (vec!["b", "a"], true));
+        // Only replies: calm. Only the open bot busy: nothing.
+        assert_eq!(
+            others_needing_you(&[("a", Presence::Replied(1))], Some("b")),
+            (vec!["a"], false)
+        );
+        assert_eq!(
+            others_needing_you(&[("a", Presence::NeedsYou)], Some("a")),
+            (vec![], false)
         );
     }
 }
