@@ -11,6 +11,7 @@ import type {
   LinkedBot,
   RuntimeRef,
 } from "@raphie/contracts";
+import { z } from "zod";
 
 import type { EncryptedCredential } from "../../../shared/application/encrypted-credential.ts";
 import { InputError } from "../../../shared/application/input-error.ts";
@@ -27,6 +28,28 @@ export class UnreachableError extends Error {
     super(`${runtime} can't be reached right now.`);
   }
 }
+
+const directorySchema = z.object({
+  runtime: z.object({
+    id: z.string().min(1).max(128),
+    name: z.string().min(1).max(80),
+  }),
+  bots: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(128),
+        name: z.string().min(1).max(80),
+        description: z.string().max(4000).catch(""),
+        webSearch: z.boolean().catch(false),
+        connections: z.array(z.string().max(200)).max(100).catch([]),
+      }),
+    )
+    .max(500),
+});
+
+/** The runtime header carries the name percent-encoded, since a name can hold any character. */
+export const encodeRuntimeHeader = (runtime: RuntimeRef) =>
+  encodeURIComponent(JSON.stringify(runtime));
 
 /** A bot of a linked runtime, as this runtime last heard of it. */
 export type RemoteBot = LinkedBot & { runtime: RuntimeRef };
@@ -245,7 +268,10 @@ export class HandoffLinks {
       .query<LinkRow, []>("SELECT * FROM link ORDER BY runtime_name")
       .all()
       .map((row) => {
-        const directory = JSON.parse(row.bots) as LinkedBot[];
+        const parsed = directorySchema.shape.bots.safeParse(
+          JSON.parse(row.bots),
+        );
+        const directory: LinkedBot[] = parsed.success ? parsed.data : [];
         return {
           id: row.id,
           runtime: { id: row.runtime_id, name: row.runtime_name },
@@ -264,10 +290,13 @@ export class HandoffLinks {
     const address = linkAddress(input.address);
     const grant = parseToken(input.token.trim());
     if (!grant) throw new InputError("That isn't a handoff link token.");
-    const directory = await this.request<LinkDirectory>(
-      { address, token: input.token.trim(), name: address },
-      "GET",
-      "/bots",
+    const directory = this.directoryOf(
+      await this.request<unknown>(
+        { address, token: input.token.trim(), name: address },
+        "GET",
+        "/bots",
+      ),
+      address,
     );
     if (directory.runtime.id === this.options.self().id)
       throw new InputError("A runtime can't link to itself.");
@@ -360,8 +389,9 @@ export class HandoffLinks {
       this.stored()
         .filter((link) => link.state !== "refused")
         .map((link) =>
-          this.call<LinkDirectory>(link, "GET", "/bots")
-            .then((directory) => {
+          this.call<unknown>(link, "GET", "/bots")
+            .then((answer) => {
+              const directory = this.directoryOf(answer, link.runtime.name);
               const bots = JSON.stringify(directory.bots);
               const row = this.db
                 .query<{ bots: string; runtime_name: string }, [string]>(
@@ -384,6 +414,14 @@ export class HandoffLinks {
             .catch(() => {}),
         ),
     );
+  }
+
+  /** The other runtime's answer, checked, since it may run another version. */
+  private directoryOf(answer: unknown, name: string): LinkDirectory {
+    const parsed = directorySchema.safeParse(answer);
+    if (!parsed.success)
+      throw new InputError(`${name} didn't answer with its bots.`, 502);
+    return parsed.data;
   }
 
   private async call<T>(
@@ -432,7 +470,7 @@ export class HandoffLinks {
           authorization: `Bearer ${target.token}`,
           // The other runtime admits changes only from its web clients.
           "x-raphie-client": "web",
-          "x-raphie-runtime": JSON.stringify(this.options.self()),
+          "x-raphie-runtime": encodeRuntimeHeader(this.options.self()),
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

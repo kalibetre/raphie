@@ -26,6 +26,8 @@ const LAPTOP = "aaaaaaaa-0000-4000-8000-000000000001";
 const HOMELAB = "bbbbbbbb-0000-4000-8000-000000000002";
 
 /** One runtime: its first bot hands every owner message to "Research". */
+const LAPTOP_NAME = "Sam’s laptop 💻";
+
 async function runtime(id: string, name: string, bot = "Research") {
   const directory = await mkdtemp(join(tmpdir(), `raphie-link-${name}-`));
   const install = new InstallSettingsStore(
@@ -81,7 +83,8 @@ async function runtime(id: string, name: string, bot = "Research") {
 
 /** The laptop holds a link the home lab granted, through the home lab's server. */
 async function linked() {
-  const laptop = await runtime(LAPTOP, "laptop");
+  // A name outside Latin-1 must still cross in a header.
+  const laptop = await runtime(LAPTOP, LAPTOP_NAME);
   const homelab = await runtime(HOMELAB, "homelab");
   const research = await homelab.host.create({
     name: "Research",
@@ -152,7 +155,7 @@ test("a bot hands a task to a bot on another runtime and the result comes back",
     expect(received.conversations[0].handedOffBy).toEqual({
       id: laptop.first.id,
       name: laptop.first.name,
-      runtime: { id: LAPTOP, name: "laptop" },
+      runtime: { id: LAPTOP, name: LAPTOP_NAME },
       sessionId: owner.sessionId,
     });
     expect(handoff.toSessionId).toBe(received.conversations[0].sessionId);
@@ -304,7 +307,7 @@ test("the wait for an unreachable runtime grows to a minute and never gives up",
 });
 
 test("a runtime that answers with its own reason fails the handoff instead of waiting", async () => {
-  const laptop = await runtime(LAPTOP, "laptop");
+  const laptop = await runtime(LAPTOP, LAPTOP_NAME);
   const fake = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -353,6 +356,80 @@ test("a runtime that answers with its own reason fails the handoff instead of wa
     );
     expect(result?.text).toContain("Connect a model provider");
     expect(laptop.host.links!.view().links[0]?.state).toBe("reachable");
+  } finally {
+    await fake.stop(true);
+    await laptop.close();
+  }
+});
+
+/** A runtime that lists one bot and answers everything else with `rest`. */
+function fakeRuntime(rest: () => Response, bots?: unknown) {
+  return Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) =>
+      new URL(request.url).pathname.endsWith("/bots")
+        ? Response.json({
+            runtime: { id: HOMELAB, name: "homelab" },
+            bots: bots ?? [
+              {
+                id: "remote-research",
+                name: "Research",
+                description: "",
+                webSearch: false,
+                connections: [],
+              },
+            ],
+          })
+        : rest(),
+  });
+}
+
+const FAKE_TOKEN =
+  "rhl_aaaaaaaa-0000-4000-8000-000000000009.secretsecretsecretsecret";
+
+test("a handoff waiting for an unreachable runtime can be cancelled", async () => {
+  const laptop = await runtime(LAPTOP, LAPTOP_NAME);
+  const fake = fakeRuntime(() => new Response("down", { status: 502 }));
+  try {
+    await laptop.host.links!.add({
+      address: `http://127.0.0.1:${fake.port}`,
+      token: FAKE_TOKEN,
+    });
+    const chief = laptop.host.runtime(laptop.first.id);
+    const handoffs = chief.handoffs!;
+    await chief.gateway.sessions.submit(chief.gateway.actors.establish("web"), {
+      eventId: "owner-1",
+      text: "Ask Research to compare memory backends.",
+    });
+    await until(async () => (await handoffs.list())[0]?.unreachable === true);
+    const [waiting] = await handoffs.read();
+    expect(waiting?.toSessionId).toBeNull();
+    await handoffs.cancel(waiting!.id);
+    const [cancelled] = await handoffs.read();
+    expect(cancelled?.status).toBe("cancelled");
+    expect(cancelled?.requests[0]?.outcome).toBe("cancelled");
+  } finally {
+    await fake.stop(true);
+    await laptop.close();
+  }
+});
+
+test("a link refuses a runtime that doesn't answer with its bots", async () => {
+  const laptop = await runtime(LAPTOP, LAPTOP_NAME);
+  const fake = fakeRuntime(() => Response.json({}), {});
+  try {
+    const refused = await laptop.host
+      .links!.add({
+        address: `http://127.0.0.1:${fake.port}`,
+        token: FAKE_TOKEN,
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(String(refused)).toContain("didn't answer with its bots");
+    expect(laptop.host.links!.view().links).toEqual([]);
   } finally {
     await fake.stop(true);
     await laptop.close();

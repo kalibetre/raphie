@@ -80,7 +80,7 @@ const submission = z
 const sender = (header: string | undefined): RuntimeRef | undefined => {
   if (!header) return undefined;
   try {
-    const value = JSON.parse(header) as Partial<RuntimeRef>;
+    const value = JSON.parse(decodeURIComponent(header)) as Partial<RuntimeRef>;
     return typeof value.id === "string" && typeof value.name === "string"
       ? { id: value.id, name: value.name }
       : undefined;

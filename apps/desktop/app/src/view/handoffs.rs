@@ -175,7 +175,7 @@ fn request_card(s: &Ui, sent: &SentRequest<'_>, look: &Look) -> El {
         foot = foot.child(text(why.clone()).font(font(12.0, 400.0)).color(t.error));
     }
     foot = foot.child(row().grow(1.0));
-    if status.open() && handoff.to_session_id.is_some() {
+    if status.open() && (handoff.to_session_id.is_some() || handoff.to.runtime.is_some()) {
         let cancelling = s.model.cancelling_handoff.as_deref() == Some(handoff.id.as_str());
         let id = handoff.id.clone();
         foot = foot.child(pressable(

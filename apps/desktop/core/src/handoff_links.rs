@@ -17,27 +17,51 @@ use crate::model::PairedRuntimeView;
 /// runtime's bots may hand it tasks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkRow<'a> {
-    pub runtime: &'a PairedRuntimeView,
+    pub runtime: RowRuntime<'a>,
     pub link: Option<&'a HandoffLink>,
 }
 
-/// Every paired runtime with the link the signed-in runtime holds to it.
+/// The runtime a row names. `paired` is false for a runtime this app isn't
+/// paired with, or one that refused it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowRuntime<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub paired: bool,
+}
+
+/// Every paired runtime with the link the signed-in runtime holds to it,
+/// then links to runtimes this app isn't paired with, which can only be
+/// turned off here.
 pub fn link_rows<'a>(
     runtimes: &'a [PairedRuntimeView],
     links: &'a [HandoffLink],
 ) -> Vec<LinkRow<'a>> {
-    runtimes
+    let paired = runtimes.iter().map(|runtime| LinkRow {
+        runtime: RowRuntime {
+            id: &runtime.id,
+            name: &runtime.name,
+            paired: runtime.paired,
+        },
+        link: links.iter().find(|link| link.runtime.id == runtime.id),
+    });
+    let unpaired = links
         .iter()
-        .map(|runtime| LinkRow {
-            runtime,
-            link: links.iter().find(|link| link.runtime.id == runtime.id),
-        })
-        .collect()
+        .filter(|link| !runtimes.iter().any(|runtime| runtime.id == link.runtime.id))
+        .map(|link| LinkRow {
+            runtime: RowRuntime {
+                id: &link.runtime.id,
+                name: &link.runtime.name,
+                paired: false,
+            },
+            link: Some(link),
+        });
+    paired.chain(unpaired).collect()
 }
 
 /// What a link's row says under the runtime's name.
 pub fn link_status(row: &LinkRow<'_>) -> String {
-    let name = &row.runtime.name;
+    let name = row.runtime.name;
     let Some(link) = row.link else {
         return if row.runtime.paired {
             format!("Your bots here can’t hand tasks to {name}’s bots.")
@@ -204,7 +228,7 @@ mod tests {
         let away = link("unreachable", 2);
         assert_eq!(
             link_status(&LinkRow {
-                runtime: &runtimes[0],
+                runtime: rows[0].runtime,
                 link: Some(&away),
             }),
             "Can’t reach homelab right now; tasks for its 2 bots wait until it’s back."
@@ -212,13 +236,23 @@ mod tests {
         let refused = link("refused", 1);
         assert!(
             link_status(&LinkRow {
-                runtime: &runtimes[0],
+                runtime: rows[0].runtime,
                 link: Some(&refused),
             })
             .contains("no longer accepts")
         );
         let gone = [runtime(false)];
         assert!(link_status(&link_rows(&gone, &none)[0]).contains("Pair it again first."));
+    }
+
+    #[test]
+    fn a_link_to_a_runtime_this_app_isnt_paired_with_is_listed_to_turn_off() {
+        let links = [link("reachable", 1)];
+        let rows = link_rows(&[], &links);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].runtime.name, "homelab");
+        assert!(!rows[0].runtime.paired);
+        assert!(rows[0].link.is_some());
     }
 
     #[test]

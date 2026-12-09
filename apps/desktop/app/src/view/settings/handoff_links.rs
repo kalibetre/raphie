@@ -31,14 +31,14 @@ pub fn handoff_links(s: &Ui, t: &Theme) -> Option<El> {
     for row in &rows {
         let runtime = row.runtime;
         let on = row.link.is_some();
-        let busy = s.model.setting_handoff_link.as_deref() == Some(runtime.id.as_str());
+        let busy = s.model.setting_handoff_link.as_deref() == Some(runtime.id);
         let enabled = from_here && !busy && loaded.is_some() && (on || runtime.paired);
         let description = if from_here {
             link_status(row)
         } else {
             LINK_FROM_HOME.to_owned()
         };
-        let id = runtime.id.clone();
+        let id = runtime.id.to_owned();
         items.push(
             setting(
                 t,

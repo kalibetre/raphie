@@ -211,7 +211,7 @@ function RequestCard({
           </span>
         )}
         <span className="handoff-card-spacer" />
-        {active && handoff.toSessionId && (
+        {active && (handoff.toSessionId || handoff.to.runtime) && (
           <Button
             size="sm"
             variant="ghost"

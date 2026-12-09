@@ -134,7 +134,7 @@ export const Handoffs = defineDoc<{ items: Handoff[] }>({
 });
 
 type Checkpoint =
-  | { phase: "deliver"; attempts?: number }
+  | { phase: "deliver"; attempts?: number; misses?: number }
   | { phase: "wait"; turnId: string; misses?: number }
   | {
       phase: "report";
@@ -259,12 +259,32 @@ export class BotHandoffs {
     if (!handoff) throw new InputError("Handoff not found.", 404);
     if (handoff.status !== "working")
       throw new InputError("This task has already finished.", 409);
-    if (!handoff.toSessionId)
+    if (handoff.toSessionId)
+      try {
+        await this.options.peers.stop(handoff.to.id, handoff.toSessionId);
+        return;
+      } catch (error) {
+        if (!(handoff.to.runtime && error instanceof UnreachableError))
+          throw error;
+      }
+    else if (!handoff.to.runtime)
       throw new InputError(
         `${handoff.to.name} has not received the task yet. Try again in a moment.`,
         409,
       );
-    await this.options.peers.stop(handoff.to.id, handoff.toSessionId);
+    // Another runtime that can't be reached, or hasn't had the brief yet:
+    // the task ends here, and its waiting request stops when it next wakes.
+    await this.options.root.commit(async (tx) => {
+      const stored = (await tx.doc(Handoffs)).items.find(
+        (item) => item.id === id,
+      );
+      const request = stored?.requests.at(-1);
+      if (!stored || !request || request.outcome !== null) return;
+      request.outcome = "cancelled";
+      request.finishedAt = Date.now();
+      stored.status = handoffStatus(stored);
+      await syncSentHandoff(tx, stored);
+    }, context);
   }
 
   /**
@@ -374,7 +394,8 @@ export class BotHandoffs {
               (item) => item.id === handoffId,
             );
             const request = handoff?.requests[n];
-            if (!handoff || !request) {
+            // Cancelled here while the other runtime couldn't be reached.
+            if (!handoff || !request || request.outcome !== null) {
               await runtime.commit(
                 () => ({
                   status: "terminal",
@@ -448,20 +469,22 @@ export class BotHandoffs {
                   .stop(handoff.to.id, receipt.sessionId)
                   .catch(() => {});
             } catch (error) {
-              const attempts = (task.state.checkpoint.attempts ?? 0) + 1;
-              // Another runtime that can't be reached is waited for, however long.
+              const { attempts: tried = 0, misses = 0 } = task.state.checkpoint;
+              // Another runtime that can't be reached is waited for, however
+              // long, apart from the tries other failures get.
               if (error instanceof UnreachableError) {
                 await runtime.sleepUntil(
-                  runtime.now() + unreachableWait(attempts),
-                  { phase: "deliver", attempts },
+                  runtime.now() + unreachableWait(misses + 1),
+                  { phase: "deliver", attempts: tried, misses: misses + 1 },
                   ctx,
                 );
                 return;
               }
+              const attempts = tried + 1;
               if (retryable(error) && attempts < MAX_ATTEMPTS) {
                 await runtime.sleepUntil(
                   runtime.now() + 1000 * 2 ** (attempts - 1),
-                  { phase: "deliver", attempts },
+                  { phase: "deliver", attempts, misses },
                   ctx,
                 );
                 return;
@@ -488,7 +511,9 @@ export class BotHandoffs {
             const handoff = (await runtime.snapshot(Handoffs, ctx))?.items.find(
               (item) => item.id === task.input.handoffId,
             );
-            if (!handoff) {
+            const settled = handoff?.requests[task.input.request]?.outcome;
+            const ended = settled !== undefined && settled !== null;
+            if (!handoff || ended) {
               await runtime.commit(
                 () => ({
                   status: "terminal",
@@ -496,6 +521,11 @@ export class BotHandoffs {
                 }),
                 ctx,
               );
+              // Cancelled here while the other runtime couldn't be reached.
+              if (handoff?.toSessionId)
+                await this.options.peers
+                  .stop(handoff.to.id, handoff.toSessionId)
+                  .catch(() => {});
               return;
             }
             let turn: Awaited<ReturnType<HandoffPeers["turn"]>>;

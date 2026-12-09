@@ -2836,12 +2836,14 @@ impl Engine {
             emit.emit(failed(handoff_links::LINK_FROM_HOME));
             return;
         }
-        let Some(paired) = self.paired.iter().find(|known| known.id == runtime) else {
-            emit.emit(failed("No runtime is paired by that id."));
-            return;
-        };
-        let name = paired.name.clone();
+        // A link to a runtime this app isn't paired with can still be turned off.
+        let paired = self.paired.iter().find(|known| known.id == runtime);
+        let name = paired.map_or_else(|| runtime.clone(), |known| known.name.clone());
         let other = if on {
+            let Some(paired) = paired else {
+                emit.emit(failed("No runtime is paired by that id."));
+                return;
+            };
             if !paired.paired {
                 emit.emit(failed(&format!(
                     "{name} no longer accepts this app. Pair it again."
