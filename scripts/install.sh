@@ -523,21 +523,37 @@ fi
 busy_port() {
   python3 - "$1" "$runtime_port" "$web_port" <<'PY_PORT'
 import socket, sys, time
+def busy(port):
+    # Something answers on it: busy, even where SO_REUSEADDR below would let
+    # a bind beside a listener on every address through (macOS).
+    probe = socket.socket()
+    probe.settimeout(1)
+    try:
+        probe.connect(('127.0.0.1', port))
+        return True
+    except OSError:
+        pass
+    finally:
+        probe.close()
+    # Bound as Raphie binds, with SO_REUSEADDR, so the connections of a
+    # server that just stopped, waiting out TIME_WAIT for a minute behind a
+    # proxy, do not count as the port in use.
+    sock = socket.socket()
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(('127.0.0.1', port))
+        return False
+    except OSError:
+        return True
+    finally:
+        sock.close()
 deadline = time.monotonic() + float(sys.argv[1])
 for port in map(int, sys.argv[2:]):
-    while True:
-        sock = socket.socket()
-        try:
-            sock.bind(('127.0.0.1', port))
-            break
-        except OSError:
-            if time.monotonic() < deadline:
-                time.sleep(0.25)
-                continue
+    while busy(port):
+        if time.monotonic() >= deadline:
             print(port)
             sys.exit(0)
-        finally:
-            sock.close()
+        time.sleep(0.25)
 sys.exit(1)
 PY_PORT
 }
