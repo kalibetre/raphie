@@ -185,7 +185,9 @@ Effect.runPromise(program).then(
         : lifecycle === "stopping"
           ? "Raphie could not shut down cleanly."
           : "Raphie runtime failed.";
-    console.error(message, redact({ message: String(error) }));
+    // A failed promise arrives wrapped by Effect; the reason is its cause.
+    const cause = (error as { cause?: unknown } | null)?.cause;
+    console.error(message, redact({ message: String(cause ?? error) }));
     process.exitCode = 1;
   },
 );

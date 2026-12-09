@@ -28,14 +28,14 @@ The directory is created with mode `0700`; the ownership lock, installation ID, 
   <Arrow />
   <Row>
     <Box title="Owner lock" tone="accent">
-      does `runtime-owner.sqlite` name a live process?
+      is `runtime-owner.sqlite` locked by a running runtime?
     </Box>
     <Arrow right label="yes" />
     <Box title="Refuse to start" tone="attention">
       no store opened
     </Box>
   </Row>
-  <Arrow label="no: record own PID and token" />
+  <Arrow label="no: lock it, record own PID and token" />
   <Row>
     <Box title="Credential store">available? (after `traces.sqlite` opens)</Box>
     <Arrow right label="no" />
@@ -45,7 +45,7 @@ The directory is created with mode `0700`; the ownership lock, installation ID, 
   <Box title="Open stores">recover, attach every bot, resume</Box>
 </Flow>
 
-Ownership is taken before any product store is opened, which is what prevents two executors writing the same journal. The web host is a second process on the same directory, but it opens only its own `auth.sqlite` and `paired-runtimes.sqlite`.
+Ownership is taken before any product store is opened, which is what prevents two executors writing the same journal. The lock, not the recorded process ID, decides ownership: the operating system releases it when the runtime exits, crashes or the machine restarts, so a process ID reused after a reboot never blocks a start. The web host is a second process on the same directory, but it opens only its own `auth.sqlite` and `paired-runtimes.sqlite`.
 
 ## What is in it
 
@@ -80,7 +80,7 @@ Ownership is taken before any product store is opened, which is what prevents tw
 
 | Store                                                | Scope    | Contents                                                                                                          | Notes                                                        |
 | ---------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `runtime-owner.sqlite`                               | Host     | Owning process ID and token                                                                                       | Liveness-checked ownership lock                              |
+| `runtime-owner.sqlite`                               | Host     | Owning process ID and token                                                                                       | Exclusive file lock held while the runtime runs              |
 | `workspace-identity.json`                            | Host     | Stable installation ID                                                                                            | Restore it from backup; never reset it                       |
 | `bots.sqlite`                                        | Host     | Bot registry, profile revisions and each bot's owner profile                                                      | `synchronous=FULL`                                           |
 | `install.sqlite`                                     | Host     | The install's settings: the telemetry switch and the runtime's name                                               | `synchronous=FULL`                                           |

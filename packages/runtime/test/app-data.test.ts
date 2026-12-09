@@ -107,3 +107,25 @@ test("app data rejects another live owner and recovers ownership after SIGKILL",
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("app data ignores an owner left by a crash whose process ID was reused", async () => {
+  const { ownAppData } =
+    await import("../src/infrastructure/workspace/app-data-owner.ts");
+  const { Database } = await import("bun:sqlite");
+  const directory = await mkdtemp(join(tmpdir(), "raphie-data-owner-"));
+  try {
+    // A runtime that died without closing, as on a power cut. After the
+    // reboot its process ID belongs to something else that is running.
+    const left = new Database(join(directory, "runtime-owner.sqlite"));
+    left.exec(
+      "CREATE TABLE owner (id INTEGER PRIMARY KEY CHECK(id=1), pid INTEGER NOT NULL, token TEXT NOT NULL)",
+    );
+    left
+      .query("INSERT INTO owner VALUES(1,?,?)")
+      .run(process.ppid, "left-behind");
+    left.close();
+    (await ownAppData(directory)).close();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
