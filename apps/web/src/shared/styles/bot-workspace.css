@@ -281,32 +281,25 @@
     height: 30px;
   }
 
-  /* The brand marks where the team lives; the gear is the mark's size. */
+  /* Settings for the selected bot: a row like the bots above it, with
+     "Reconnecting…" at its end while the stream is down. */
   .roster-footer {
-    display: flex;
-    align-items: center;
-    gap: 8px;
     margin: 12px 0 0;
-    padding: 0 0 0 10px;
   }
-  .roster-brand-mark {
-    width: 22px;
-    height: 22px;
-    flex: none;
+  .roster-settings {
+    color: var(--muted-foreground);
   }
-  .roster-brand-name {
-    font-size: 13px;
-    font-weight: 650;
-    letter-spacing: -0.01em;
+  .roster-settings .bot-roster-copy {
+    font-weight: 500;
   }
   .roster-footer .runtime-status {
+    flex: 0 1 auto;
     min-width: 0;
-    margin-left: 4px;
+    margin: 0;
     font-size: 12px;
     color: var(--muted-foreground);
     white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
   }
   /* The status is a flex row, so its text needs a box of its own to end in
      an ellipsis. */
@@ -321,22 +314,13 @@
     height: 6px;
     box-shadow: none;
   }
-  .roster-settings {
-    margin-left: auto;
-    color: var(--muted-foreground);
-  }
-  .roster-settings svg {
-    width: 22px;
-    height: 22px;
-  }
   /* Collapsed on a desktop, the roster is a rail of avatars: names, status
-     and the brand's words hide, and each avatar is named on hover. */
+     and the Settings label hide, and each avatar is named on hover. */
   [data-collapsible="icon"] .bot-roster {
     padding: 12px 8px 14px;
   }
   [data-collapsible="icon"] .bot-roster-copy,
   [data-collapsible="icon"] .roster-request-copy,
-  [data-collapsible="icon"] .roster-brand-name,
   [data-collapsible="icon"] .roster-footer .runtime-status {
     display: none;
   }
@@ -349,14 +333,6 @@
   [data-collapsible="icon"] .roster-request .bot-avatar {
     width: 30px;
     height: 30px;
-  }
-  [data-collapsible="icon"] .roster-footer {
-    flex-direction: column;
-    gap: 10px;
-    padding: 0;
-  }
-  [data-collapsible="icon"] .roster-settings {
-    margin-left: 0;
   }
   /* As short as the bar over a Settings page (`.settings-topbar`). */
   .bot-workspace-header {

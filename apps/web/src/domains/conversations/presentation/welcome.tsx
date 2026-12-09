@@ -4,76 +4,70 @@ import {
   Mail,
   MessageSquare,
   Search,
+  Sparkles,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-/**
- * Work a teammate can take on. Choosing one puts the request in the
- * composer to edit and send; nothing is sent until the owner sends it.
- */
-const jobs: {
-  icon: LucideIcon;
-  title: string;
-  detail: string;
-  request: string;
-}[] = [
-  {
-    icon: CalendarClock,
-    title: "Send me a morning briefing",
-    detail: "Your day, every morning",
-    request: "Send me a short briefing of my day every morning.",
-  },
-  {
-    icon: Mail,
-    title: "Keep an eye on my inbox",
-    detail: "Draft replies for my OK",
-    request:
-      "Keep an eye on my inbox and draft replies for me to check before anything is sent.",
-  },
-  {
-    icon: Search,
-    title: "Research something",
-    detail: "And write it up",
-    request: "Research this for me and write up what you find: ",
-  },
-  {
-    icon: MessageSquare,
-    title: "Help me think something through",
-    detail: "No setup needed",
-    request: "Help me think something through: ",
-  },
-];
+import {
+  type WelcomeJob,
+  welcomeJobs,
+  type WelcomeSkill,
+} from "../application/welcome-jobs";
 
-/** A new conversation: the bot's empty desk, and work it can take on. */
+const icons: Record<WelcomeJob["kind"], LucideIcon> = {
+  briefing: CalendarClock,
+  inbox: Mail,
+  research: Search,
+  think: MessageSquare,
+  skill: Sparkles,
+};
+
+/**
+ * A new conversation: the bot's empty desk, who it is, and work it can take
+ * on, starting with its own skills.
+ */
 export function Welcome({
   disabled,
   onSuggest,
   avatar,
+  name,
+  description,
+  skills,
 }: {
   disabled: boolean;
   onSuggest: (text: string) => void;
   avatar: ReactNode;
+  /** The bot's name and description, while its profile is still loading. */
+  name?: string;
+  description?: string;
+  skills: readonly WelcomeSkill[];
 }) {
   return (
     <div className="welcome">
       <div className="welcome-avatar">{avatar}</div>
-      <h2>I’m ready when you are.</h2>
-      <p>Give me something to look after, or just ask.</p>
+      <h2>{name || "I’m ready when you are."}</h2>
+      <p>
+        {description?.trim() || "Give me something to look after, or just ask."}
+      </p>
       <div className="welcome-jobs" role="group" aria-label="Things to ask">
-        {jobs.map(({ icon: Icon, title, detail, request }) => (
-          <button
-            key={title}
-            className="welcome-job"
-            disabled={disabled}
-            onClick={() => onSuggest(request)}
-          >
-            <Icon size={16} aria-hidden="true" />
-            <span>
-              <strong>{title}</strong>
-              <small>{detail}</small>
-            </span>
-          </button>
-        ))}
+        {welcomeJobs(skills).map(({ kind, title, detail, request }) => {
+          const Icon = icons[kind];
+          return (
+            <button
+              key={request}
+              className="welcome-job"
+              disabled={disabled}
+              title={kind === "skill" ? request.trim() : undefined}
+              onClick={() => onSuggest(request)}
+            >
+              <Icon size={16} aria-hidden="true" />
+              <span>
+                <strong>{title}</strong>
+                <small>{detail}</small>
+              </span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

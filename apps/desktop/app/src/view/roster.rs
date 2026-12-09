@@ -8,15 +8,15 @@
 use raphie_core::contracts::{BotProfile, SessionSummary};
 use raphie_core::model::StreamStatus;
 use rune::color::hex;
-use rune::{Color, El, LiveRegion, ScrollSpec, col, el, icon, row, text};
+use rune::{Color, El, LiveRegion, ScrollSpec, col, el, icon, row};
 
 use super::Look;
-use crate::avatar::{MARK_FACE, bot_avatar, sage_tone};
+use crate::avatar::bot_avatar;
 use crate::icons;
 use crate::sections::Page;
 use crate::state::Ui;
 use crate::theme::{Theme, font};
-use crate::widgets::{build_badge, build_badge_width, icon_button, one_line, pressable};
+use crate::widgets::{build_badge, build_badge_width, one_line, pressable};
 
 /// What a teammate is doing, from its conversations as last heard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,8 +203,7 @@ pub fn roster(s: &Ui, look: &Look) -> El {
 pub const RAIL: f32 = 84.0;
 
 /// The roster folded to a rail: what waits on the owner, each teammate and
-/// "Add bot" as avatars named on hover, then the brand mark and the
-/// gear. The web's collapsed `.bot-roster`.
+/// "Add bot" as avatars named on hover, then the gear. The web's collapsed `.bot-roster`.
 pub fn rail(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
     let mut list = col().w_full().px(14.0).gap(2.0);
@@ -223,7 +222,6 @@ pub fn rail(s: &Ui, look: &Look) -> El {
             stick_bottom: false,
         })
         .child(list);
-    let brand = sage_tone();
     col()
         .key("rd-rail")
         .w(RAIL)
@@ -245,14 +243,8 @@ pub fn rail(s: &Ui, look: &Look) -> El {
                 .key("rd-account")
                 .w_full()
                 .mt(12.0)
-                .gap(10.0)
-                .items_center()
-                .child(bot_avatar(MARK_FACE, brand, MARK))
-                .child(
-                    icon_button(t, &icons::SETTINGS, GEAR, "Settings (⌘,)")
-                        .key("rd-settings")
-                        .on_press(|s: &mut Ui| s.open_settings(None)),
-                ),
+                .px(14.0)
+                .child(rail_settings(t)),
         )
 }
 
@@ -324,6 +316,23 @@ fn rail_bot(s: &Ui, bot: &BotProfile, look: &Look) -> El {
         row.hover(t.hover.alpha(0.55))
     };
     pressable(row, true, move |s: &mut Ui| s.choose_bot(&id))
+}
+
+/// Settings on the rail: the gear, named on hover.
+fn rail_settings(t: &Theme) -> El {
+    let row = row()
+        .key("rd-settings")
+        .role("button")
+        .label("Settings")
+        .help("Settings (⌘,)")
+        .w_full()
+        .py(7.0)
+        .center()
+        .radius(9.0)
+        .hover(t.hover.alpha(0.55))
+        .focus_ring(2.0, -2.0, t.accent)
+        .child(gear(t));
+    pressable(row, true, |s: &mut Ui| s.open_settings(None))
 }
 
 fn rail_add(t: &Theme) -> El {
@@ -508,9 +517,10 @@ pub fn plain(preview: &str) -> String {
         .join(" ")
 }
 
-/// The brand and the settings gear at the brand mark's size, with
-/// "Reconnecting…" while the open conversation's stream is down. Which
-/// runtime a bot runs on is on its Profile, not here (the web's
+/// Settings for the selected bot, a row like the bots above it, with
+/// "Reconnecting…" at its end while the open conversation's stream is down.
+/// No brand or bot name: a name beside the gear read as the bot it would
+/// open. Which runtime a bot runs on is on its Profile, not here (the web's
 /// `.roster-footer`).
 fn footer(s: &Ui, look: &Look) -> El {
     let t = &look.theme;
@@ -519,13 +529,9 @@ fn footer(s: &Ui, look: &Look) -> El {
         .conversation
         .as_ref()
         .is_some_and(|c| c.stream == StreamStatus::Reconnecting);
-    let wordmark = font(13.0, 650.0).tracking(-0.1);
-    let brand = sage_tone();
     let mut status = row()
         .key("rd-stream-status")
-        .grow(1.0)
         .min_w(0.0)
-        .ml(4.0)
         .gap(6.0)
         .center_y()
         .live_region(LiveRegion::Polite);
@@ -546,22 +552,44 @@ fn footer(s: &Ui, look: &Look) -> El {
                 .shrink(),
             );
     }
-    row()
+    let settings = row()
+        .key("rd-settings")
+        .role("button")
+        .label("Settings")
+        .help("Settings (⌘,)")
+        .w_full()
+        .px(10.0)
+        .py(7.0)
+        .gap(12.0)
+        .center_y()
+        .radius(9.0)
+        .hover(t.hover.alpha(0.55))
+        .focus_ring(2.0, -2.0, t.accent)
+        .child(gear(t))
+        .child(
+            one_line("Settings", font(13.0, 500.0), t.muted_foreground)
+                .grow(1.0)
+                .shrink(),
+        )
+        .child(status);
+    col()
         .key("rd-account")
         .w_full()
         .mt(12.0)
-        .pl(20.0)
-        .pr(10.0)
-        .gap(8.0)
-        .center_y()
-        .child(bot_avatar(MARK_FACE, brand, MARK))
-        .child(text("raphie").font(wordmark).color(t.foreground))
-        .child(status)
-        .child(
-            icon_button(t, &icons::SETTINGS, GEAR, "Settings (⌘,)")
-                .key("rd-settings")
-                .on_press(|s: &mut Ui| s.open_settings(None)),
-        )
+        .px(10.0)
+        .child(pressable(settings, true, |s: &mut Ui| {
+            s.open_settings(None)
+        }))
+}
+
+/// The gear in a box an avatar's size, so "Settings" lines up with the
+/// bots' names.
+fn gear(t: &Theme) -> El {
+    row().size(30.0, 30.0).center().child(
+        icon(&icons::SETTINGS, GEAR)
+            .color(t.muted_foreground)
+            .a11y_hidden(),
+    )
 }
 
 /// The top band: the window's buttons, then a dev or nightly build's badge,
@@ -584,10 +612,8 @@ fn band(s: &Ui, look: &Look, width: f32) -> El {
         .children(build_badge(t, s.flavor, s.release_channel, compact))
 }
 
-/// The brand mark's box. Its blob fills about four fifths of it, so the
-/// gear's glyph is drawn that size to look as large.
-const MARK: f32 = 22.0;
-const GEAR: f32 = 18.0;
+/// The gear's glyph, as the web's 17px lucide icon.
+const GEAR: f32 = 17.0;
 
 #[cfg(test)]
 mod tests {

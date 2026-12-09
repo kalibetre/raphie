@@ -137,7 +137,7 @@ pub struct Entry<'a> {
 
 /// A row that unfolds into its facts and JSON when pressed (the web's
 /// `<details class="event">`). `toggle` flips whether it is unfolded.
-pub fn entry(t: &Theme, entry: Entry, toggle: impl Fn(&mut Ui) + 'static) -> El {
+pub fn entry(s: &Ui, t: &Theme, entry: Entry, toggle: impl Fn(&mut Ui) + 'static) -> El {
     let dot = el()
         .size(6.0, 6.0)
         .radius(3.0)
@@ -212,7 +212,7 @@ pub fn entry(t: &Theme, entry: Entry, toggle: impl Fn(&mut Ui) + 'static) -> El 
             .mt(4.0)
             .mb(10.0)
             .child(facts)
-            .child(code_box(&format!("{}-code", entry.key), entry.code, t)),
+            .child(code_box(s, &format!("{}-code", entry.key), entry.code, t)),
     );
     block
 }

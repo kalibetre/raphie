@@ -93,6 +93,11 @@
     font-weight: 600;
     letter-spacing: 0.12em;
   }
+  .sign-in-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   .sign-in-options {
     display: flex;
     flex-wrap: wrap;

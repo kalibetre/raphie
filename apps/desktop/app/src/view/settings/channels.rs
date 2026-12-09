@@ -32,7 +32,7 @@ use crate::sections::BotSection;
 use crate::state::Ui;
 use crate::theme::{Theme, font, mono};
 use crate::view::Look;
-use crate::widgets::{Field, Kind, Size, button, pressable, switch, text_field};
+use crate::widgets::{Field, Kind, Size, button, copy_button, pressable, switch, text_field};
 
 const DISCORD_PORTAL: &str = "https://discord.com/developers/applications";
 const SLACK_APPS: &str = "https://api.slack.com/apps";
@@ -931,10 +931,30 @@ fn telegram_accounts(s: &Ui, bot_id: &str, saved: &TelegramChannel, t: &Theme) -
                 .fill(t.background)
                 .border(1.0, t.border)
                 .child(
-                    text(code.code.clone())
-                        .key("rd-telegram-code")
-                        .font(code_style)
-                        .color(t.foreground),
+                    // The code, and Copy for the message that carries it
+                    // (the web's `.telegram-code-row`).
+                    row()
+                        .w_full()
+                        .flex_wrap()
+                        .center_y()
+                        .gap(12.0)
+                        .child(
+                            text(code.code.clone())
+                                .key("rd-telegram-code")
+                                .font(code_style)
+                                .color(t.foreground)
+                                .selectable(true)
+                                .selection_color(t.selection())
+                                .grow(1.0),
+                        )
+                        .child(copy_button(
+                            s,
+                            t,
+                            Size::Small,
+                            "rd-telegram-copy",
+                            "Copy /pair message",
+                            format!("/pair {}", code.code),
+                        )),
                 )
                 .child(note(
                     t,

@@ -28,7 +28,7 @@ use crate::format;
 use crate::icons;
 use crate::state::{MENTION_SCHEME, Ui};
 use crate::theme::{Theme, font, mono};
-use crate::widgets::{Kind, Size, button, one_line, pressable};
+use crate::widgets::{CornerInk, Kind, Size, button, copy_corner, one_line, pressable};
 
 /// A brief's or a result's status, in its colours (the web's
 /// `.handoff-status[data-status]`).
@@ -591,6 +591,39 @@ fn result(s: &Ui, turn: &SessionTurn, handoff: &TurnHandoff, look: &Look) -> El 
     card.child(foot)
 }
 
+/// Puts Copy in the top right corner of each finished code block in `md`,
+/// whose source is `source` (the web's `HighlightedCode` and `CodeBlock`).
+/// Keys and copies are named by a hash of the whole source and the block's
+/// place in it, so the same code in two messages copies on its own.
+pub(crate) fn copyable_code(
+    md: Markdown,
+    copied: &Option<(String, i64)>,
+    source: &str,
+    t: &Theme,
+) -> Markdown {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    source.hash(&mut hasher);
+    let doc = hasher.finish();
+    let copied = copied.clone();
+    let ink = CornerInk::of(t);
+    md.code_frame(move |card, code| {
+        // A fence still arriving has nothing whole to copy yet.
+        if code.open {
+            return card;
+        }
+        let key = format!("rd-code-copy-{doc:x}-{}", code.index);
+        let just = copied.as_ref().is_some_and(|(id, at)| {
+            *id == key && format::now_ms() - at < crate::state::COPIED_FOR_MS
+        });
+        col()
+            .key(format!("rd-code-{doc:x}-{}", code.index))
+            .w_full()
+            .child(card)
+            .child(copy_corner(ink, just, &key, code.source.to_owned()))
+    })
+}
+
 /// Markdown with "@Name" for known bots linked, so they show as the bot.
 pub fn markdown(s: &Ui, source: &str, look: &Look) -> El {
     let bots = s.bot_refs();
@@ -599,7 +632,8 @@ pub fn markdown(s: &Ui, source: &str, look: &Look) -> El {
         .map(|bot| (bot.id.clone(), look.tones.of(&bot.id).body))
         .collect();
     let ink = look.theme.foreground;
-    Markdown::new(linked_mentions(source, &bots))
+    let md = Markdown::new(linked_mentions(source, &bots));
+    copyable_code(md, &s.copied, source, &look.theme)
         .style(look.theme.markdown(&look.kit))
         .selectable(true)
         .link_style(move |url| {

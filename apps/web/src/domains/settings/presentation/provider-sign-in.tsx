@@ -7,6 +7,7 @@ import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../../shared/ui/button";
+import { CopyButton } from "../../../shared/ui/copy-button";
 import { Input } from "../../../shared/ui/input";
 
 /**
@@ -54,20 +55,23 @@ export function ProviderSignInSteps({
         <div className="sign-in-step">
           <p>Enter this code on the page that opens:</p>
           <code className="sign-in-code">{code.userCode}</code>
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={
-              <a
-                href={code.verificationUri}
-                target="_blank"
-                rel="noopener noreferrer"
-              />
-            }
-          >
-            <ExternalLink />
-            Open {new URL(code.verificationUri).host}
-          </Button>
+          <div className="sign-in-actions">
+            <CopyButton text={code.userCode} label="Copy code" size="default" />
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={
+                <a
+                  href={code.verificationUri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              }
+            >
+              <ExternalLink />
+              Open {new URL(code.verificationUri).host}
+            </Button>
+          </div>
         </div>
       )}
       {notes.slice(-1).map((note) => (

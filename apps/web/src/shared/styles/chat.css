@@ -241,6 +241,21 @@
     border: 0;
     padding: 0;
   }
+  /* A code block or details box with Copy in its top right corner. */
+  .copyable {
+    position: relative;
+    min-width: 0;
+  }
+  .copyable-button {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    background: var(--card);
+    color: var(--muted-foreground);
+  }
+  .question-dock-args[open] .copyable {
+    margin-top: 6px;
+  }
   /* Highlighted fenced code (Shiki). Both themes are in the markup as CSS
      variables; the app's theme choice picks which one shows. */
   .code-highlight {
@@ -328,8 +343,12 @@
     font-size: 12px;
     cursor: pointer;
   }
+  .turn-error-more .copyable {
+    margin-top: 6px;
+  }
   .turn-error-more .turn-error-detail {
-    margin: 6px 0 0;
+    margin: 0;
+    padding-right: 36px;
   }
   /* A reply is signed: the bot's face, its name and the time. */
   .message-author {
@@ -787,9 +806,6 @@
     color: var(--muted-foreground);
     font-size: 12px;
   }
-  .question-dock-args[open] .code-scroll {
-    margin-top: 6px;
-  }
   .composer[data-docked],
   .composer[data-docked]:focus-within {
     border-color: var(--attention);
@@ -1031,8 +1047,12 @@
     font-size: 13.5px;
     font-weight: 550;
   }
+  /* One line, as a skill's description can run long. */
   .welcome-job small {
+    overflow: hidden;
     font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   @media (max-width: 520px) {
     .welcome-jobs {

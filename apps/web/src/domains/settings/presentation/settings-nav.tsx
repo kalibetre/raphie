@@ -2,10 +2,6 @@ import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import {
-  readLocal,
-  writeLocal,
-} from "../../../infrastructure/preferences/storage";
-import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -56,7 +52,6 @@ const appEntries: readonly Section[] = [
   "plugins",
 ];
 const label = (id: Section) => sections.find((s) => s.id === id)!.label;
-const expandedKey = "raphie:settings-expanded";
 
 /** Settings sidebar content: every bot's pages grouped above the app's. */
 export function SettingsNav({
@@ -86,24 +81,13 @@ export function SettingsNav({
   const current = parentSection[section] ?? section;
   const app = isAppSection(section) || section === "new-bot";
   // Expanding only reveals pages; it never navigates, so drafts stay intact.
-  // Saved because selecting another bot's page remounts the bot scope; the
-  // current bot always starts open.
-  const [expanded, setExpanded] = useState<string[]>(() => {
-    try {
-      const saved = JSON.parse(readLocal(expandedKey) ?? "[]") as unknown;
-      const ids = Array.isArray(saved) ? saved.map(String) : [];
-      return ids.includes(selected) ? ids : [...ids, selected];
-    } catch {
-      return [selected];
-    }
-  });
-  const toggle = (id: string, open: boolean) => {
-    const next = open
-      ? [...new Set([...expanded, id])]
-      : expanded.filter((e) => e !== id);
-    setExpanded(next);
-    writeLocal(expandedKey, JSON.stringify(next));
-  };
+  // Only the current bot starts open. Selecting another bot's page remounts
+  // the bot scope, so its group opens and the others fold.
+  const [expanded, setExpanded] = useState<string[]>([selected]);
+  const toggle = (id: string, open: boolean) =>
+    setExpanded(
+      open ? [...new Set([...expanded, id])] : expanded.filter((e) => e !== id),
+    );
   const select = (id: string, next: Section, place: string) => {
     setOpenMobile(false);
     onSelect(id, next, place);

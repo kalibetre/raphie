@@ -2,8 +2,6 @@ import type { SessionSummary } from "@raphie/contracts";
 import { Plus, Settings } from "lucide-react";
 import { Fragment, type ReactElement } from "react";
 
-import brandMark from "../../../shared/favicon.svg?inline";
-import { Button } from "../../../shared/ui/button";
 import { ScrollArea } from "../../../shared/ui/scroll-area";
 import { useSidebar } from "../../../shared/ui/sidebar";
 import {
@@ -174,27 +172,31 @@ export function BotSidebar({
           )}
         </nav>
       </ScrollArea>
+      {/* Settings for the selected bot. No brand or bot name here: a name
+          beside the gear read as the bot it would open. */}
       <footer className="roster-footer">
-        <img className="roster-brand-mark" src={brandMark} alt="" />
-        <span className="roster-brand-name">raphie</span>
-        <span className="runtime-status" role="status">
-          {!connected && (
-            <>
-              <span className="status-dot offline" />
-              <span className="runtime-status-text">Reconnecting…</span>
-            </>
-          )}
-        </span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="roster-settings"
-          aria-label="Settings"
-          title="Settings"
-          onClick={onSettings}
-        >
-          <Settings />
-        </Button>
+        {tip(
+          "settings",
+          "Settings",
+          <button
+            className="bot-roster-item roster-settings"
+            aria-label="Settings"
+            onClick={onSettings}
+          >
+            <span className="roster-avatar" aria-hidden="true">
+              <Settings size={17} />
+            </span>
+            <span className="bot-roster-copy">Settings</span>
+            <span className="runtime-status" role="status">
+              {!connected && (
+                <>
+                  <span className="status-dot offline" />
+                  <span className="runtime-status-text">Reconnecting…</span>
+                </>
+              )}
+            </span>
+          </button>,
+        )}
       </footer>
     </div>
   );

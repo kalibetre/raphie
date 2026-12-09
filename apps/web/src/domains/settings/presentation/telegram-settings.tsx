@@ -10,6 +10,7 @@ import { useState } from "react";
 
 import { useBackend } from "../../../infrastructure/http/backend-context";
 import { Button } from "../../../shared/ui/button";
+import { CopyButton } from "../../../shared/ui/copy-button";
 import { Input } from "../../../shared/ui/input";
 import { Switch } from "../../../shared/ui/switch";
 import { ChannelStatus, type ChannelStatusView } from "./channel-status";
@@ -290,7 +291,13 @@ export function TelegramSettings({ saved }: { saved: TelegramChannel | null }) {
               </div>
               {visibleCode && (
                 <div className="telegram-pairing" role="status">
-                  <span className="telegram-code">{visibleCode.code}</span>
+                  <div className="telegram-code-row">
+                    <span className="telegram-code">{visibleCode.code}</span>
+                    <CopyButton
+                      text={`/pair ${visibleCode.code}`}
+                      label="Copy /pair message"
+                    />
+                  </div>
                   <p className="automation-note">
                     Open a private chat with @{saved.botUsername} and send{" "}
                     <strong>/pair {visibleCode.code}</strong>. The code works

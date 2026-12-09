@@ -143,6 +143,13 @@
     border-radius: 10px;
     background: var(--background);
   }
+  .telegram-code-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+  }
   .telegram-code {
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: 22px;

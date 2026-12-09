@@ -3,6 +3,7 @@ import type { Components } from "react-markdown";
 import {
   fencedCode,
   HighlightedCode,
+  plainCode,
 } from "../../../shared/syntax/highlighted-code";
 import { CodeBlock } from "../../../shared/ui/code-block";
 import { ScrollArea } from "../../../shared/ui/scroll-area";
@@ -16,7 +17,7 @@ export const markdownComponents: Components = {
     return fence ? (
       <HighlightedCode code={fence.code} language={fence.language} />
     ) : (
-      <CodeBlock>{children}</CodeBlock>
+      <CodeBlock copy={plainCode(children)}>{children}</CodeBlock>
     );
   },
   table: ({ children }) => (

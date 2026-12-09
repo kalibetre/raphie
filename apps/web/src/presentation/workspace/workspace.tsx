@@ -120,13 +120,15 @@ export function Workspace({
   // colour, as the desktop's tones do.
   const teamBots = inbox.team.flatMap((roster) => roster.bots);
   const skillItems = useSkills().list.data?.items;
-  // Skills a message can invoke, so "/name" at its start shows as a skill.
-  const skillNames = useMemo(
-    () =>
-      (skillItems ?? [])
-        .filter((skill) => skill.enabled && !skill.problem)
-        .map((skill) => skill.name),
+  // Skills a message can invoke, so "/name" at its start shows as a skill,
+  // and a new conversation offers them.
+  const usableSkills = useMemo(
+    () => (skillItems ?? []).filter((skill) => skill.enabled && !skill.problem),
     [skillItems],
+  );
+  const skillNames = useMemo(
+    () => usableSkills.map((skill) => skill.name),
+    [usableSkills],
   );
   const jobNotifications = useJobNotifications(notificationBots);
   const notifications = notificationItems(
@@ -662,6 +664,9 @@ export function Workspace({
                       ) : (
                         <Welcome
                           avatar={<BotAvatar id={workspace.botId} />}
+                          name={botProfile?.name}
+                          description={botProfile?.description}
+                          skills={usableSkills}
                           disabled={!connected || !data?.model}
                           onSuggest={(text) =>
                             setSuggestion({ text, at: Date.now() })

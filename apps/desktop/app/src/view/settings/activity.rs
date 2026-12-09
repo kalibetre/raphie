@@ -138,6 +138,7 @@ fn journal(s: &Ui, events: &[ActivityEvent], t: &Theme) -> El {
         // The named step starts unfolded; pressing it folds it as any row.
         let open = s.events.open.contains(&id) != (Some(event.id) == target);
         list = list.child(entry(
+            s,
             t,
             Entry {
                 key: format!("rd-event-{id}"),

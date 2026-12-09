@@ -37,7 +37,7 @@ export function MermaidDiagram({ source }: { source: string }) {
   }, [source]);
   if (rendered && "failed" in rendered)
     return (
-      <CodeBlock>
+      <CodeBlock copy={source}>
         <code className="language-mermaid">{source}</code>
       </CodeBlock>
     );

@@ -920,7 +920,10 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
                 .flatMap((p) => (p.type === "text" ? [p.text] : []))
                 .join(""),
             )
-          : `Let’s make some room for the day.\n\n1. **Choose one priority.** Start with the work that matters most.\n2. **Leave a little breathing room.** Keep a gap between meetings.\n3. **Close the loop.** Write down your next step before you finish.\n\nWhat would you like to focus on first?`;
+          : /code block/i.test(input)
+            ? // "code block" shows fenced code, with and without a language.
+              'List the folder with `ls`:\n\n```sh\nls -la ~/projects\n```\n\nOr in Rust:\n\n```rust\nfor entry in std::fs::read_dir(".")? {\n    println!("{}", entry?.path().display());\n}\n```\n\nAnd plain:\n\n```\nplain text, no language\n```'
+            : `Let’s make some room for the day.\n\n1. **Choose one priority.** Start with the work that matters most.\n2. **Leave a little breathing room.** Keep a gap between meetings.\n3. **Close the loop.** Write down your next step before you finish.\n\nWhat would you like to focus on first?`;
   // "narrate" makes a step say what it is about to do before its call.
   const narration =
     useTool && /narrate/i.test(input)

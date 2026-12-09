@@ -133,6 +133,7 @@ pub fn dock(s: &Ui, items: &[DockItem], folded: bool, look: &Look) -> Option<El>
                 );
             if open {
                 block = block.child(code_box(
+                    s,
                     &format!("rd-dock-args-code-{}", approval.id),
                     pretty(&approval.arguments_json),
                     t,

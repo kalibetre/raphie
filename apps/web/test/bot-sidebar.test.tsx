@@ -26,7 +26,7 @@ const team: TeamRoster[] = [
   },
 ];
 
-function render(runtime: string) {
+function render(runtime: string, connected = true) {
   return renderToStaticMarkup(
     <SidebarProvider>
       <BotTonesProvider bots={[]}>
@@ -40,7 +40,7 @@ function render(runtime: string) {
           onOpen={() => {}}
           onSettings={() => {}}
           onCreate={() => {}}
-          connected
+          connected={connected}
           onRetry={() => {}}
         />
       </BotTonesProvider>
@@ -61,4 +61,15 @@ test("the sidebar lists every runtime's bots in one list, without saying where t
     render("attic-id"),
     /aria-current="page"[^>]*aria-label="Archivist, Offline"/,
   );
+});
+
+test("the footer is a Settings row, not a name that could be read as the bot", () => {
+  const html = render("");
+  const footer = html.slice(html.indexOf("<footer"));
+  assert.match(footer, /aria-label="Settings"/);
+  assert.match(footer, />Settings</);
+  assert.doesNotMatch(footer, /raphie/i);
+  assert.doesNotMatch(footer, /Reconnecting/);
+  const offline = render("", false);
+  assert.match(offline.slice(offline.indexOf("<footer")), /Reconnecting…/);
 });

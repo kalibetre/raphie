@@ -27,12 +27,12 @@ Its address depends on how you installed Raphie:
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sidebar, top         | What waits on you, one line per bot: _bot_ **has a question** (or **has 2 questions**), **needs your OK** (or **needs 2 OKs**), or **needs you for 3 things** when questions and approvals both wait. Choose one to open where they wait: the bot's chat, or a group's conversation the chat doesn't cover. |
 | **Bots**             | Your bots, each with what it is doing: **Offline**, **Needs you**, **Needs setup**, **Working**, new replies or **Available**. Choosing one opens its chat. **Add bot** opens the flow that [creates a bot](/guides/bots/#create-a-bot).                                                                    |
-| Sidebar, bottom      | Where Raphie runs: the runtime's name, set in **Settings → Account** (**This computer** or the host's name until the runtime says it) and the gear that opens Settings. **Reconnecting…** shows while the connection is down.                                                                               |
+| Sidebar, bottom      | **Settings**, which opens the selected bot's settings. **Reconnecting…** shows beside it while the connection is down.                                                                                                                                                                                      |
 | Notifications (bell) | Replies, approval requests and finished scheduled jobs from every bot in one place.                                                                                                                                                                                                                         |
 
 On a phone the sidebar is the home screen, at full width. Choosing a bot fills the screen with its chat; the arrow at the top left goes back to the bots.
 
-A bot you have not talked to yet opens on its empty desk: **I'm ready when you are.** with four things to ask, such as a morning briefing or research. Choosing one puts the request in the composer to finish and send; nothing is sent until you send it. Your first message starts the chat.
+A bot you have not talked to yet opens on its empty desk: its name and description, and four things to ask. Up to three of them are the bot's own [skills](/guides/skills/) that are turned on, in the order the bot lists them; choosing one writes **/**_skill-name_ in the composer. General work, such as a morning briefing or research, fills the rest, and **Help me think something through** is always last. Choosing a card puts the request in the composer to finish and send; nothing is sent until you send it. Your first message starts the chat.
 
 There is no new conversation: you keep talking to the bot in its one chat. When the chat grows long, the bot reads a [summary of earlier messages](#long-chats) in their place.
 
@@ -75,6 +75,8 @@ Stopping withdraws queued messages, marks the interrupted reply as stopped and e
 ### Quoting a message
 
 Under each of the bot's finished replies, while you point at it (always, on a phone), are **Copy**, which copies the reply's text, **Reply**, and the time it was said; hover the time for what the reply cost.
+
+Each code block in a reply has **Copy** in its top right corner, which copies just that block's code. Tool arguments and results, approval arguments, a failed reply's details, and the details in Activity and Diagnostics have the same button.
 
 To talk about an earlier message, point at it and choose **Reply** under it, beside **Copy** and when it was sent; this works for the bot's messages and your own (on a phone the row is always there). The quote appears above the composer with the author and how the message starts; **✕** drops it. When you send, your message carries the quote inside it, with a green edge for the bot's words and a grey one for yours. Choosing a quote scrolls to the message it came from, if it is loaded.
 
@@ -324,7 +326,7 @@ An action interrupted by a crash or restart is marked uncertain and is never rep
 
 ## Settings tour
 
-Open Settings from the gear. Bot pages are grouped under each bot; app pages apply to every bot.
+Open Settings from **Settings** at the bottom of the sidebar. Bot pages are grouped under each bot; app pages apply to every bot. Only the bot you came from starts unfolded; unfold another to see its pages, and choosing one of them folds the rest.
 
 | Page              | Controls                                                       | Guide                                      |
 | ----------------- | -------------------------------------------------------------- | ------------------------------------------ |
