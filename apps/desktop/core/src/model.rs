@@ -1987,6 +1987,8 @@ impl Model {
             self.more_sessions.clear();
             self.sessions_next = None;
             self.conversation = None;
+            // A notice speaks about what was open; it has no place here.
+            self.notice = None;
         }
     }
 
@@ -1995,6 +1997,7 @@ impl Model {
         let current = self.conversation.as_ref().map(|c| c.session_id.as_str());
         if current != session_id.as_deref() {
             self.conversation = session_id.map(Conversation::new);
+            self.notice = None;
         }
     }
 

@@ -253,3 +253,21 @@ fn signing_out_keeps_what_belongs_to_the_app() {
     assert_eq!(model.update, UpdateStatus::UpToDate);
     assert_eq!(model.local_install, Some(local));
 }
+
+#[test]
+fn a_notice_about_one_conversation_clears_when_another_opens() {
+    let missing = || Event::Problem("This conversation no longer exists.".into());
+    let mut model = Model::new();
+    open(&mut model, "gone");
+    model.apply(missing());
+    model.select_session(Some("s-2".into()));
+    assert_eq!(model.notice, None);
+
+    open(&mut model, "gone");
+    model.apply(missing());
+    // Reopening the same conversation keeps what was said about it.
+    model.select_session(Some("gone".into()));
+    assert!(model.notice.is_some());
+    model.select_bot("b-research".into());
+    assert_eq!(model.notice, None);
+}
