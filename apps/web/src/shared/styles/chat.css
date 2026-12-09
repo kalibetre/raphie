@@ -253,6 +253,9 @@
     background: var(--card);
     color: var(--muted-foreground);
   }
+  .markdown .copyable {
+    margin: 0 0 10px;
+  }
   .question-dock-args[open] .copyable {
     margin-top: 6px;
   }
