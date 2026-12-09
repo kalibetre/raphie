@@ -7,7 +7,7 @@ import { useBotStyle } from "../../../settings/presentation/bot-tones";
 import { splitMentions } from "../../application/mentions";
 import { leadingSkill } from "../../application/slash";
 import { markdownComponents } from "../markdown-components";
-import { useOpenSession } from "./handoff-cards";
+import { useOpenBot } from "./handoff-cards";
 
 type Bot = { id: string; name: string; runtime?: RuntimeRef };
 
@@ -74,7 +74,7 @@ export function remarkMentions(bots: readonly Bot[]) {
 }
 
 function MentionChip({ bot }: { bot: Bot }) {
-  const open = useOpenSession();
+  const open = useOpenBot();
   const botStyle = useBotStyle();
   return (
     <button
@@ -82,7 +82,7 @@ function MentionChip({ bot }: { bot: Bot }) {
       className="mention-chip"
       style={botStyle(bot.id)}
       title={`Open ${bot.name}`}
-      onClick={() => void open(bot.id, undefined, bot.runtime)}
+      onClick={() => void open(bot.id, bot.runtime)}
     >
       <BotAvatar id={bot.id} />
       {bot.name}

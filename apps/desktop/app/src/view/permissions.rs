@@ -123,17 +123,9 @@ fn panel(s: &Ui, mode: Option<ApprovalMode>, t: &Theme) -> El {
                     "rd-permissions-full",
                     ApprovalMode::FullAccess,
                     "Full access",
-                    &match s.handed_off_by() {
-                        Some(from) => format!(
-                            "Not in a task from {}: each command needs your approval.",
-                            from.name
-                        ),
-                        None => {
-                            "Run commands and tools without asking in this conversation.".to_owned()
-                        }
-                    },
+                    "Run commands and tools without asking in this conversation.",
                     mode,
-                    can_choose && s.handed_off_by().is_none(),
+                    can_choose,
                 )),
         )
         .child(note(

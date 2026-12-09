@@ -119,7 +119,7 @@ export async function syncSentHandoff(
 /**
  * The receiving bot's item for a task another bot handed it, in the caller's
  * transaction: opened (or reopened) and running while the task's turn runs
- * in its session.
+ * in its session. Returns the item's id.
  */
 export async function receiveHandoff(
   tx: Tx,
@@ -155,6 +155,7 @@ export async function receiveHandoff(
     turnId: input.turnId,
   };
   item.updatedAt = now;
+  return item.id;
 }
 
 /**

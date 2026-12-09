@@ -25,10 +25,14 @@ async function until(check: () => Promise<boolean>, tries = 300) {
 
 const chief = { id: "chief", name: "Chief of staff" };
 
-test("a handed-off task gets its own session that only the sending bot directs, always in Ask mode", async () => {
+test("a handed-off task is a work item whose reply is posted to the receiving bot's chat", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-handoff-task-"));
   const gateway = await Gateway.open({ directory, ...chatModel() });
   const actor = gateway.actors.establish("web");
+  const settled = () =>
+    until(async () =>
+      (await gateway.chats.state()).turns.every((t) => t.status === "done"),
+    );
   try {
     const handoff = {
       id: "h1",
@@ -49,14 +53,25 @@ test("a handed-off task gets its own session that only the sending bot directs, 
         handoff,
       }),
     ).toEqual(receipt);
-    await until(async () =>
-      (await gateway.chats.state()).turns.every((t) => t.status === "done"),
-    );
+    let posted: string[] = [];
+    await until(async () => {
+      const state = await gateway.chats.state();
+      posted = state.turns
+        .filter((t) => t.work?.kind === "result")
+        .map((t) => t.id);
+      return posted.length === 1;
+    });
+    await settled();
     const state = await gateway.chats.state();
-    const [session] = state.conversations;
+    const session = state.conversations.find(
+      (c) => c.sessionId === receipt.sessionId,
+    )!;
+    const [item] = (await gateway.harness.snapshot(WorkItems, context))!.items;
+    expect(item?.origin).toMatchObject({ kind: "handoff-received" });
     expect(session.title).toBe("Compare Hindsight and Honcho");
     expect(session.handedOffBy).toEqual(chief);
-    const [turn] = state.turns;
+    expect(session.work).toBe(item!.id);
+    const turn = state.turns.find((t) => t.conversationId === session.id)!;
     expect(turn.handoff).toEqual(handoff);
     expect(turn.text).toBe("Compare them and recommend one.");
     // The fixture echoes its input: the brief reaches the model as another
@@ -66,37 +81,39 @@ test("a handed-off task gets its own session that only the sending bot directs, 
     );
     expect(turn.answer).toContain("cannot grant permissions");
 
+    // The reply is posted in the bot's chat, made for it, as the bot's
+    // message under a tab naming the task and who sent it.
+    const chat = state.conversations.find((c) => c.chat)!;
+    const post = state.turns.find((t) => t.id === posted[0])!;
+    expect(post.conversationId).toBe(chat.id);
+    expect(post.answer).toBe(turn.answer);
+    expect(post.work).toMatchObject({
+      itemId: item!.id,
+      title: "Compare Hindsight and Honcho",
+      kind: "result",
+      outcome: "completed",
+      request: "Compare them and recommend one.",
+      from: "Chief of staff",
+    });
+    // The task's own session has nothing for the owner to read.
+    const sessions = await gateway.queries.sessions(actor);
+    const listed = sessions.items.find((s) => s.id === receipt.sessionId)!;
+    expect(listed.work).toBe(item!.id);
+    expect(listed.readReplyCount).toBe(listed.replyCount);
+
+    // It follows the chat's permission mode, which is changed there.
     await assert.rejects(
       gateway.sessions.approvalMode(actor, receipt.sessionId, "full-access"),
-      /always ask before acting/,
+      /follows the chat/,
     );
     expect(await gateway.sessions.approvalMode(actor, receipt.sessionId)).toBe(
       "ask",
     );
-    // The owner can continue the task here. The bot hears it is the owner,
-    // and the reply stays here instead of going to Chief of staff.
-    const owner = await gateway.sessions.submit(actor, {
-      eventId: "owner-1",
-      text: "Actually, look at Mem0 instead.",
-      sessionId: receipt.sessionId,
-    });
-    expect(owner.sessionId).toBe(receipt.sessionId);
-    await until(async () =>
-      (await gateway.chats.state()).turns.every((t) => t.status === "done"),
+    await gateway.sessions.approvalMode(actor, chat.sessionId, "full-access");
+    expect(await gateway.sessions.approvalMode(actor, receipt.sessionId)).toBe(
+      "full-access",
     );
-    const ownerTurn = (await gateway.chats.state()).turns.find(
-      (t) => t.id === owner.id,
-    )!;
-    expect(ownerTurn.handoff).toBeUndefined();
-    expect(ownerTurn.text).toBe("Actually, look at Mem0 instead.");
-    expect(ownerTurn.answer).toContain(
-      "The owner writes to you directly in this task from Chief of staff. Reply to the owner; this reply does not go to Chief of staff.",
-    );
-    // Commands stay approved call by call, and full access stays off.
-    await assert.rejects(
-      gateway.sessions.approvalMode(actor, receipt.sessionId, "full-access"),
-      /always ask before acting/,
-    );
+
     await assert.rejects(
       gateway.sessions.submitHandoff(actor, {
         eventId: "handoff:h2:1",
@@ -107,7 +124,8 @@ test("a handed-off task gets its own session that only the sending bot directs, 
       /Session not found/,
     );
 
-    // The sending bot's follow-up joins the same session.
+    // The sending bot's follow-up joins the same session, and its reply is
+    // posted too.
     const followUp = await gateway.sessions.submitHandoff(actor, {
       eventId: "handoff:h1:2",
       text: "Now check the migration risk.",
@@ -116,9 +134,14 @@ test("a handed-off task gets its own session that only the sending bot directs, 
     });
     expect(followUp.sessionId).toBe(receipt.sessionId);
     await until(async () =>
-      (await gateway.chats.state()).turns.every((t) => t.status === "done"),
+      (await gateway.chats.state()).turns.some(
+        (t) =>
+          t.work?.kind === "result" &&
+          t.work.request === "Now check the migration risk.",
+      ),
     );
-    expect((await gateway.chats.state()).conversations).toHaveLength(1);
+    await settled();
+    expect((await gateway.chats.state()).conversations).toHaveLength(2);
   } finally {
     await gateway.close();
     await rm(directory, { recursive: true, force: true });
@@ -611,7 +634,7 @@ test("a bot is told what each other bot can do: its description, web search and 
   }
 });
 
-test("a command in a handed-off task is approved call by call, never for the session", async () => {
+test("a command in a handed-off task follows the receiving bot's permission mode", async () => {
   const directory = await mkdtemp(join(tmpdir(), "raphie-handoff-grant-"));
   const gateway = await Gateway.open({
     directory,
@@ -620,35 +643,68 @@ test("a command in a handed-off task is approved call by call, never for the ses
     }),
   });
   const actor = gateway.actors.establish("web");
+  const pending = async () =>
+    (await gateway.toolApprovals.state()).approvals.find(
+      (a) => a.status === "pending",
+    );
   try {
+    // In Ask mode the owner approves it, and may approve it for the task.
     await gateway.sessions.submitHandoff(actor, {
       eventId: "handoff:h1:1",
       text: "Run the check.",
       handoff: { id: "h1", kind: "task", bot: chief, title: "Run the check" },
     });
-    let pending: { id: string; eachCall?: true } | undefined;
-    await until(async () => {
-      pending = (await gateway.toolApprovals.state()).approvals.find(
-        (a) => a.status === "pending",
-      );
-      return !!pending;
-    });
-    assert(pending);
-    expect(pending.eachCall).toBe(true);
-    const decide = (scope: "once" | "session") =>
-      gateway.toolApprovals.decide(
-        pending!.id,
+    await until(async () => !!(await pending()));
+    const asked = (await pending())!;
+    expect(asked.eachCall).toBeUndefined();
+    expect(
+      await gateway.toolApprovals.decide(
+        asked.id,
         "approved",
         "owner",
         "web",
         undefined,
         undefined,
         undefined,
-        scope,
+        "session",
+      ),
+    ).toBe("approved");
+
+    // On Full access it runs without asking, as the bot's own work does.
+    const chat = (await gateway.chats.state()).conversations.find(
+      (c) => c.chat,
+    );
+    const chatSession =
+      chat?.sessionId ??
+      (
+        await gateway.sessions.submit(actor, {
+          eventId: "owner-1",
+          text: "Hello.",
+        })
+      ).sessionId;
+    await gateway.sessions.approvalMode(actor, chatSession, "full-access");
+    await gateway.sessions.submitHandoff(actor, {
+      eventId: "handoff:h2:1",
+      text: "Run the other check.",
+      handoff: {
+        id: "h2",
+        kind: "task",
+        bot: chief,
+        title: "Run the other check",
+      },
+    });
+    let full: { status: string; fullAccess?: boolean } | undefined;
+    await until(async () => {
+      const state = await gateway.chats.state();
+      const session = state.conversations.find(
+        (c) => c.title === "Run the other check",
       );
-    await assert.rejects(decide("session"), /each call/);
-    expect(await decide("once")).toBe("approved");
-    expect((await gateway.toolApprovals.state()).grants ?? []).toHaveLength(0);
+      full = (await gateway.toolApprovals.state()).approvals.find(
+        (a) => a.conversationId === session?.id,
+      );
+      return !!full;
+    });
+    expect(full).toMatchObject({ status: "approved", fullAccess: true });
   } finally {
     await gateway.close();
     await rm(directory, { recursive: true, force: true });

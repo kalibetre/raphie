@@ -237,6 +237,8 @@ export class Gateway {
       stop: (sessionId) => this.chats.control(sessionId, "stop"),
     });
     this.work.runs = this.workRuns;
+    this.chats.followHandoff = (tx, itemId, run) =>
+      this.workRuns.follow(tx, itemId, run);
     this.linkedWork = new LinkedWorkFollower({
       work: this.work,
       // Managed connections, and the one passed in, whose tools stay

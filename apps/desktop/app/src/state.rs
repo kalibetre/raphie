@@ -1905,13 +1905,11 @@ impl Ui {
         runtime_key(runtime, current, self.model.main_runtime_id(), &paired).is_some()
     }
 
-    /// Opens another bot: one of its conversations, or the bot itself.
-    pub fn open_bot(&mut self, bot_id: &str, session_id: Option<&str>) {
+    /// Opens another bot on its chat. A task handed to it is a work item
+    /// there, never a conversation of its own.
+    pub fn open_bot(&mut self, bot_id: &str) {
         self.delegates_open = false;
-        match session_id {
-            Some(session_id) => self.open_conversation(bot_id, session_id),
-            None => self.choose_bot(bot_id),
-        }
+        self.choose_bot(bot_id);
     }
 
     /// A bot chosen from the roster or a link: its chat, as on the web.
@@ -1946,7 +1944,7 @@ impl Ui {
     /// web address opens in the browser.
     pub fn press_link(&mut self, url: &str, tx: &mut Tx) {
         if let Some(bot_id) = url.strip_prefix(MENTION_SCHEME) {
-            self.open_bot(bot_id, None);
+            self.open_bot(bot_id);
         } else if url.starts_with("https://") || url.starts_with("http://") {
             self.open_url(url.to_owned(), tx);
         }

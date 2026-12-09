@@ -16,7 +16,7 @@ import {
   openHandoffs,
   statusLabel,
 } from "../../application/handoffs";
-import { handoffAnchor, useOpenSession, useReaches } from "./handoff-cards";
+import { handoffAnchor, useOpenBot, useReaches } from "./handoff-cards";
 
 const SHOWN = 3;
 
@@ -33,7 +33,7 @@ export function HandoffDelegates({
   handoffs: readonly Handoff[];
 }) {
   const [open, setOpen] = useState(false);
-  const openSession = useOpenSession();
+  const openBot = useOpenBot();
   const botStyle = useBotStyle();
   const groups = delegateGroups(openHandoffs(handoffs, sessionId));
   if (!groups.length) return null;
@@ -125,7 +125,7 @@ export function HandoffDelegates({
                     variant="outline"
                     onClick={() => {
                       setOpen(false);
-                      void openSession(handoff.to.id, handoff.toSessionId);
+                      void openBot(handoff.to.id, handoff.to.runtime);
                     }}
                   >
                     Review
@@ -149,7 +149,7 @@ export function HandoffNote({
 }: {
   from: HandoffBot & { sessionId?: string };
 }) {
-  const openSession = useOpenSession();
+  const openBot = useOpenBot();
   const reaches = useReaches();
   return (
     <div className="handoff-note" role="note">
@@ -165,7 +165,7 @@ export function HandoffNote({
         // Back to the conversation that handed the task off. Sessions from
         // before it was recorded open the bot's last conversation.
         disabled={!reaches(from.runtime)}
-        onClick={() => void openSession(from.id, from.sessionId, from.runtime)}
+        onClick={() => void openBot(from.id, from.runtime)}
       >
         Open {from.name}
       </Button>

@@ -129,10 +129,11 @@ _Avoid_: Memory, which is what a bot keeps across sessions.
 **Handoff**: A work item one bot gives another of the owner's bots, with the
 brief, its follow-ups and the results that come back. It is a work item on
 both sides: the sending bot's waits on the other bot, and the receiving bot's
-is marked with the sender. The receiving bot works on it in the background;
-its chat with the owner shows only a note.
-Only the sending bot directs it, though the owner may write to it. A handoff
-never carries the owner's authority.
+is marked with the sender. The receiving bot works on it in the background,
+and its reply is posted in its chat with the owner.
+Only the sending bot directs it. A handoff never carries the owner's
+authority: it runs under the permission mode the owner chose for the
+receiving bot.
 _Avoid_: Delegation or bot message as names for it.
 
 **Approval**: An owner decision about an exact proposed action and its arguments.

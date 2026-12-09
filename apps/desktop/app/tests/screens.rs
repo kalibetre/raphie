@@ -5891,14 +5891,6 @@ fn the_owner_can_continue_a_task_another_bot_handed_off() {
         note.rect[1] < card.rect[1],
         "the note sits above the composer"
     );
-    // Full access stays off: each command needs the owner's approval.
-    click(&mut rt, "rd-permissions");
-    assert!(screen_text(&rt).contains("Not in a task from Raphie"));
-    let before = rt.state.sent.len();
-    click(&mut rt, "rd-permissions-full");
-    assert_eq!(rt.state.sent.len(), before, "full access is not offered");
-    rt.update(|ui, _| ui.permissions_open = false);
-    settle(&mut rt);
     // The task is done here, never handed on: "@" offers no bots, though
     // Research could hand tasks to Raphie and Writer elsewhere.
     rt.update(|ui, _| {
@@ -5923,12 +5915,15 @@ fn the_owner_can_continue_a_task_another_bot_handed_off() {
     settle(&mut rt);
     assert!(rt.state.mention_options().is_empty());
     assert!(rt.find("rd-mentions").is_none());
-    // "Open Raphie" goes back to the conversation that handed it off.
+    // "Open Raphie" goes back to the bot that handed it off, on its chat.
     click(&mut rt, "rd-handoff-note-open");
     assert_eq!(rt.state.model.bot_id.as_deref(), Some(FIRST_BOT));
-    assert!(rt.state.sent.ends_with(&[Command::SelectSession {
-        session_id: Some("s-asked".into()),
-    }]));
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::SelectBot {
+            bot_id: FIRST_BOT.into()
+        })
+    );
 }
 
 #[test]
@@ -6009,7 +6004,7 @@ fn choosing_a_bot_opens_its_chat_rather_than_what_was_last_open() {
 }
 
 #[test]
-fn a_reply_that_read_another_bots_session_links_to_it() {
+fn a_reply_that_read_another_bots_session_links_to_that_bots_chat() {
     let mut rt = render(scenes::handoff_read, false);
     let text = screen_text(&rt);
     assert!(text.contains("Read from Research"));
@@ -6021,9 +6016,12 @@ fn a_reply_that_read_another_bots_session_links_to_it() {
     assert!(pill.rect[1] > reply.rect[1]);
     click(&mut rt, "rd-read-h-1");
     assert_eq!(rt.state.model.bot_id.as_deref(), Some("b-research"));
-    assert!(rt.state.sent.ends_with(&[Command::SelectSession {
-        session_id: Some("s-research".into()),
-    }]));
+    assert_eq!(
+        rt.state.sent.last(),
+        Some(&Command::SelectBot {
+            bot_id: "b-research".into()
+        })
+    );
 }
 
 #[test]
@@ -7934,6 +7932,7 @@ fn background_work_coming_back_reads_as_the_bot_s_message_with_its_tab() {
             kind: TurnWorkKind::Result,
             outcome: Some(HandoffOutcome::Cancelled),
             request: Some("look into venues for the offsite".into()),
+            from: None,
         });
     });
     settle(&mut rt);
@@ -8025,6 +8024,7 @@ fn a_scheduled_post_says_scheduled_and_a_failed_run_is_stamped_failed() {
             kind: TurnWorkKind::Result,
             outcome: Some(HandoffOutcome::Failed),
             request: None,
+            from: None,
         });
     });
     settle(&mut rt);
@@ -8053,6 +8053,7 @@ fn last_result(
             kind: TurnWorkKind::Result,
             outcome: Some(HandoffOutcome::Completed),
             request: Some("look into venues".into()),
+            from: None,
         });
         edit(turn);
         id = turn.id.clone();

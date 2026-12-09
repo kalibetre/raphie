@@ -38,11 +38,15 @@ type Options = {
     sessionId?: string;
     work: TurnWork;
   }) => Promise<{ id: string; sessionId: string }>;
-  /** Posts a job's result into the chat as the bot's message, with no model turn. */
+  /**
+   * Posts a job's result, or the reply to a task another bot handed off,
+   * into the chat as the bot's message, with no model turn.
+   */
   post: (input: {
     runKey: string;
     work: TurnWork;
     scheduled?: { name: string };
+    handoff?: { from: string };
     text: string;
     fromTurnId?: string;
   }) => Promise<string>;
@@ -167,19 +171,26 @@ export class WorkRuns {
   }
 
   /**
-   * Follows a job's run already delivered to its item's session, in the
-   * caller's transaction: when the turn ends, its result is posted to the
-   * chat as the bot's message. It marks the item as running, so the owner
-   * can cancel it, unless another run already holds the marker.
+   * Follows a run already delivered to its item's session, in the caller's
+   * transaction: a job's run, or a task another bot handed off. When the
+   * turn ends, its reply is posted to the chat as the bot's message. It
+   * marks the item as running, so the owner can cancel it, unless another
+   * run already holds the marker.
    */
   async follow(
     tx: Tx,
     itemId: string,
-    run: { turnId: string; sessionId: string; scheduled: { name: string } },
+    run: {
+      turnId: string;
+      sessionId: string;
+      scheduled?: { name: string };
+      /** The bot that handed the task off, and the brief it sent. */
+      handoff?: { from: string; brief: string };
+    },
   ) {
     const item = (await tx.doc(WorkItems)).items.find((i) => i.id === itemId);
     if (!item) return;
-    const runId = `job:${run.turnId}`;
+    const runId = `${run.scheduled ? "job" : "handoff"}:${run.turnId}`;
     item.sessionId = run.sessionId;
     item.run ??= { id: runId, startedAt: Date.now(), turnId: run.turnId };
     await tx.createTask(
@@ -189,7 +200,15 @@ export class WorkRuns {
         runId,
         brief: "",
         turnId: run.turnId,
-        scheduled: run.scheduled,
+        ...(run.scheduled ? { scheduled: run.scheduled } : {}),
+        ...(run.handoff
+          ? {
+              handoff: {
+                from: run.handoff.from,
+                request: requestExcerpt(run.handoff.brief),
+              },
+            }
+          : {}),
       },
       {
         conversationId: this.options.root().id,
@@ -242,9 +261,11 @@ export class WorkRuns {
         itemId: string;
         runId: string;
         brief: string;
-        /** A job's run, already delivered: follow its turn and post the result. */
+        /** A run already delivered: follow its turn and post the result. */
         turnId?: string;
         scheduled?: { name: string };
+        /** A task another bot handed off: who sent it, and its brief's start. */
+        handoff?: { from: string; request?: string };
       },
       Checkpoint,
       null
@@ -377,11 +398,14 @@ export class WorkRuns {
             (i) => i.id === itemId,
           );
           let resultTurn: string | undefined;
+          const { scheduled, handoff } = task.input;
           // What the owner asked for, quoted with the result; a job's run
-          // answers no one's message. Only a nicety: a failed read quotes
-          // nothing rather than holding up the result.
-          const request =
-            item && !task.input.scheduled && item.sourceTurnId
+          // answers no one's message, and a handoff's quotes its brief. Only
+          // a nicety: a failed read quotes nothing rather than holding up the
+          // result.
+          const request = handoff
+            ? handoff.request
+            : item && !scheduled && item.sourceTurnId
               ? requestExcerpt(
                   (
                     await this.options
@@ -391,8 +415,9 @@ export class WorkRuns {
                 )
               : undefined;
           // A closed item keeps its result but tells the chat nothing, except
-          // a job's own run: a one-time job's item closes as it runs.
-          if (item && (isOpen(item.status) || task.input.scheduled))
+          // a job's own run, whose one-time item closes as it runs, and a
+          // handoff's, whose item closes as its reply goes back.
+          if (item && (isOpen(item.status) || scheduled || handoff))
             try {
               const work = {
                 itemId,
@@ -400,25 +425,29 @@ export class WorkRuns {
                 kind: "result" as const,
                 outcome: checkpoint.outcome,
                 ...(request ? { request } : {}),
+                ...(handoff ? { from: handoff.from } : {}),
               };
-              // A job's result is the bot's message already: posted as it is.
-              resultTurn = task.input.scheduled
-                ? await this.options.post({
-                    runKey: runId,
-                    work,
-                    scheduled: task.input.scheduled,
-                    text: checkpoint.text,
-                    ...(task.input.turnId
-                      ? { fromTurnId: task.input.turnId }
-                      : {}),
-                  })
-                : (
-                    await this.options.submit({
-                      eventId: `work:${runId}:result`,
-                      text: checkpoint.text,
+              // A job's result, and a handoff's reply, is the bot's message
+              // already: posted as it is.
+              resultTurn =
+                scheduled || handoff
+                  ? await this.options.post({
+                      runKey: runId,
                       work,
+                      ...(scheduled ? { scheduled } : {}),
+                      ...(handoff ? { handoff: { from: handoff.from } } : {}),
+                      text: checkpoint.text,
+                      ...(task.input.turnId
+                        ? { fromTurnId: task.input.turnId }
+                        : {}),
                     })
-                  ).id;
+                  : (
+                      await this.options.submit({
+                        eventId: `work:${runId}:result`,
+                        text: checkpoint.text,
+                        work,
+                      })
+                    ).id;
             } catch (error) {
               const attempts = (checkpoint.attempts ?? 0) + 1;
               if (retryable(error) && attempts < MAX_ATTEMPTS) {

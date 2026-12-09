@@ -54,8 +54,9 @@ export const ToolApprovals = defineDoc<ApprovalState>({
 /**
  * The approval mode in effect in a conversation. A work item's own session
  * runs the bot's background work for the owner, so it follows the bot's
- * chat, except a job the owner hasn't confirmed. A task from another bot
- * always asks.
+ * chat, except a job the owner hasn't confirmed. A task from another bot is
+ * one of those items: it follows the receiving bot's chat, never the
+ * sender's.
  */
 export async function commandMode(
   tx: Tx,
@@ -64,7 +65,6 @@ export async function commandMode(
   const modes = (await tx.doc(ToolApprovals)).commandModes;
   const conversations = (await tx.doc(Chats)).conversations;
   const conversation = conversations.find((c) => c.id === conversationId);
-  if (conversation?.handedOffBy) return "ask";
   // A job's run follows the chat only once the owner stands behind the job.
   // A job removed mid-run counts as unconfirmed: its run asks.
   const origin = conversation?.work
@@ -206,13 +206,6 @@ export class ToolApprovalService {
       // Full access approves every tool call in its conversation: workspace
       // commands and MCP tools alike. The gate checks the mode again when it
       // claims the call, so switching back to Ask stops calls not yet sent.
-      // A task from another bot never carries a session grant: its owner
-      // approves each call, whatever the other bot asks for next.
-      if (
-        chats.conversations.find((c) => c.id === api.conversationId)
-          ?.handedOffBy
-      )
-        item.eachCall = true;
       if ((await commandMode(tx, api.conversationId)) === "full-access") {
         item.status = "approved";
         item.fullAccess = true;
@@ -359,16 +352,6 @@ export class ToolApprovalService {
       if (!item) throw new InputError("Tool approval not found.", 404);
       if (scope === "session" && !supportsCommandGrant(item))
         throw new InputError("This tool requires approval of each call.", 403);
-      if (
-        scope === "session" &&
-        (await tx.doc(Chats)).conversations.find(
-          (c) => c.id === item.conversationId,
-        )?.handedOffBy
-      )
-        throw new InputError(
-          "Tasks from other bots need approval of each call.",
-          403,
-        );
       const destination =
         state.deliveries.find((d) => d.approvalId === id)?.threadId ?? null;
       const names = channelNames(via === "web" ? "discord" : via);
@@ -443,11 +426,6 @@ export class ToolApprovalService {
         (c) => c.sessionId === sessionId,
       );
       if (!conversation) throw new InputError("Session not found.", 404);
-      if (mode === "full-access" && conversation.handedOffBy)
-        throw new InputError(
-          "Tasks from other bots always ask before acting. Full access is unavailable here.",
-          409,
-        );
       // A work item's session follows the bot's chat; change it there.
       if (mode !== undefined && conversation.work)
         throw new InputError(

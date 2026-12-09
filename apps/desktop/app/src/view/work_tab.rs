@@ -1,6 +1,6 @@
 //! Where a bot's message came from, when a work item's run brought it: a tab
-//! under the bot's name with the item, the owner's request that started it
-//! and a stamp with how the run ended. Pressing it opens the item.
+//! under the bot's name with the item, the request that started it (the
+//! owner's, or another bot's with its name) and a stamp with how the run ended. Pressing it opens the item.
 //!
 //! Mirrors `apps/web/src/domains/conversations/presentation/work-tab.tsx`
 //! and its `.work-tab` rules in `bot-workspace.css`.
@@ -26,9 +26,15 @@ pub fn tab(turn: &SessionTurn, t: &Theme) -> Option<El> {
         .unwrap_or("Work");
     let reminder = work.is_some_and(|w| w.kind == TurnWorkKind::Reminder);
     let unknown = work.is_some_and(|w| w.kind == TurnWorkKind::Unknown);
-    // A scheduled job answers no one's message.
+    // A scheduled job answers no one's message; a task another bot handed
+    // off is quoted with that bot's name.
+    let sender = work.and_then(|w| w.from.as_deref());
     let from = match (work.and_then(|w| w.request.as_deref()), &turn.scheduled) {
-        (Some(request), _) => Some(format!("“{request}”")),
+        (Some(request), _) => Some(match sender {
+            Some(bot) => format!("{bot}: “{request}”"),
+            None => format!("“{request}”"),
+        }),
+        (None, _) if sender.is_some() => sender.map(|bot| format!("from {bot}")),
         (None, Some(_)) => Some("scheduled".to_owned()),
         _ => None,
     };
