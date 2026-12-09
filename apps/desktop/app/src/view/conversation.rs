@@ -371,6 +371,7 @@ fn owner_message(s: &Ui, turn: &SessionTurn, can_save: bool, look: &Look) -> El 
         (t.muted, t.border)
     };
     let mut bubble = col()
+        .key(format!("rd-turn-{}-bubble", turn.id))
         .max_w(560.0)
         // Allowed to be narrower than its widest line, so a small window
         // wraps the text and the file cards instead of cutting them off.

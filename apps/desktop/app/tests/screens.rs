@@ -1073,6 +1073,17 @@ fn the_runtime_name_waits_for_the_install_settings() {
 }
 
 #[test]
+fn a_long_link_in_the_owners_message_wraps_inside_a_phone_window() {
+    for dark in [false, true] {
+        let rt = render_sized(scenes::conversation_long_link, dark, (390.0, 780.0));
+        let [x, _, w, _] = element(&rt, "rd-turn-t2-bubble").rect;
+        // The bubble breaks the link instead of growing past the window's
+        // left edge.
+        assert!(x >= 0.0 && x + w <= 390.5, "bubble at {x} wide {w}");
+    }
+}
+
+#[test]
 fn the_runtime_name_stacks_under_its_text_in_a_narrow_window() {
     let rt = render_sized(scenes::settings_account, false, (390.0, 900.0));
     let input = element(&rt, "rd-runtime-name").rect;
@@ -8539,6 +8550,21 @@ fn a_paired_bots_profile_says_where_it_runs() {
         text.contains("A paired runtime, at attic.tail1234.ts.net."),
         "{text}"
     );
+}
+
+#[test]
+fn a_long_runtime_name_takes_the_room_short_ones_leave_in_a_phone_window() {
+    let rt = render_sized(scenes::add_teammate_runs_on, false, (390.0, 844.0));
+    let width = |key: &str| element(&rt, key).rect[2];
+    let (here, attic, studio) = (
+        width("rd-add-runs-on-here"),
+        width("rd-add-runs-on-runtime-attic"),
+        width("rd-add-runs-on-runtime-studio"),
+    );
+    // "This runtime" is wider than "attic" and "studio", so its segment is
+    // too, wide enough for the whole name, instead of a third each.
+    assert!(here > attic && here > studio, "{here} {attic} {studio}");
+    assert!(here >= 125.0, "{here}");
 }
 
 #[test]

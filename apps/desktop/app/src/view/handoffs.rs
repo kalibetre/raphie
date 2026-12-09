@@ -685,7 +685,9 @@ pub fn message_text(s: &Ui, content: &str, look: &Look) -> El {
     let mut message = text(shown)
         .font(font(14.0, 400.0).lh(23.0))
         .color(t.foreground)
-        .wrap()
+        // A long link breaks where it must, as the web's `.markdown` does,
+        // so the bubble never grows past a narrow window.
+        .wrap_anywhere()
         .selectable(true)
         .selection_color(t.selection());
     if let Some((name, _)) = &skill {
