@@ -1031,8 +1031,12 @@
     font-size: 13.5px;
     font-weight: 550;
   }
+  /* One line, as a skill's description can run long. */
   .welcome-job small {
+    overflow: hidden;
     font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   @media (max-width: 520px) {
     .welcome-jobs {

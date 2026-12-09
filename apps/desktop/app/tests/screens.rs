@@ -212,7 +212,8 @@ fn the_roster_lists_bots_and_says_which_need_the_owner() {
         // The name over what the bot is doing, 5 points above and below.
         let row = element(&rt, &format!("rd-bot-{FIRST_BOT}")).rect;
         assert!((row[3] - 50.75).abs() < 0.5, "{row:?}");
-        assert!(text.contains("I’m ready when you are."), "the empty desk");
+        // The empty desk says who the bot is.
+        assert!(text.contains("Your personal assistant."), "the empty desk");
 
         click(&mut rt, "rd-bot-b-research");
         assert_eq!(
@@ -418,6 +419,25 @@ fn a_wide_window_keeps_both_columns() {
 }
 
 #[test]
+fn the_empty_desk_offers_the_bots_own_skills_first() {
+    let mut rt = render(with_skills, false);
+    let text = screen_text(&rt);
+    // Only skills that are on and usable, topped up with general work.
+    assert!(text.contains("Weekly report"), "{text}");
+    assert!(text.contains("Write the Friday status report from this week's notes"));
+    assert!(
+        !text.contains("Literature review") && !text.contains("Notes"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Send me a morning briefing") && text.contains("Keep an eye on my inbox")
+    );
+    assert!(!text.contains("Research something"), "four cards in all");
+    click(&mut rt, "rd-welcome-job-0");
+    assert_eq!(rt.state.composer.text, "/weekly-report ");
+}
+
+#[test]
 fn a_job_on_the_empty_desk_puts_its_request_in_the_composer() {
     for dark in [false, true] {
         let mut rt = render(scenes::new_conversation, dark);
@@ -430,7 +450,7 @@ fn a_job_on_the_empty_desk_puts_its_request_in_the_composer() {
         ] {
             assert!(text.contains(job), "{job}: {text}");
         }
-        click(&mut rt, &format!("rd-job-{}", "Research something".len()));
+        click(&mut rt, "rd-welcome-job-2");
         assert_eq!(
             rt.state.composer.text,
             "Research this for me and write up what you find: "
@@ -948,6 +968,48 @@ fn settings_open_in_the_app_and_close_back_to_conversations() {
         click(&mut rt, "rd-back-to-conversations");
         assert!(rt.find("rd-roster").is_some());
     }
+}
+
+#[test]
+fn the_roster_footer_is_a_settings_row_not_a_name() {
+    let rt = render(scenes::new_conversation, false);
+    assert_eq!(
+        element(&rt, "rd-settings").label.as_deref(),
+        Some("Settings")
+    );
+    let [left, top, width, height] = element(&rt, "rd-account").rect;
+    let inside =
+        |[x, y, _, _]: [f32; 4]| x >= left && x < left + width && y >= top && y < top + height;
+    let words: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| inside(e.rect))
+        .filter_map(|e| e.text)
+        .collect();
+    assert_eq!(words, ["Settings"], "no brand or bot name beside the gear");
+}
+
+#[test]
+fn settings_open_with_only_the_current_bot_unfolded() {
+    let mut rt = render(scenes::new_conversation, false);
+    let models = format!("rd-nav-{FIRST_BOT}-models");
+    click(&mut rt, "rd-settings");
+    assert!(rt.find(&models).is_some());
+    assert!(rt.find("rd-nav-b-research-models").is_none());
+
+    // Unfolding another bot keeps the current one open, until a page of
+    // the other bot is chosen: then only that bot stays unfolded.
+    click(&mut rt, "rd-nav-bot-b-research");
+    assert!(rt.find(&models).is_some());
+    click(&mut rt, "rd-nav-b-research-models");
+    assert!(rt.find(&models).is_none());
+    assert!(rt.find("rd-nav-b-research-skills").is_some());
+
+    // Coming back through the gear forgets what was unfolded before.
+    click(&mut rt, "rd-close-settings");
+    click(&mut rt, "rd-settings");
+    assert!(rt.find(&models).is_some());
+    assert!(rt.find("rd-nav-b-research-models").is_none());
 }
 
 #[test]
@@ -1816,12 +1878,15 @@ fn unsaved_profile_edits_survive_a_look_at_another_page() {
     let mut rt = render(research_profile, false);
     click(&mut rt, "rd-profile-color-sky");
     click(&mut rt, "rd-nav-appearance");
+    click(&mut rt, &format!("rd-nav-bot-{FIRST_BOT}"));
     click(&mut rt, &format!("rd-nav-{FIRST_BOT}-bot"));
     assert_eq!(rt.state.profile.bot_id(), Some(FIRST_BOT));
     assert!(
         !rt.state.profile.is_dirty(),
         "the other bot's form is clean"
     );
+    // Moving to another bot's page folds the rest of the navigation.
+    click(&mut rt, "rd-nav-bot-b-research");
     click(&mut rt, "rd-nav-b-research-bot");
     assert_eq!(rt.state.profile.color.as_deref(), Some("#91b7df"));
     assert!(rt.find("rd-save-bar").is_some());

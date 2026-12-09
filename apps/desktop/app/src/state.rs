@@ -2099,8 +2099,8 @@ impl Ui {
         }));
     }
 
-    /// The selected bot's skills a message can invoke: on, and usable.
-    pub fn invocable_skills(&self) -> Vec<&str> {
+    /// The selected bot's skills it can use: on, and without a problem.
+    pub fn usable_skills(&self) -> impl Iterator<Item = &raphie_core::contracts::SkillSummary> {
         self.model
             .bot_id
             .as_ref()
@@ -2108,6 +2108,11 @@ impl Ui {
             .into_iter()
             .flatten()
             .filter(|skill| skill.enabled && skill.problem.is_none())
+    }
+
+    /// The selected bot's skills a message can invoke.
+    pub fn invocable_skills(&self) -> Vec<&str> {
+        self.usable_skills()
             .map(|skill| skill.name.as_str())
             .collect()
     }
@@ -2339,7 +2344,25 @@ impl Ui {
             },
             None => Page::Account,
         });
-        // The bot whose page this is starts unfolded in the navigation.
+        // Only the bot whose page this is starts unfolded in the navigation,
+        // as on the web: entering Settings, or moving to another bot's page,
+        // folds the rest. Moving within one bot keeps what the owner opened.
+        let entering = !matches!(self.screen, Screen::Settings(_));
+        let same_bot = matches!(
+            (&self.screen, &page),
+            (Screen::Settings(Page::Bot { bot_id: from, .. }), Page::Bot { bot_id: to, .. })
+                if from == to
+        );
+        if entering || (matches!(page, Page::Bot { .. }) && !same_bot) {
+            self.expanded_bots.clear();
+        }
+        // An app page entered from a conversation keeps that bot open.
+        if entering
+            && !matches!(page, Page::Bot { .. })
+            && let Some(bot_id) = self.shown_bot_id()
+        {
+            self.expanded_bots.insert(bot_id);
+        }
         if let Page::Bot { bot_id, section } = &page {
             self.expanded_bots.insert(bot_id.clone());
             if matches!(section, BotSection::Profile | BotSection::History) {
