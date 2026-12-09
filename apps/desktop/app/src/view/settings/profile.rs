@@ -26,7 +26,7 @@ use crate::sections::{BotSection, Page};
 use crate::state::Ui;
 use crate::theme::{Theme, font};
 use crate::view::Look;
-use crate::widgets::{Field, Kind, Size, button, pressable, switch, text_field};
+use crate::widgets::{Field, Kind, Size, button, dialog_footer, pressable, switch, text_field};
 
 pub fn profile(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
@@ -771,18 +771,17 @@ fn delete_dialog(s: &Ui, bot: &BotProfile, look: &Look, overlays: &mut Vec<El>) 
                 .wrap(),
         );
     }
-    body = body.child(
-        row()
-            .w_full()
-            .gap(8.0)
-            .justify_end()
-            .center_y()
-            .child(pressable(
+    let footer = dialog_footer(
+        t,
+        s.narrow(),
+        6.0,
+        vec![
+            pressable(
                 button(t, Kind::Outline, Size::Regular, None, "Cancel").key("rd-delete-bot-cancel"),
                 !busy,
                 |s: &mut Ui| s.close_delete_bot(),
-            ))
-            .child(pressable(
+            ),
+            pressable(
                 button(
                     t,
                     Kind::Destructive,
@@ -798,7 +797,8 @@ fn delete_dialog(s: &Ui, bot: &BotProfile, look: &Look, overlays: &mut Vec<El>) 
                 // Only the bot's name, typed exactly, enables the button.
                 !busy && s.delete_confirmed(),
                 |s: &mut Ui| s.delete_bot(),
-            )),
+            ),
+        ],
     );
     Dialog::new("rd-delete-bot-dialog", format!("Delete {}?", bot.name))
         .width(480.0)
@@ -806,6 +806,7 @@ fn delete_dialog(s: &Ui, bot: &BotProfile, look: &Look, overlays: &mut Vec<El>) 
         .open(true)
         .on_close(|s: &mut Ui| s.close_delete_bot())
         .child(body)
+        .child(footer)
         .build(&look.kit, overlays);
 }
 

@@ -10,6 +10,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
 } from "../../../shared/ui/dialog";
 import {
@@ -59,16 +60,13 @@ export function RuntimeNewerGate() {
           {shownVersion(clientVersion())}. To keep using Raphie, reload to get
           the new version.
         </DialogDescription>
-        <Button
-          className="justify-self-start"
-          onClick={() => window.location.reload()}
-        >
-          Reload
-        </Button>
         <p className="version-gate-hint">
           Still here after a reload? Restart Raphie on {name}, so its web host
           serves the new version too.
         </p>
+        <DialogFooter>
+          <Button onClick={() => window.location.reload()}>Reload</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

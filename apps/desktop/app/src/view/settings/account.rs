@@ -18,7 +18,7 @@ use crate::sections::Page;
 use crate::state::{RUNTIME_NAME_LIMIT, Ui};
 use crate::theme::{Theme, font, mono};
 use crate::view::Look;
-use crate::widgets::{Field, Kind, Size, button, pressable, text_field};
+use crate::widgets::{Field, Kind, Size, button, dialog_footer, pressable, text_field};
 
 /// How wide the name field and its Save button get beside the row's text
 /// (the web's `.runtime-name-field`, 320px).
@@ -385,6 +385,14 @@ fn pair_dialog(s: &Ui, look: &Look, overlays: &mut Vec<El>) {
         .px(16.0)
         .pb(16.0)
         .gap(12.0);
+    let cancel = || {
+        pressable(
+            button(t, Kind::Outline, Size::Regular, None, "Cancel").key("rd-pair-cancel"),
+            true,
+            |s: &mut Ui| s.close_pairing(),
+        )
+    };
+    let actions: Vec<El>;
     let description = match pairing {
         Pairing::Approve { origin, code } => {
             let url = code.verification_url.clone();
@@ -414,19 +422,6 @@ fn pair_dialog(s: &Ui, look: &Look, overlays: &mut Vec<El>) {
                         )),
                 )
                 .child(
-                    row().gap(8.0).flex_wrap().child(
-                        button(
-                            t,
-                            Kind::Primary,
-                            Size::Regular,
-                            Some(&icons::EXTERNAL_LINK),
-                            &format!("Open {}", origin.host()),
-                        )
-                        .key("rd-pair-open")
-                        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_link(&url, tx)),
-                    ),
-                )
-                .child(
                     row()
                         .gap(7.0)
                         .center_y()
@@ -443,12 +438,19 @@ fn pair_dialog(s: &Ui, look: &Look, overlays: &mut Vec<El>) {
                                 .font(font(12.5, 400.0))
                                 .color(t.muted_foreground),
                         ),
+                );
+            actions = vec![
+                cancel(),
+                button(
+                    t,
+                    Kind::Primary,
+                    Size::Regular,
+                    Some(&icons::EXTERNAL_LINK),
+                    &format!("Open {}", origin.host()),
                 )
-                .child(row().gap(8.0).child(pressable(
-                    button(t, Kind::Ghost, Size::Regular, None, "Cancel").key("rd-pair-cancel"),
-                    true,
-                    |s: &mut Ui| s.close_pairing(),
-                )));
+                .key("rd-pair-open")
+                .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_link(&url, tx)),
+            ];
             "Approve it there; this finishes by itself.".to_owned()
         }
         _ => {
@@ -477,29 +479,21 @@ fn pair_dialog(s: &Ui, look: &Look, overlays: &mut Vec<El>) {
                         .wrap(),
                 );
             }
-            body = body.child(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .flex_wrap()
-                    .child(pressable(
-                        button(
-                            t,
-                            Kind::Primary,
-                            Size::Regular,
-                            None,
-                            if busy { "Asking…" } else { "Pair" },
-                        )
-                        .key("rd-pair-submit"),
-                        !busy && !s.pair_address.text.trim().is_empty(),
-                        |s: &mut Ui| s.pair_runtime(),
-                    ))
-                    .child(pressable(
-                        button(t, Kind::Ghost, Size::Regular, None, "Cancel").key("rd-pair-cancel"),
-                        true,
-                        |s: &mut Ui| s.close_pairing(),
-                    )),
-            );
+            actions = vec![
+                cancel(),
+                pressable(
+                    button(
+                        t,
+                        Kind::Primary,
+                        Size::Regular,
+                        None,
+                        if busy { "Asking…" } else { "Pair" },
+                    )
+                    .key("rd-pair-submit"),
+                    !busy && !s.pair_address.text.trim().is_empty(),
+                    |s: &mut Ui| s.pair_runtime(),
+                ),
+            ];
             "Enter the address of the other Raphie machine’s web workspace.".to_owned()
         }
     };
@@ -510,5 +504,6 @@ fn pair_dialog(s: &Ui, look: &Look, overlays: &mut Vec<El>) {
         .open(true)
         .on_close(|s: &mut Ui| s.close_pairing())
         .child(body)
+        .child(dialog_footer(t, s.narrow(), 6.0, actions))
         .build(&look.kit, overlays);
 }

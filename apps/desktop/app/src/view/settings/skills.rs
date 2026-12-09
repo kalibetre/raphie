@@ -18,7 +18,7 @@ use crate::skills::{SkillEditor, SkillsMode};
 use crate::state::Ui;
 use crate::theme::{Theme, font, mono};
 use crate::view::Look;
-use crate::widgets::{Field, Kind, Size, button, pressable, switch, text_field};
+use crate::widgets::{Field, Kind, Size, button, dialog_footer, pressable, switch, text_field};
 
 pub fn skills(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
@@ -438,60 +438,57 @@ fn editor_page(
             )),
         ));
         if editor.confirm_delete {
-            delete_dialog(name, busy, look, overlays);
+            delete_dialog(name, busy, s.narrow(), look, overlays);
         }
     }
     out
 }
 
-fn delete_dialog(name: &str, busy: bool, look: &Look, overlays: &mut Vec<El>) {
+fn delete_dialog(name: &str, busy: bool, narrow: bool, look: &Look, overlays: &mut Vec<El>) {
     let t = &look.theme;
     let close = |s: &mut Ui| {
         if let Some(editor) = &mut s.skills.editor {
             editor.confirm_delete = false;
         }
     };
-    let body = col()
-        .w_full()
-        .px(16.0)
-        .pb(16.0)
-        .gap(16.0)
-        .child(
-            text("Its folder and every file in it are removed from the workspace.")
-                .font(font(12.5, 400.0))
-                .color(t.muted_foreground)
-                .wrap(),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .justify_end()
-                .child(pressable(
-                    button(t, Kind::Outline, Size::Regular, None, "Cancel")
-                        .key("rd-skill-delete-cancel"),
-                    !busy,
-                    close,
-                ))
-                .child(pressable(
-                    button(
-                        t,
-                        Kind::Destructive,
-                        Size::Regular,
-                        None,
-                        if busy { "Deleting…" } else { "Delete skill" },
-                    )
-                    .key("rd-skill-delete-confirm"),
-                    !busy,
-                    |s: &mut Ui| s.remove_skill(),
-                )),
-        );
+    let body = col().w_full().px(16.0).pb(16.0).gap(16.0).child(
+        text("Its folder and every file in it are removed from the workspace.")
+            .font(font(12.5, 400.0))
+            .color(t.muted_foreground)
+            .wrap(),
+    );
+    let footer = dialog_footer(
+        t,
+        narrow,
+        6.0,
+        vec![
+            pressable(
+                button(t, Kind::Outline, Size::Regular, None, "Cancel")
+                    .key("rd-skill-delete-cancel"),
+                !busy,
+                close,
+            ),
+            pressable(
+                button(
+                    t,
+                    Kind::Destructive,
+                    Size::Regular,
+                    None,
+                    if busy { "Deleting…" } else { "Delete skill" },
+                )
+                .key("rd-skill-delete-confirm"),
+                !busy,
+                |s: &mut Ui| s.remove_skill(),
+            ),
+        ],
+    );
     Dialog::new("rd-skill-delete-dialog", format!("Delete {name}?"))
         .width(440.0)
         .fit()
         .open(true)
         .on_close(close)
         .child(body)
+        .child(footer)
         .build(&look.kit, overlays);
 }
 
@@ -629,8 +626,11 @@ fn import_dialog(s: &Ui, look: &Look, overlays: &mut Vec<El>) {
                 .wrap(),
         );
     }
-    body = body.child(
-        row().w_full().justify_end().child(pressable(
+    let footer = dialog_footer(
+        t,
+        s.narrow(),
+        6.0,
+        vec![pressable(
             button(
                 t,
                 Kind::Primary,
@@ -641,7 +641,7 @@ fn import_dialog(s: &Ui, look: &Look, overlays: &mut Vec<El>) {
             .key("rd-skills-import-confirm"),
             !busy && form.ready(),
             |s: &mut Ui| s.import_skills(),
-        )),
+        )],
     );
     Dialog::new("rd-skills-import-dialog", "Import skills")
         .width(480.0)
@@ -654,6 +654,7 @@ fn import_dialog(s: &Ui, look: &Look, overlays: &mut Vec<El>) {
             }
         })
         .child(body)
+        .child(footer)
         .build(&look.kit, overlays);
 }
 

@@ -83,6 +83,32 @@ pub fn button(t: &Theme, kind: Kind, size: Size, glyph: Option<&'static Icon>, l
 /// Tailwind's `text-sm font-medium` at the web's root size.
 const BUTTON_FONT: rune::TextStyle = rune::TextStyle::new(12.25, 500.0).lh(17.5);
 
+/// A dialog's actions in a band along its bottom, as the web's
+/// `DialogFooter` draws them: a top border, a muted fill and the buttons on
+/// the right, the main one last. In a narrow window they stack full width
+/// with the main one on top. `radius` rounds the band's bottom corners to
+/// the surface it closes.
+pub fn dialog_footer(t: &Theme, narrow: bool, radius: f32, actions: Vec<El>) -> El {
+    let band = if narrow {
+        col()
+            .gap(8.0)
+            .children(actions.into_iter().rev().map(|a| a.w_full()))
+    } else {
+        row().gap(8.0).justify_end().center_y().children(actions)
+    };
+    col()
+        .key("dialog-footer")
+        .w_full()
+        .child(el().w_full().h(1.0).fill(t.border))
+        .child(
+            band.w_full()
+                .px(16.0)
+                .py(14.0)
+                .fill(t.muted.alpha(0.5))
+                .corners([0.0, 0.0, radius, radius]),
+        )
+}
+
 /// A square button showing only an icon; `label` names it for screen readers
 /// and is its tooltip.
 pub fn icon_button(t: &Theme, glyph: &'static Icon, glyph_size: f32, label: &str) -> El {

@@ -21,7 +21,9 @@ use crate::state::Ui;
 use crate::theme::{Theme, font};
 use crate::view::Look;
 use crate::view::handoffs::markdown;
-use crate::widgets::{Field, Kind, Size, button, icon_button, one_line, pressable, text_field};
+use crate::widgets::{
+    Field, Kind, Size, button, dialog_footer, icon_button, one_line, pressable, text_field,
+};
 use crate::work::{CLAMP_HEIGHT, WorkSource, WorkView, group_open, summary};
 
 pub fn work(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El {
@@ -1144,13 +1146,17 @@ fn dialog(s: &Ui, bot: &str, look: &Look, overlays: &mut Vec<El>) {
     if let Some(error) = error {
         body = body.child(error_line(t, &error).key("rd-work-form-error"));
     }
-    body = body.child(
-        row()
-            .w_full()
-            .gap(8.0)
-            .flex_wrap()
-            .center_y()
-            .child(pressable(
+    let footer = dialog_footer(
+        t,
+        s.narrow(),
+        6.0,
+        vec![
+            pressable(
+                button(t, Kind::Outline, Size::Regular, None, "Cancel").key("rd-work-cancel"),
+                !busy,
+                |s: &mut Ui| s.close_work_form(),
+            ),
+            pressable(
                 button(
                     t,
                     Kind::Primary,
@@ -1161,12 +1167,8 @@ fn dialog(s: &Ui, bot: &str, look: &Look, overlays: &mut Vec<El>) {
                 .key("rd-work-save"),
                 !busy && form.is_complete(),
                 |s: &mut Ui| s.save_work_form(),
-            ))
-            .child(pressable(
-                button(t, Kind::Ghost, Size::Regular, None, "Cancel").key("rd-work-cancel"),
-                !busy,
-                |s: &mut Ui| s.close_work_form(),
-            )),
+            ),
+        ],
     );
 
     let description = if editing {
@@ -1183,5 +1185,6 @@ fn dialog(s: &Ui, bot: &str, look: &Look, overlays: &mut Vec<El>) {
         .open(true)
         .on_close(|s: &mut Ui| s.close_work_form())
         .child(body)
+        .child(footer)
         .build(&look.kit, overlays);
 }

@@ -651,6 +651,11 @@
     overflow-y: auto;
     padding: 24px;
   }
+  /* The dialog pads its content; the form inside it doesn't again, so the
+     fields line up with the title and the footer reaches the edges. */
+  .job-dialog .settings-form {
+    padding: 0;
+  }
   .job-date-trigger {
     width: 100%;
     justify-content: flex-start;

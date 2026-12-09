@@ -16,7 +16,7 @@ use super::Look;
 use crate::icons;
 use crate::state::Ui;
 use crate::theme::{font, mono};
-use crate::widgets::{Kind, Size, build_badge, button, icon_button, pressable};
+use crate::widgets::{Kind, Size, build_badge, button, dialog_footer, icon_button, pressable};
 
 /// The element the pill's explanation hangs from.
 const PILL: &str = "rd-runtime-version";
@@ -43,15 +43,9 @@ pub fn gate(s: &Ui, look: &Look) -> El {
         .to_owned();
     let client = s.model.client_version().unwrap_or_default();
     let download = format!("Download {}", shown_version(&runtime));
-    let card = col()
-        .key("rd-update-required")
-        .role("alertdialog")
+    let body = col()
         .w_full()
-        .max_w(440.0)
-        .radius(14.0)
-        .fill(t.card)
-        .border(1.0, t.border)
-        .padding(24.0)
+        .padding(20.0)
         .gap(12.0)
         .child(
             row()
@@ -79,30 +73,39 @@ pub fn gate(s: &Ui, look: &Look) -> El {
             .wrap(),
         )
         .child(
-            row()
-                .gap(8.0)
-                .pt(4.0)
-                .child(
-                    button(t, Kind::Primary, Size::Regular, None, &download)
-                        .key("rd-update-download")
-                        // Opening a browser needs Rune's `Tx`.
-                        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
-                            s.open_link(&release_page(&runtime), tx)
-                        }),
-                )
-                .child(pressable(
-                    button(t, Kind::Outline, Size::Regular, None, "Sign out")
-                        .key("rd-update-sign-out"),
-                    true,
-                    |s: &mut Ui| s.command(Command::SignOut),
-                )),
-        )
-        .child(
             text("Open the new version once it is installed; this one can't talk to that runtime.")
                 .font(font(12.0, 400.0))
                 .color(t.muted_foreground)
                 .wrap(),
         );
+    let footer = dialog_footer(
+        t,
+        s.narrow(),
+        14.0,
+        vec![
+            pressable(
+                button(t, Kind::Outline, Size::Regular, None, "Sign out").key("rd-update-sign-out"),
+                true,
+                |s: &mut Ui| s.command(Command::SignOut),
+            ),
+            button(t, Kind::Primary, Size::Regular, None, &download)
+                .key("rd-update-download")
+                // Opening a browser needs Rune's `Tx`.
+                .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
+                    s.open_link(&release_page(&runtime), tx)
+                }),
+        ],
+    );
+    let card = col()
+        .key("rd-update-required")
+        .role("alertdialog")
+        .w_full()
+        .max_w(440.0)
+        .radius(14.0)
+        .fill(t.card)
+        .border(1.0, t.border)
+        .child(body)
+        .child(footer);
     col()
         .key("rd-update-screen")
         .w_full()
