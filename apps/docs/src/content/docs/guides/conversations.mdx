@@ -327,7 +327,7 @@ When a bot wants to run something that needs your say-so, the turn pauses and an
 
 Each card shows when it expires; an expired request cannot be approved. A decision made in any client or channel settles the same request everywhere.
 
-**Permissions** apply to workspace commands and [MCP tools](/guides/tools/). **Full access** lets both run without asking in this chat and in the bot's background work: its work items and scheduled jobs follow the chat's setting. Tasks other bots hand this one always ask. It does not change sandbox limits, and an MCP server with approvals of its own still asks for them. Switching back to **Ask** stops calls that have not started yet.
+**Permissions** apply to workspace commands and [MCP tools](/guides/tools/). **Full access** lets both run without asking in the chat and in the bot’s background work. Work items and scheduled jobs follow that bot’s chat setting. For a handoff, the receiving bot’s chat sets the mode. Sandbox limits and the MCP server’s own approvals still apply. Switching back to **Ask** stops calls that have yet to start.
 
 :::caution
 An action interrupted by a crash or restart is marked uncertain and is never repeated automatically, because it may already have taken effect. Check the result before asking again.
@@ -337,23 +337,25 @@ An action interrupted by a crash or restart is marked uncertain and is never rep
 
 Open Settings from **Settings** at the bottom of the sidebar. Bot pages are grouped under each bot; app pages apply to every bot. Only the bot you came from starts unfolded; unfold another to see its pages, and choosing one of them folds the rest.
 
-| Page              | Controls                                                       | Guide                                      |
-| ----------------- | -------------------------------------------------------------- | ------------------------------------------ |
-| Profile           | Name, description, colour, personality and its revisions       | [Bots](/guides/bots/)                      |
-| Providers         | This bot's model connections: API keys or subscription sign-in | [Credentials](/operate/credentials/)       |
-| Models            | Compare models and choose the default for a bot's chat         | [First run](/start/first-run/)             |
-| Memory            | Backend, scope, and browsing saved memories                    | [Memory](/guides/memory/)                  |
-| MCP               | Tool servers this bot can use                                  | [Tools](/guides/tools/)                    |
-| Channels          | Telegram and Discord connections, home channel                 | [Telegram](/guides/telegram/)              |
-| Sandbox           | How commands run and their limits                              | [Workspaces](/guides/workspaces/)          |
-| Workspace         | Browse and download the bot's files                            | [Workspaces](/guides/workspaces/)          |
-| Work              | What the bot is keeping track of, open and done                | [Work items](#work-items)                  |
-| Scheduled jobs    | Reminders and recurring prompts, with run history              | [Schedules](/guides/schedules/)            |
-| Activity          | The bot's recent events                                        | [Observability](/operate/observability/)   |
-| Account (app)     | Passkeys, authorized devices and signing out of this browser   | [Authentication](/operate/authentication/) |
-| Appearance (app)  | Light, dark or system theme for this browser; app version      |                                            |
-| Diagnostics (app) | Trace collection switch and recent traces from all bots        | [Observability](/operate/observability/)   |
-| UI plugins (app)  | Turn workspace plugins on or off in this browser               | [UI plugins](#ui-plugins)                  |
+| Page              | Controls                                                       | Guide                                    |
+| ----------------- | -------------------------------------------------------------- | ---------------------------------------- |
+| Profile           | Runtime, identity, personality, instructions and self-updates  | [Bots](/guides/bots/)                    |
+| You               | Name, time zone and what this bot knows about you              | [Owner profile](/guides/bots/#you)       |
+| Providers         | This bot's model connections: API keys or subscription sign-in | [Credentials](/operate/credentials/)     |
+| Models            | Compare models and choose the default for a bot's chat         | [First run](/start/first-run/)           |
+| Memory            | Backend, scope, and browsing saved memories                    | [Memory](/guides/memory/)                |
+| MCP               | Tool servers this bot can use                                  | [Tools](/guides/tools/)                  |
+| Skills            | Instructions the bot reads when a request matches              | [Skills](/guides/skills/)                |
+| Channels          | Telegram, Discord and Slack, plus the home channel             | [Channels](/guides/clients/)             |
+| Sandbox           | How commands run and their limits                              | [Workspaces](/guides/workspaces/)        |
+| Workspace         | Browse and download the bot's files                            | [Workspaces](/guides/workspaces/)        |
+| Work              | Open, deferred and closed work items                           | [Work items](#work-items)                |
+| Scheduled jobs    | Reminders and recurring prompts, with run history              | [Schedules](/guides/schedules/)          |
+| Activity          | The bot's recent events                                        | [Observability](/operate/observability/) |
+| Account (app)     | Sign-in, devices, paired runtimes and handoff links            | [Runtimes](/guides/runtimes/)            |
+| Appearance (app)  | Light, dark or system theme for this browser; app version      |                                          |
+| Diagnostics (app) | Trace collection switch and recent traces from all bots        | [Observability](/operate/observability/) |
+| UI plugins (app)  | Turn workspace plugins on or off in this browser               | [UI plugins](#ui-plugins)                |
 
 Pages with a form block navigation while you have unsaved changes; save or discard first.
 
@@ -367,11 +369,11 @@ Turn plugins on or off under **Settings → UI plugins**. Plugins are not a sand
 
 The browser keeps only conveniences; history lives in the runtime.
 
-| Kept in browser storage                 | Scope                  |
-| --------------------------------------- | ---------------------- |
-| Message drafts and attached-file drafts | Per bot and session    |
-| Theme, sidebar width, favourite models  | This browser, all bots |
-| Last open session, local read markers   | Per bot                |
-| Enabled UI plugins                      | This browser           |
+| Kept in browser storage                    | Scope                  |
+| ------------------------------------------ | ---------------------- |
+| Message drafts and attached-file drafts    | Per bot and session    |
+| Theme, sidebar width, favourite models     | This browser, all bots |
+| Last list of bots from each paired runtime | Per runtime            |
+| Enabled UI plugins                         | This browser           |
 
 Clearing site data loses unsent drafts and these preferences, never conversations.
