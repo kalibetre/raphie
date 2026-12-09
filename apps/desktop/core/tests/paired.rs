@@ -299,8 +299,10 @@ fn a_paired_runtime_signed_in_to_leaves_the_list_and_keeps_its_token() {
     driver.send(Command::Connect {
         origin: other.origin.clone(),
     });
+    // Signing out empties the list too: wait for the engine to send the
+    // list without it, which it saves first.
     driver.until("signed in there, and gone from the list", |m, _| {
-        m.auth == AuthState::SignedIn && listed(m).is_empty()
+        m.auth == AuthState::SignedIn && m.paired_runtimes.as_ref().is_some_and(Vec::is_empty)
     });
     assert!(Settings::load(&path).paired.is_empty());
 
