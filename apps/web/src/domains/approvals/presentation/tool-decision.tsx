@@ -1,9 +1,17 @@
-import { useMutation } from "@tanstack/react-query";
+import { type QueryClient, useMutation } from "@tanstack/react-query";
 import { Check, ShieldCheck, X } from "lucide-react";
 
 import { type Approval } from "../../../infrastructure/http/api-client";
 import { useBackend } from "../../../infrastructure/http/backend-context";
 import { Button } from "../../../shared/ui/button";
+
+/**
+ * The runtime has the decision: the open conversation is read afresh, so a
+ * stream that went quiet cannot leave the approval showing.
+ */
+export function afterDecision(queries: QueryClient) {
+  return queries.invalidateQueries({ queryKey: ["session"] });
+}
 
 export function ToolDecision({ approval }: { approval: Approval }) {
   const { workspace } = useBackend();
@@ -16,6 +24,7 @@ export function ToolDecision({ approval }: { approval: Approval }) {
       api<{ status: string }>(`/api/tool-approvals/${approval.id}`, {
         ...value,
       }),
+    onSuccess: () => afterDecision(workspace.queries),
   });
   const busy = decision.isPending || decision.isSuccess;
   return (
