@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import type { JsonObject } from "@earendil-works/pi-durable";
 
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import { BotHost } from "../src/bootstrap/bot-host.ts";
@@ -305,15 +306,17 @@ test("a bot hands a task to another bot and the result returns to the session it
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
     const recipient = host.runtime(research.id).gateway;
+    // One session for the task, beside the chat it asks the owner in.
     const received = await recipient.chats.state();
-    expect(received.conversations).toHaveLength(1);
-    expect(received.conversations[0].handedOffBy).toEqual({
+    const tasks = received.conversations.filter((c) => !c.chat);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].handedOffBy).toEqual({
       id: chiefId,
       name: expect.any(String),
       // Where "Open" goes back to: the conversation that handed it off.
       sessionId: owner.sessionId,
     });
-    expect(handoff.toSessionId).toBe(received.conversations[0].sessionId);
+    expect(handoff.toSessionId).toBe(tasks[0].sessionId);
     expect(handoff.fromSessionId).toBe(owner.sessionId);
     expect(handoff.requests[0].turnId).toBe(received.turns[0].id);
     expect(handoff.requests[0].outcome).toBe("completed");
@@ -352,7 +355,10 @@ test("a bot hands a task to another bot and the result returns to the session it
       (await recipient.chats.state()).turns.every((t) => t.status === "done"),
     );
     expect(continued.sessionId).toBe(handoff.toSessionId!);
-    expect((await recipient.chats.state()).conversations).toHaveLength(1);
+    // The follow-up continued the task's session; no new one opened.
+    expect(
+      (await recipient.chats.state()).conversations.filter((c) => !c.chat),
+    ).toHaveLength(1);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(
       (await chief.gateway.chats.state()).turns.filter(
@@ -502,7 +508,7 @@ test("the owner sees which bots a bot can hand off to and its handoffs, and canc
     const sessions = (await (
       await call("GET", `/api/bots/${app.research.id}/sessions`)
     ).json()) as { items: { id: string; handedOffBy?: unknown }[] };
-    expect(sessions.items[0]).toMatchObject({
+    expect(sessions.items.find((s) => s.handedOffBy)).toMatchObject({
       id: items[0].toSessionId,
       handedOffBy: { id: app.chiefId },
     });
@@ -604,7 +610,7 @@ test("each task one conversation hands the same bot gets its own session on its 
     const received = await app.host
       .runtime(app.research.id)
       .gateway.chats.state();
-    expect(received.conversations).toHaveLength(2);
+    expect(received.conversations.filter((c) => !c.chat)).toHaveLength(2);
     expect(received.turns.map((turn) => turn.handoff?.id)).toEqual([
       first!.id,
       "second",
@@ -1150,6 +1156,148 @@ test("closing the item while a follow-up waits to go out stops the request still
         await app.host.runtime(app.research.id).gateway.chats.state()
       ).turns.every((t) => t.status !== "pending"),
     ).toBe(true);
+  } finally {
+    release.resolve();
+    await app.close();
+  }
+});
+
+test("a task that waits on the owner in a bot with no chat yet shows in a new chat", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-handoff-first-"));
+  const gateway = await Gateway.open({
+    directory,
+    ...chatModel({
+      tool: { name: "workspace_exec", args: { command: "echo checked" } },
+    }),
+  });
+  const actor = gateway.actors.establish("web");
+  try {
+    // The owner has never written to this bot: its first task comes from
+    // another bot, and needs the owner's approval.
+    expect(
+      (await gateway.chats.state()).conversations.some((c) => c.chat),
+    ).toBe(false);
+    await gateway.sessions.submitHandoff(actor, {
+      eventId: "handoff:h1:1",
+      text: "Run the check.",
+      handoff: { id: "h1", kind: "task", bot: chief, title: "Run the check" },
+    });
+    await until(async () =>
+      (await gateway.toolApprovals.state()).approvals.some(
+        (a) => a.status === "pending",
+      ),
+    );
+    // Clients open the bot on its chat, and find the approval there.
+    const chat = (await gateway.queries.sessions(actor)).items.find(
+      (session) => session.chat,
+    );
+    assert.ok(chat, "the bot has a chat to show the approval in");
+    const [request] = (await gateway.queries.session(actor, chat.id))
+      .background!;
+    expect(request?.title).toBe("Run the check");
+    expect(request?.toolApprovals).toHaveLength(1);
+  } finally {
+    await gateway.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("asked for an update on a running task, the bot can read it and ask the other bot", async () => {
+  const release = Promise.withResolvers<void>();
+  const requests: { role: string; text: string }[][] = [];
+  let prompt = "";
+  let ids = { item: "", handoff: "" };
+  const app = await twoBots(
+    { pauseOn: { text: "Compare Hindsight", until: release.promise } },
+    {
+      requests: (messages) => requests.push(messages),
+      systemPrompt: (text) => {
+        prompt = text;
+      },
+      toolFor: (text): { name: string; args: JsonObject } | undefined =>
+        text.includes("Ask Research to compare")
+          ? {
+              name: "handoff_create",
+              args: {
+                bot: "research",
+                title: "Compare memory backends",
+                brief: "Compare Hindsight and Honcho.",
+              },
+            }
+          : text.includes("Any update")
+            ? { name: "work_read", args: { id: ids.item } }
+            : text.includes("Ask Research how")
+              ? {
+                  name: "handoff_follow_up",
+                  args: { id: ids.handoff, brief: "How is it going?" },
+                }
+              : undefined,
+    },
+  );
+  try {
+    const gateway = app.chief.gateway;
+    const owner = await gateway.sessions.submit(app.actor, {
+      eventId: "owner-1",
+      text: "Ask Research to compare memory backends.",
+    });
+    const sent = async () =>
+      (await gateway.work.state()).items.find(
+        (i) => i.origin?.kind === "handoff-sent",
+      );
+    await until(async () => !!(await sent())?.run?.turnId, 1000);
+    const [handoff] = await app.handoffs.read();
+    ids = { item: (await sent())!.id, handoff: handoff!.id };
+    const idle = () =>
+      until(async () =>
+        (await gateway.chats.state()).turns.every(
+          (t) => t.status !== "pending",
+        ),
+      );
+    await idle();
+    // The instructions say how to answer, and the item says where to look.
+    expect(prompt).toContain(
+      "When the owner asks how a handed-off task is going, read the other bot's session with handoff_read",
+    );
+    expect(prompt).toContain(
+      "A task handed to another of the owner's bots is not linked work",
+    );
+    await gateway.sessions.submit(app.actor, {
+      eventId: "owner-2",
+      sessionId: owner.sessionId,
+      text: "Any update from Research?",
+    });
+    await idle();
+    const read = requests
+      .flat()
+      .find((m) => m.role === "toolResult" && m.text.includes(ids.item));
+    expect(read?.text).toContain(
+      `Handed to Research: read what it has done so far with handoff_read, and ask it something with handoff_follow_up (handoff ${ids.handoff}).`,
+    );
+    // Asked while Research still works on the brief, the question waits
+    // behind it in the task's session, then comes back as a result.
+    await gateway.sessions.submit(app.actor, {
+      eventId: "owner-3",
+      sessionId: owner.sessionId,
+      text: "Ask Research how it is going.",
+    });
+    await until(
+      async () => (await app.handoffs.read())[0]!.requests.length === 2,
+    );
+    release.resolve();
+    await until(
+      async () =>
+        (await app.handoffs.read())[0]?.requests[1]?.outcome === "completed",
+      1000,
+    );
+    const recipient = app.host.runtime(app.research.id).gateway;
+    const task = (await recipient.chats.state()).turns.filter(
+      (t) => t.handoff?.kind === "task",
+    );
+    expect(task.map((t) => t.text)).toEqual([
+      "Compare Hindsight and Honcho.",
+      "How is it going?",
+    ]);
+    expect(new Set(task.map((t) => t.conversationId)).size).toBe(1);
   } finally {
     release.resolve();
     await app.close();

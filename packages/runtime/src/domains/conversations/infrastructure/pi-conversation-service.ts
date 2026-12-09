@@ -823,6 +823,10 @@ export class ChatService implements ConversationCommands {
         if (input.quote && !quote)
           throw new InputError("That message can't be quoted here.", 400);
         if (!conversation) {
+          // Work in the background, such as a handed-off task, asks the
+          // owner in the chat: a bot that has none yet gets it now.
+          if (input.handoff?.kind === "task" || input.work?.kind === "brief")
+            await this.ensureChat(tx);
           const created = await tx.createConversation({
             ownership: { kind: "ownerless" },
           });
@@ -1142,6 +1146,27 @@ export class ChatService implements ConversationCommands {
   }
 
   /** Posts fixed work text and applies any state change in the same commit. */
+  /**
+   * Gives a bot with no chat yet its one chat: where clients open the bot,
+   * and where its background work asks the owner for approvals. Creating it
+   * is a write, so it comes before any other change in its commit.
+   */
+  private async ensureChat(tx: Tx) {
+    const state = await tx.doc(Chats);
+    if (state.conversations.some((c) => c.chat)) return;
+    const created = await tx.createConversation({
+      ownership: { kind: "ownerless" },
+    });
+    state.conversations.push({
+      id: created.id,
+      sessionId: newSessionId(),
+      title: "Chat",
+      createdAt: Date.now(),
+      ...(this.model ? { model: { ...this.model } } : {}),
+      chat: true,
+    });
+  }
+
   async postWorkMessage(
     key: string,
     prepare: (tx: Tx) => WorkPost | undefined | Promise<WorkPost | undefined>,
@@ -1149,21 +1174,7 @@ export class ChatService implements ConversationCommands {
     const requestKey = `work:${key}:post`;
     // A bot with no chat yet gets one first: a write must come before any
     // other change in its commit.
-    await this.app.root.commit(async (tx) => {
-      const state = await tx.doc(Chats);
-      if (state.conversations.some((c) => c.chat)) return;
-      const created = await tx.createConversation({
-        ownership: { kind: "ownerless" },
-      });
-      state.conversations.push({
-        id: created.id,
-        sessionId: newSessionId(),
-        title: "Chat",
-        createdAt: Date.now(),
-        ...(this.model ? { model: { ...this.model } } : {}),
-        chat: true,
-      });
-    }, context);
+    await this.app.root.commit((tx) => this.ensureChat(tx), context);
     const chatId = (await this.state()).conversations.find((c) => c.chat)!.id;
     const conversation = await this.app.harness.conversation(
       chatId as ConversationId,

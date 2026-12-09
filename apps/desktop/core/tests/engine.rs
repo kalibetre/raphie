@@ -441,6 +441,56 @@ fn approvals_handle_fresh_stale_and_unknown_decisions() {
 }
 
 #[test]
+fn a_decision_reads_the_open_conversation_again_when_its_stream_went_quiet() {
+    let host = FakeHost::start();
+    host.with(|h| {
+        h.approvals.insert("a-1".into(), "pending");
+    });
+    let with_approval = |status: &str| {
+        let mut observation: serde_json::Value =
+            serde_json::from_str(&observation_json(&[], None, "approval")).unwrap();
+        observation["toolApprovals"] = serde_json::json!([{
+            "id": "a-1",
+            "server": "T3 Code",
+            "tool": "t3_thread_list",
+            "argumentsJson": "{}",
+            "createdAt": 1,
+            "expiresAt": i64::MAX,
+            "status": status,
+        }]);
+        observation.to_string()
+    };
+    host.fake.observation.send_replace(with_approval("pending"));
+    let (mut driver, _) = signed_in(&host);
+    driver.model.select_session(Some("s-1".into()));
+    driver.send(Command::SelectSession {
+        session_id: Some("s-1".into()),
+    });
+    driver.until("the approval", |m, _| {
+        m.conversation
+            .as_ref()
+            .is_some_and(|c| c.pending_approvals().len() == 1)
+    });
+    // The runtime moves on, but the open stream never says so.
+    host.fake.observation.send_if_modified(|value| {
+        *value = with_approval("approved");
+        false
+    });
+    assert!(driver.model.begin_decide("a-1"));
+    driver.send(Command::Decide {
+        approval_id: "a-1".into(),
+        decision: Decision::Approved,
+        scope: Scope::Once,
+    });
+    driver.until("the card to clear", |m, _| {
+        m.conversation
+            .as_ref()
+            .is_some_and(|c| c.pending_approvals().is_empty())
+    });
+    assert_eq!(host.requests("/api/sessions/s-1/events").len(), 2);
+}
+
+#[test]
 fn signing_in_learns_who_the_administrator_is() {
     let host = FakeHost::start();
     let (mut driver, _) = signed_in(&host);

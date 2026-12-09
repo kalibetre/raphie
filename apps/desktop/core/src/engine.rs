@@ -697,6 +697,11 @@ enum Input {
     BotDeleted {
         bot_id: String,
     },
+    /// A decision was recorded: read the open conversation `session_id`
+    /// afresh, in case its stream stopped carrying changes.
+    Resync {
+        session_id: String,
+    },
     /// A request came back 401: the token is no longer valid.
     Expired,
     /// The runtime answers again after signing in found it out of reach:
@@ -842,6 +847,11 @@ impl Engine {
                     {
                         self.open_session(Some(session_id.clone()));
                         self.emit.emit(Event::SessionCreated { bot_id, session_id });
+                    }
+                }
+                Input::Resync { session_id } => {
+                    if self.session_id.as_deref() == Some(session_id.as_str()) {
+                        self.open_session(Some(session_id));
                     }
                 }
                 Input::BotDeleted { bot_id } => {
@@ -2059,6 +2069,7 @@ impl Engine {
         };
         let emit = self.emit.clone();
         let inbox = self.inbox.clone();
+        let open = self.session_id.clone();
         tokio::spawn(async move {
             let outcome = match api.decide(&bot_id, &approval_id, decision, scope).await {
                 Ok(status) => decision_outcome(decision, status),
@@ -2069,6 +2080,13 @@ impl Engine {
                 }
                 Err(error) => DecisionOutcome::Failed(error.to_string()),
             };
+            // The runtime has the decision: a conversation whose stream went
+            // quiet would keep the card up, and approving again changes
+            // nothing, so it is read afresh.
+            if let (Some(session_id), false) = (open, matches!(outcome, DecisionOutcome::Failed(_)))
+            {
+                let _ = inbox.send(Input::Resync { session_id });
+            }
             emit.emit(Event::Decided {
                 approval_id,
                 outcome,

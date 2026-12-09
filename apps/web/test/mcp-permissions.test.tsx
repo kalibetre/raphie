@@ -3,7 +3,10 @@ import { expect, test } from "bun:test";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { ToolDecision } from "../src/domains/approvals/presentation/tool-decision";
+import {
+  afterDecision,
+  ToolDecision,
+} from "../src/domains/approvals/presentation/tool-decision";
 import { McpPermissions } from "../src/domains/conversations/presentation/mcp-permissions";
 import type { Approval } from "../src/infrastructure/http/api-client";
 import { BackendContext } from "../src/infrastructure/http/backend-context";
@@ -441,6 +444,23 @@ test("draft selector switches both modes locally without submitting a session up
       content?.unmount();
       root?.unmount();
     });
+    workspace.dispose();
+  }
+});
+
+test("a decision reads the open conversation again", async () => {
+  const workspace = new BackendWorkspace("http://127.0.0.1:4317");
+  try {
+    workspace.queries.setQueryData(["session", "s-1"], { turns: [] });
+    workspace.queries.setQueryData(["sessions"], { pages: [] });
+    await afterDecision(workspace.queries);
+    expect(
+      workspace.queries.getQueryState(["session", "s-1"])?.isInvalidated,
+    ).toBe(true);
+    expect(workspace.queries.getQueryState(["sessions"])?.isInvalidated).toBe(
+      false,
+    );
+  } finally {
     workspace.dispose();
   }
 });
