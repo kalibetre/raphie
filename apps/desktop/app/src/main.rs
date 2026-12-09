@@ -31,9 +31,15 @@ fn main() {
         traffic_lights: Some((13.0, 15.0)),
         drag_regions: true,
     };
-    let app = rune::App::new(raphie_desktop::spec())
+    let mut app = rune::App::new(raphie_desktop::spec())
         .chrome(chrome)
         .standard_menus();
+    // On a Mac, closing the window hides it, as other Mac apps do: Raphie
+    // keeps running and the Dock icon brings it back as it was. ⌘Q quits.
+    // Elsewhere, closing the window quits.
+    if cfg!(target_os = "macos") {
+        app = app.keep_running();
+    }
     // A click on a system notification reaches the window through this.
     raphie_desktop::notify::connect(app.handle());
     app.run();
