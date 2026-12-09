@@ -36,20 +36,42 @@ export function waitingOnOwner(sessions: SessionSummary[]) {
   };
 }
 
+/** What one teammate waits on the owner for, after its name. */
+export function waitingReason({
+  questions,
+  approvals,
+}: {
+  questions: number;
+  approvals: number;
+}) {
+  if (!approvals)
+    return questions > 1 ? `has ${questions} questions` : "has a question";
+  if (!questions)
+    return approvals > 1 ? `needs ${approvals} OKs` : "needs your OK";
+  return `needs you for ${questions + approvals} things`;
+}
+
 /** The sidebar's line for what one teammate waits on the owner for. */
 export function waitingLine(
   name: string,
-  { questions, approvals }: { questions: number; approvals: number },
+  counts: { questions: number; approvals: number },
 ) {
-  if (!approvals)
-    return questions > 1
-      ? `${name} has ${questions} questions`
-      : `${name} has a question`;
-  if (!questions)
-    return approvals > 1
-      ? `${name} needs ${approvals} OKs`
-      : `${name} needs your OK`;
-  return `${name} needs you for ${questions + approvals} things`;
+  return `${name} ${waitingReason(counts)}`;
+}
+
+/**
+ * The teammates other than the open one that need the owner, for the
+ * header's pill: those waiting on them first, then those with unread
+ * replies. `attention` when any of them waits.
+ */
+export function othersNeedingYou<T extends { key: string; state: Presence }>(
+  teammates: T[],
+  current: string,
+) {
+  const others = teammates.filter((t) => t.key !== current);
+  const waiting = others.filter((t) => t.state === "needs-you");
+  const replied = others.filter((t) => t.state === "replied");
+  return { items: [...waiting, ...replied], attention: waiting.length > 0 };
 }
 
 /** What a teammate is doing, from its open conversations. */

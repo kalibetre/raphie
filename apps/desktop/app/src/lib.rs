@@ -91,7 +91,10 @@ fn on_key(ui: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if ui.narrow() {
             match ui.screen {
                 state::Screen::Settings(_) => ui.settings_nav_home = !ui.settings_nav_home,
-                state::Screen::Workspace => ui.narrow_home = !ui.narrow_home,
+                state::Screen::Workspace => {
+                    ui.narrow_home = !ui.narrow_home;
+                    ui.switcher_open = false;
+                }
             }
         } else {
             ui.roster_open = !ui.roster_open;

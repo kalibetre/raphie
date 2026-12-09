@@ -382,14 +382,45 @@ fn a_narrow_window_shows_one_column_at_a_time() {
         assert!((roster[2] - PHONE.0).abs() < 0.5, "{roster:?}");
         assert!(rt.find("rd-main").is_none() && rt.find("rd-roster-resize").is_none());
 
-        // Choosing a teammate opens its chat in the roster's place, with a
-        // way back.
+        // Choosing a teammate opens its chat in the roster's place; its
+        // name opens the list of bots, which leads back to them all.
         click(&mut rt, &format!("rd-bot-{FIRST_BOT}"));
         assert!(!rt.state.narrow_home);
         assert!(rt.find("rd-roster").is_none() && rt.find("rd-main").is_some());
-        click(&mut rt, "rd-back-home");
+        click(&mut rt, "rd-switcher");
+        click(&mut rt, "rd-switcher-all");
         assert!(rt.find("rd-roster").is_some() && rt.find("rd-main").is_none());
     }
+}
+
+#[test]
+fn a_narrow_header_switches_bots_and_shows_who_needs_you() {
+    const PHONE: (f32, f32) = (390.0, 780.0);
+    for dark in [false, true] {
+        let mut rt = render_sized(scenes::bot_switcher, dark, PHONE);
+        assert!(rt.find("rd-back-home").is_none(), "no way back: a switcher");
+        // Research waits on the owner, so the pill names it.
+        assert_eq!(
+            element(&rt, "rd-needs-you").label.as_deref(),
+            Some("Research needs you")
+        );
+        assert!(rt.find("rd-switcher-list").is_none());
+        click(&mut rt, "rd-needs-you");
+        assert!(rt.find("rd-switcher-list").is_some());
+        assert_eq!(
+            element(&rt, "rd-switch-b-research").label.as_deref(),
+            Some("Research, Needs your OK · Send the weekly digest")
+        );
+        // Choosing it opens the conversation that waits, and closes the list.
+        click(&mut rt, "rd-switch-b-research");
+        assert!(!rt.state.switcher_open);
+        assert_eq!(rt.state.model.bot_id.as_deref(), Some("b-research"));
+        assert!(rt.find("rd-switcher-list").is_none());
+    }
+    // A wide window keeps its sidebar toggle and no pill.
+    let rt = render_sized(scenes::bot_switcher, false, (1280.0, 800.0));
+    assert!(rt.find("rd-toggle-roster").is_some());
+    assert!(rt.find("rd-switcher").is_none() && rt.find("rd-needs-you").is_none());
 }
 
 #[test]

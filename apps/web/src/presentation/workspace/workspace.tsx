@@ -412,31 +412,34 @@ export function Workspace({
     bot,
     runtime,
   ]);
+  const teammates = {
+    team: inbox.team,
+    runtime: workspace.runtime,
+    botId: workspace.botId,
+    sessions: (place: string, id: string) =>
+      inbox.byMember.get(teamKey(place, id)) ?? [],
+    unread: inbox.unread,
+    needsSetup,
+    onOpen: (botId: string, id: string, place: string) =>
+      void navigate({
+        to: "/sessions/$sessionId",
+        params: { sessionId: id },
+        search: { bot: botId, runtime: place || undefined },
+      }),
+    onSelect: (id: string, place: string) => {
+      // Choosing a teammate opens its chat.
+      setComposing(mobile);
+      void navigate({
+        to: "/",
+        search: { bot: id, runtime: place || undefined },
+      });
+    },
+  };
   const roster = (
     <BotSidebar
-      team={inbox.team}
-      runtime={workspace.runtime}
-      botId={workspace.botId}
-      sessions={(place, id) => inbox.byMember.get(teamKey(place, id)) ?? []}
-      unread={inbox.unread}
+      {...teammates}
       connected={connected}
       onRetry={inbox.retryTeam}
-      needsSetup={needsSetup}
-      onOpen={(botId, id, place) =>
-        void navigate({
-          to: "/sessions/$sessionId",
-          params: { sessionId: id },
-          search: { bot: botId, runtime: place || undefined },
-        })
-      }
-      onSelect={(id, place) => {
-        // Choosing a teammate opens its chat.
-        setComposing(mobile);
-        void navigate({
-          to: "/",
-          search: { bot: id, runtime: place || undefined },
-        });
-      }}
       onSettings={() => {
         openSettings("bot");
       }}
@@ -555,11 +558,18 @@ export function Workspace({
                     botProfile?.description ?? "Your personal assistant"
                   }
                   onBack={view ? () => select(conversationId) : undefined}
-                  onList={
+                  switcher={
                     mobile && !view
-                      ? () => {
-                          setComposing(false);
-                          void navigate({ to: "/", search: { bot, runtime } });
+                      ? {
+                          ...teammates,
+                          onAll: () => {
+                            setComposing(false);
+                            void navigate({
+                              to: "/",
+                              search: { bot, runtime },
+                            });
+                          },
+                          onBotSettings: () => openSettings("bot"),
                         }
                       : undefined
                   }

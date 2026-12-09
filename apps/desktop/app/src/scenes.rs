@@ -58,6 +58,8 @@ pub const SCENES: &[Scene] = &[
     ("team-paired", team_paired),
     ("unread", unread),
     ("inbox", inbox),
+    ("bot-switcher", bot_switcher),
+    ("bot-switcher-open", bot_switcher_open),
     ("inbox-empty", inbox_empty),
     ("conversation", conversation),
     ("conversation-quote", conversation_quote),
@@ -2591,6 +2593,28 @@ pub fn inbox(ui: &mut Ui) {
         },
     });
     ui.inbox_open = true;
+}
+
+/// A narrow window's chat while Research waits on the owner: the pill
+/// beside the bell shows it.
+pub fn bot_switcher(ui: &mut Ui) {
+    conversation(ui);
+    ui.narrow_home = false;
+    let waiting: SessionSummary = from_json(json!({
+        "id": "r-1", "title": "Send the weekly digest", "origin": "web",
+        "lastAt": now_ms() - 60_000, "working": false, "failed": false, "waiting": true,
+        "pending": 1, "preview": "", "turnCount": 2,
+    }));
+    ui.model.apply(Event::InboxSessions {
+        bot_id: "b-research".into(),
+        sessions: vec![waiting],
+    });
+}
+
+/// The same, with the header's list of bots open.
+pub fn bot_switcher_open(ui: &mut Ui) {
+    bot_switcher(ui);
+    ui.switcher_open = true;
 }
 
 /// The inbox with nothing in it.
