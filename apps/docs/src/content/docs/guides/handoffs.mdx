@@ -9,7 +9,7 @@ import { Sequence } from "~/components/diagram";
 
 Any bot can hand a task to any other of your bots. The other bot takes it as a work item and works on it in the background; its reply is posted in its chat with you and comes back to the conversation the task came from as a new turn. The first bot then tells you what came back.
 
-There is nothing to turn on: once you have a second bot, every bot is offered the handoff tools. To hand tasks to a bot on another of your machines, turn on a [handoff link](#hand-off-to-another-runtime) first.
+Bots on the same runtime can hand work to each other as soon as you add a second bot. To hand tasks to a bot on another of your machines, turn on a [handoff link](#hand-off-to-another-runtime) first.
 
 A bot is told each other bot's description, whether it can [search the web](/guides/web-search/) and its connected MCP tools, so it hands work only to a bot that can do it. When no bot can do a task, the bot says what is missing instead of handing it off. Give each bot a description that says what it is for.
 
@@ -40,9 +40,9 @@ You follow a task from the conversation you started it in:
 | When the result is back | A card in place of your message, with **Show report** for the other bot's reply as written, followed by the first bot's own summary.                                       |
 | In the other bot's chat | Its reply, posted as its message under a tab naming the task, the bot that sent it and the brief's start, with **Done**, **Failed** or **Cancelled**.                      |
 
-If you last wrote in that conversation from Telegram or Discord, the first bot's reply about the result is sent to that chat too, headed "Research finished:" and the task title. Once you carry on in the web workspace or the desktop app, results stay there. The other bot's report itself is not sent, only the first bot's reply.
+If you last wrote in that conversation from Telegram, Discord or Slack, the first bot's reply about the result is sent to that chat too, headed "Research finished:" and the task title. Once you carry on in the web workspace or the desktop app, results stay there. The other bot's report itself is not sent, only the first bot's reply.
 
-When the other bot needs an approval, **Review** opens its chat, where the approval waits like any from its background work.
+When the other bot needs an approval, choose **Review** to open its chat. The approval appears above its composer under the work item’s title. For a bot on another runtime, open it from a client paired with that runtime.
 
 On the other bot's side each task is a work item that runs in the background, in a session of its own that you never open. A follow-up on a task continues there, and its reply is posted to the chat too; a new task starts a fresh one, so each brief has to stand on its own.
 
@@ -54,7 +54,7 @@ The bot that receives a task keeps a work item for it too, marked as **a task fr
 
 ## What the other bot may do
 
-A handed-off task does not carry your authority. The other bot receives the brief as a request from a named bot, not as your words.
+A handed-off task does not carry your authority. The receiving bot knows which bot sent the brief and uses its own chat’s permission mode.
 
 | Rule                     | Effect                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -100,16 +100,16 @@ Each runtime lists the runtimes that can hand its bots tasks under **Handoffs be
 
 ## Limits
 
-| Limit                                         | Value                                                                               |
-| --------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Open tasks from one bot to another            | 3                                                                                   |
-| Running tasks from another runtime in one bot | 10                                                                                  |
-| Brief                                         | 4,000 characters                                                                    |
-| Task title                                    | 80 characters                                                                       |
-| Result                                        | 32,000 characters                                                                   |
-| Where results appear                          | The web workspace and the desktop app, and the chat you last wrote from (see below) |
-| Tasks handed on from a handed-off task        | None                                                                                |
-| Waiting for another runtime                   | No limit; cancel the task to stop                                                   |
+| Limit                                         | Value                                        |
+| --------------------------------------------- | -------------------------------------------- |
+| Open tasks from one bot to another            | 3                                            |
+| Running tasks from another runtime in one bot | 10                                           |
+| Brief                                         | 4,000 characters                             |
+| Task title                                    | 80 characters                                |
+| Result                                        | 32,000 characters                            |
+| Where results appear                          | [The originating bot’s chat](#follow-a-task) |
+| Tasks handed on from a handed-off task        | None                                         |
+| Waiting for another runtime                   | No limit; cancel the task to stop            |
 
 ## Related
 

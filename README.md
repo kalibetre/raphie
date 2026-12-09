@@ -5,7 +5,7 @@
 <h1 align="center">Raphie</h1>
 
 <p align="center"><strong>Your assistant. Your space.</strong><br>
-A personal AI assistant you run yourself, with a place for every conversation, bot, and idea.</p>
+A personal AI assistant you run yourself, with bots that keep their own chats, memory and workspace.</p>
 
 <p align="center">Linux &amp; macOS (Apple Silicon) · Self-hosted · No Bun required</p>
 
@@ -35,15 +35,15 @@ With Raphie running, create your administrator in a second terminal:
 raphie auth setup
 ```
 
-Open **http://127.0.0.1:24320** (or the port the installer printed), sign in, and connect a model provider in Settings. On a Mac with Apple Silicon, you can also use the [Raphie Mac app](https://raphie-docs.kalibetre.dev/guides/desktop/). See [installation and service setup](https://raphie-docs.kalibetre.dev/start/installation/) for background service requirements, remote access and troubleshooting.
+Open **http://127.0.0.1:24320** (or the port the installer printed), sign in, meet your first bot and connect a model provider. On a Mac with Apple Silicon, you can also use the [Raphie Mac app](https://raphie-docs.kalibetre.dev/guides/desktop/). See [installation and service setup](https://raphie-docs.kalibetre.dev/start/installation/) for background service requirements, remote access and troubleshooting.
 
 ## A little more room to think
 
 - **Make it yours.** Create bots with their own personality, model settings and memory.
-- **Keep the thread.** Return to conversations and see activity as work progresses.
+- **Keep the thread.** Pick up your chat and follow work items as they progress.
 - **Stay in control.** Review tool requests and connect the services you choose.
 
-Raphie can also connect bots to Telegram, Discord, Slack and MCP tools, and run scheduled prompts. Bots share a runtime; their separate configuration does not provide isolation from the host owner.
+Raphie can also connect bots to Telegram, Discord, Slack and MCP tools, and run scheduled prompts. You can pair the web workspace or Mac app with [several runtimes](https://raphie-docs.kalibetre.dev/guides/runtimes/). Each bot keeps its data on the machine where it runs.
 
 ## Need a hand?
 

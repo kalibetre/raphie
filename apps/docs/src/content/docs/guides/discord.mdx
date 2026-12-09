@@ -1,0 +1,44 @@
+---
+title: Discord
+description: Connect a Discord application to a bot and use it in direct messages or server channels.
+sidebar:
+  order: 9
+---
+
+import { Steps } from "@astrojs/starlight/components";
+
+Connect a Discord application under your bot's **Channels** settings. Raphie listens over Discord's Gateway, so you can keep the runtime on a private network. Only Discord user IDs you allow can send prompts.
+
+## Set up
+
+<Steps>
+
+1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications). On its **Bot** page, obtain the bot token and enable **Message Content Intent**. Leave the interaction endpoint URL blank so Discord sends interactions over the Gateway.
+2. Install the app in a server you manage. Under **Installation**, use **Guild Install** with the `bot` and `applications.commands` scopes. In the channel you use, give the bot permission to view the channel and send messages. Allow attachments if you want it to send files. See [Discord's bot setup guide](https://docs.discord.com/developers/quick-start/getting-started) for creating and installing the app.
+3. Turn on **Developer Mode** in Discord and copy your user ID. To restrict Raphie to one channel, also copy that channel's ID. See [Discord's guide to finding IDs](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID).
+4. In the web workspace or desktop app, open **Settings → your bot → Channels**. Choose **Connect** under **Discord**, paste the **Bot token**, and add yourself under **Allowed Discord user IDs**. With no user IDs, nobody can message the bot.
+5. Fill in **Channel ID (optional)** to restrict access to that channel and its threads. Leave it blank to allow direct messages and server chats where Discord delivers messages to the bot. Choose **Save and connect**, then send a test message.
+
+</Steps>
+
+Each runtime accepts one Raphie bot per Discord application. **Manage** lets you change the allowlist or channel ID. Leave the token blank to keep the saved one, or choose **Remove Discord** to disconnect the application.
+
+## Chats, approvals and files
+
+A direct message joins your bot's [chat](/guides/conversations/), shared with the web workspace and desktop app. A server channel or thread has its own chat. Members who can read it can see what the bot posts there, and the bot uses the same memory and tools across its chats.
+
+| To                        | Do this                                                                                                                                                                                   |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ask in a direct message   | Send a text message to the Discord bot.                                                                                                                                                   |
+| Ask in a server           | Mention the bot in a channel or thread it can access.                                                                                                                                     |
+| Decide on an action       | Use the approval buttons in the originating chat. Raphie checks that the Discord user who started the turn makes the decision. You can also decide from the web workspace or desktop app. |
+| Answer a question         | Choose one of the offered answers in the originating direct message. In group chats the bot asks in its reply.                                                                            |
+| Receive scheduled updates | Run `/home` in that direct message, channel or thread. See [scheduled jobs](/guides/schedules/#send-results-to-a-home-channel).                                                           |
+
+Discord receives finished replies as Markdown, split into chunks of up to 1,900 characters. [UI blocks](/guides/conversations/#ui-blocks) arrive as text and links. Ordinary prompts use text, and the bot can send files and images with its reply.
+
+## When the bot does not answer
+
+- Check that Raphie is running and that the Discord connection is shown as **Connected** under **Channels**. If Discord rejected the connection, check the token and **Message Content Intent**, then save the settings again.
+- If the connection is up, check your numeric user ID, the optional channel restriction and the bot's permissions in that channel. In a server, start by mentioning the bot.
+- If the runtime says the Discord application is already in use, remove the connection from the other Raphie bot or connect a different Discord application.

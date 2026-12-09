@@ -1,6 +1,6 @@
 ---
 title: First run
-description: Create the administrator, sign in, meet your first bot, connect a model provider and start your first conversation.
+description: Create the administrator, sign in, meet your first bot, connect a model provider and send your first message.
 sidebar:
   order: 3
 ---
@@ -52,7 +52,7 @@ A new Raphie has no account and no model. You create the single administrator fr
 
 6. **Pick a default model.** Open **Models**, find a model from your new connection and choose **Set as default**. A bot's chat starts with it; a chat that has begun keeps its model until you change it in the composer.
 
-7. **Start the chat.** Once the bot can reply, it opens on its empty desk: choose one of the things to ask, or type in the composer, and send. You can switch the chat's model from the composer.
+7. **Start the chat.** Once the bot can reply, its chat shows suggested prompts. Choose one or type your own message in the composer. You can switch the chat's model from the composer.
 
 </Steps>
 
@@ -70,7 +70,7 @@ On a Mac, the desktop app is an alternative to the browser for everyday use. Set
 
 </Steps>
 
-Conversations, approvals and settings are the same in both; a reply read in one counts as read in the other.
+Both clients share chats, approvals and settings. A reply read in one counts as read in the other.
 
 :::tip[Forgot the password?]
 Run `raphie auth recover` on the server (`sudo raphie auth recover` on the system service). It sets a new password, signs out every browser and device, and removes all passkeys. See [authentication](/operate/authentication/).
@@ -80,11 +80,12 @@ Run `raphie auth recover` on the server (`sudo raphie auth recover` on the syste
 
 | To                                                 | Read                                                 |
 | -------------------------------------------------- | ---------------------------------------------------- |
-| Learn the workspace: sessions, approvals, settings | [Conversations](/guides/conversations/)              |
+| Find your chat, approvals and settings             | [Chat](/guides/conversations/)                       |
 | Learn what the desktop app can do                  | [Desktop app](/guides/desktop/)                      |
 | Give a bot its own identity, or create another bot | [Bots](/guides/bots/)                                |
-| Let a bot remember things across conversations     | [Memory](/guides/memory/)                            |
+| Let a bot remember things across sessions          | [Memory](/guides/memory/)                            |
 | Connect tools                                      | [Tools](/guides/tools/)                              |
 | Talk to Raphie from your phone                     | [Telegram](/guides/telegram/)                        |
+| Open bots on several machines from one client      | [Several runtimes](/guides/runtimes/)                |
 | Reach Raphie from another device                   | [Remote access](/operate/remote-access/)             |
 | Keep your data safe                                | [Backup and recovery](/operate/backup-and-recovery/) |

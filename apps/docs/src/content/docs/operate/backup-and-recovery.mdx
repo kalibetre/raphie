@@ -7,7 +7,7 @@ sidebar:
 
 import { FileTree, Steps, TabItem, Tabs } from "@astrojs/starlight/components";
 
-Everything Raphie knows lives in one **data directory**: sessions, bots, memory, workspaces, settings and the administrator account. Back up that directory while Raphie is stopped, and keep the **credential master key** safe separately, because saved provider keys cannot be decrypted without it.
+Each runtime keeps its bots, sessions, memory, workspaces, settings and administrator account in its own **data directory**. Stop the runtime before copying its data directory. Back up the **credential master key** separately so the runtime can decrypt saved credentials after a restore. If you use [several runtimes](/guides/runtimes/), repeat this on each machine.
 
 ## Where data lives
 
@@ -57,7 +57,7 @@ Close any open [handoff](/guides/handoffs/) between that bot and another before 
 
 | Item                  | Where                                      | Without it                                                                                                                             |
 | --------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Data directory        | See above                                  | Everything is lost.                                                                                                                    |
+| Data directory        | See above                                  | The runtime’s bots, settings, and account data are lost.                                                                               |
 | Credential master key | Depends on the credential store (below)    | Provider, memory, MCP and channel settings cannot be decrypted, and the runtime will not start with that data. The files stay on disk. |
 | System configuration  | `/etc/raphie/raphie.conf` (system service) | You re-enter the port, origins and data path.                                                                                          |
 

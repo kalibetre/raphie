@@ -9,7 +9,7 @@ import { FileTree } from "@astrojs/starlight/components";
 
 import { Arrow, Box, Flow, Row } from "~/components/diagram";
 
-All of Raphie's state lives in one data directory, owned by exactly one runtime at a time. It holds SQLite databases and plain files only; there is no external database, broker or cache. Durable state (what the agent did) and telemetry (how the process performed) are stored separately, and nothing durable depends on telemetry.
+Each runtime keeps its state in its own data directory and holds an exclusive lock while it runs. It holds SQLite databases and plain files only; there is no external database, broker or cache. Durable state (what the agent did) and telemetry (how the process performed) are stored separately, and nothing durable depends on telemetry.
 
 ## One data directory, one owner
 

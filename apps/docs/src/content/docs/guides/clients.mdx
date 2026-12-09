@@ -1,47 +1,50 @@
 ---
 title: Clients compared
-description: Which of the web workspace, the desktop app and Telegram can do what, and why managing access stays in the browser.
+description: Compare the web workspace, desktop app and messaging channels, including how clients handle runtime updates.
 sidebar:
   order: 11
 ---
 
-The web workspace can do everything. The [desktop app](/guides/desktop/) for Apple Silicon Macs, installed from each release's disk image, can do almost everything natively, and hands the few access-management steps to your browser. Telegram is for talking to a bot on the go: text conversations and approvals, with setup done elsewhere.
+The web workspace can do everything. The [desktop app](/guides/desktop/) for Apple Silicon Macs, installed from each release's disk image, can do almost everything natively, and hands the few access-management steps to your browser. Telegram, Discord and Slack let you send messages and decide on tool requests from your messaging app.
 
-Each reaches a runtime as the same owner, so a session, approval or memory looks the same whichever you use.
+The web workspace, desktop app and your private messaging channels share your chat with each bot. Group chats have their own history.
 
 ## Conversations
 
-| Capability                                          | Web workspace                    | Desktop                                | Telegram                                                         |
-| --------------------------------------------------- | -------------------------------- | -------------------------------------- | ---------------------------------------------------------------- |
-| Talk to any bot in its chat                         | Yes                              | Yes                                    | A private chat is the bot's chat; each group has its own session |
-| Streamed replies, tool steps, time, tokens and cost | Yes                              | Yes                                    | Final replies only                                               |
-| Queue, steer or stop a turn                         | Yes                              | Yes                                    | Messages wait their turn; no steer or stop                       |
-| Approve or reject tool requests                     | Yes                              | Yes                                    | Private chats only; group approvals go to web or desktop         |
-| Approve a command for the whole session             | Yes                              | Yes                                    | No                                                               |
-| Attachments                                         | Yes                              | Yes                                    | No, text only                                                    |
-| Files and images from the bot                       | Yes, images in the reply         | Yes, images in the reply               | Yes, images as photos                                            |
-| Choose a session's model                            | Yes                              | Yes                                    | No                                                               |
-| Permissions (Ask or Full access)                    | Yes                              | Yes                                    | No                                                               |
-| Unread markers                                      | Yes                              | Yes                                    | Not applicable                                                   |
-| Notifications                                       | In the app                       | In the app and as system notifications | Telegram's own                                                   |
-| Scheduled job updates                               | Yes                              | Yes                                    | In the [home channel](/guides/schedules/)                        |
-| [Handoffs](/guides/handoffs/) to other bots         | Yes, with cards and `@` mentions | Yes, with cards and `@` mentions       | Ask in words; the reply about the result comes back to the chat  |
+| Capability                                          | Web workspace                    | Desktop                                | Telegram                                                                  |
+| --------------------------------------------------- | -------------------------------- | -------------------------------------- | ------------------------------------------------------------------------- |
+| Talk to any bot in its chat                         | Yes                              | Yes                                    | A private chat joins your chat with the bot. Each group has its own chat. |
+| Streamed replies, tool steps, time, tokens and cost | Yes                              | Yes                                    | Final replies only                                                        |
+| Queue, steer or stop a turn                         | Yes                              | Yes                                    | Messages wait their turn; no steer or stop                                |
+| Approve or reject tool requests                     | Yes                              | Yes                                    | Private chats only; group approvals go to web or desktop                  |
+| Approve a command for the whole session             | Yes                              | Yes                                    | No                                                                        |
+| Attachments                                         | Yes                              | Yes                                    | No, text only                                                             |
+| Files and images from the bot                       | Yes, images in the reply         | Yes, images in the reply               | Yes, images as photos                                                     |
+| Choose the chat’s model                             | Yes                              | Yes                                    | No                                                                        |
+| Permissions (Ask or Full access)                    | Yes                              | Yes                                    | No                                                                        |
+| UI blocks                                           | Drawn in the reply               | Drawn in the reply                     | Text and links                                                            |
+| Answer a bot’s question                             | Buttons or your own words        | Buttons or your own words              | Buttons in private chats                                                  |
+| Unread markers                                      | Yes                              | Yes                                    | Not applicable                                                            |
+| Notifications                                       | In the app                       | In the app and as system notifications | Telegram's own                                                            |
+| Scheduled job updates                               | Yes                              | Yes                                    | In the [home channel](/guides/schedules/)                                 |
+| [Handoffs](/guides/handoffs/) to other bots         | Yes, with cards and `@` mentions | Yes, with cards and `@` mentions       | Ask in words; the reply about the result comes back to the chat           |
 
 Read state is shared through the runtime: whatever any client has read counts as read everywhere.
 
 ## Bot settings
 
-| Page                                     | Web workspace | Desktop                        | Telegram |
-| ---------------------------------------- | ------------- | ------------------------------ | -------- |
-| Profile, personality and revisions       | Yes           | Yes                            | No       |
-| Create or delete a bot                   | Yes           | Yes                            | No       |
-| Providers and models                     | Yes           | Yes, sign-in opens the browser | No       |
-| Memory settings; browse, correct, forget | Yes           | Yes                            | No       |
-| MCP tools                                | Yes           | Yes, OAuth opens the browser   | No       |
-| Channels                                 | Yes           | Yes                            | No       |
-| Sandbox and workspace files              | Yes           | Yes                            | No       |
-| Scheduled jobs and run history           | Yes           | Yes                            | No       |
-| Activity and Diagnostics                 | Yes           | Yes                            | No       |
+| Page                                     | Web workspace | Desktop                        | Telegram                         |
+| ---------------------------------------- | ------------- | ------------------------------ | -------------------------------- |
+| Profile, personality and revisions       | Yes           | Yes                            | No                               |
+| Create or delete a bot                   | Yes           | Yes                            | No                               |
+| Providers and models                     | Yes           | Yes, sign-in opens the browser | No                               |
+| Memory settings; browse, correct, forget | Yes           | Yes                            | No                               |
+| MCP tools                                | Yes           | Yes, OAuth opens the browser   | No                               |
+| Channels                                 | Yes           | Yes                            | No                               |
+| Sandbox and workspace files              | Yes           | Yes                            | No                               |
+| Work and work-item reminders             | Yes           | Yes                            | Manage by asking in private chat |
+| Scheduled jobs and run history           | Yes           | Yes                            | No                               |
+| Activity and Diagnostics                 | Yes           | Yes                            | No                               |
 
 ## Access and the app
 
@@ -61,7 +64,17 @@ A client can also be paired with your other runtimes, so their bots join its sid
 
 Recovering a lost admin password is not done from any client: run `raphie auth recover` on the Raphie machine. See [authentication](/operate/authentication/).
 
-Discord and [Slack](/guides/slack/) behave like Telegram here: text conversations and approvals, configured under **Channels**.
+## Messaging channels
+
+Set up each connection under the bot’s **Channels** settings. A private chat joins the bot’s chat with you. A group or server channel has its own chat.
+
+| Channel                       | Who can message the bot                                        | Where tool approvals can be decided                                                                   |
+| ----------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| [Telegram](/guides/telegram/) | An account you pair with a one-time code                       | In the originating private chat, or from the web workspace or desktop app                             |
+| [Discord](/guides/discord/)   | A user ID you allow, within the optional channel restriction   | By the user who started the turn, in the originating chat, or from the web workspace or desktop app   |
+| [Slack](/guides/slack/)       | A member ID you allow, within the optional channel restriction | By the member who started the turn, in the originating chat, or from the web workspace or desktop app |
+
+All three deliver finished replies, files from the bot and scheduled updates when you choose a [home channel](/guides/schedules/#send-results-to-a-home-channel). For file formats and size limits, see [attachments](/guides/attachments/).
 
 ## When a client and a runtime run different releases
 

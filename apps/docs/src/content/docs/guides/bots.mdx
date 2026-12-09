@@ -11,7 +11,7 @@ import { Arrow, Box, Flow, Row } from "~/components/diagram";
 
 A bot is a persistent assistant with its own personality, model connections, sessions, memory and workspace. Raphie starts with one, named Raphie; add more when you want assistants that keep separate context, credentials or tools. Every bot is equal: the first one can be renamed and deleted like any other.
 
-All bots run in the same runtime and answer to you. Separation between them is logical, not an operating-system boundary.
+Each bot runs on one [runtime](/guides/runtimes/). Bots on that runtime share a process and administrator sign-in, with separate data and settings.
 
 ## What a bot owns
 
@@ -30,21 +30,21 @@ All bots run in the same runtime and answer to you. Separation between them is l
   </Row>
 </Flow>
 
-| Separate for each bot                                        | Shared by all bots                                    |
-| ------------------------------------------------------------ | ----------------------------------------------------- |
-| Name, description, colour and personality with its revisions | The runtime process and data directory                |
-| Its chat, other sessions and their attachments               | Your admin sign-in, passkeys and connected devices    |
-| Provider connections, keys and default model                 | Diagnostics traces                                    |
-| Memory configuration and stored memories                     | Browser preferences: theme, sidebar width, UI plugins |
-| Workspace files, [skills](/guides/skills/) and sandbox       |                                                       |
-| MCP tools, channels and scheduled jobs                       |                                                       |
-| Activity and what it knows [about you](#you)                 |                                                       |
+| Separate for each bot                                        | Shared by bots on this runtime                     |
+| ------------------------------------------------------------ | -------------------------------------------------- |
+| Name, description, colour and personality with its revisions | The runtime process and data directory             |
+| Its chat, other sessions and their attachments               | Your admin sign-in, passkeys and connected devices |
+| Provider connections, keys and default model                 | Diagnostics traces                                 |
+| Memory configuration and stored memories                     |                                                    |
+| Workspace files, [skills](/guides/skills/) and sandbox       |                                                    |
+| MCP tools, channels and scheduled jobs                       |                                                    |
+| Activity and what it knows [about you](#you)                 |                                                    |
 
 A session belongs to exactly one bot and cannot be opened through another.
 
 ## Your first bot
 
-A fresh install's first start creates your first bot, named Raphie, the same way you create any other. On a fresh install, onboarding introduces it before anything else, through the same steps as [creating a bot](#create-a-bot): its name, what it handles, its colour and how it works; it then asks for a model (see [first run](/start/first-run/)). Onboarding shows only while it is the only bot, has no model and has no conversations, and **Skip for now** leaves it until the next visit.
+A fresh install's first start creates your first bot, named Raphie, the same way you create any other. On a fresh install, onboarding introduces it before anything else, through the same steps as [creating a bot](#create-a-bot): its name, what it handles, its colour and how it works; it then asks for a model (see [first run](/start/first-run/)). Onboarding shows only while it is the only bot, has no model and has no chat history, and **Skip for now** leaves it until the next visit.
 
 The first bot is Sage-coloured. Like every bot, it has its own folder under `bots/<id>/` in the data directory; see [backup and recovery](/operate/backup-and-recovery/).
 
@@ -62,17 +62,17 @@ When no bot is chosen, the web workspace and the desktop app open the first bot 
 
 </Steps>
 
-A new bot starts with built-in memory on and no providers, tools or channels. Nothing is copied from another bot.
+A new bot starts with built-in memory on and no providers, tools or channels. If you choose another bot during setup, only its owner profile is copied. You can edit either bot’s profile independently.
 
 Until a bot has a model it can reply with, choosing it shows **First, I need a way to think.** instead of an empty conversation, with no message box, and the sidebar says **Needs setup** under its name. Pick a model service there to connect one: the web workspace opens the connection form in place, and the desktop app opens the bot's **Providers** page with that form open. If the bot has connections that offer no models, for example after a subscription sign-in expires, it links to **Providers** instead.
 
 ## Switch bots
 
-Choose a bot in the sidebar to open its [chat](/guides/conversations/); on a phone the chat fills the screen. Each bot keeps a separate draft. Under each bot's name the sidebar says what it is doing: **Needs you** when it waits on an approval or an answer, **Working** while it replies, how many replies you have not read, or **Available**.
+Choose a bot in the sidebar to open its [chat](/guides/conversations/); on a phone the chat fills the screen. To switch from there, tap the bot’s name and choose another bot. Each bot keeps a separate draft. Under each bot's name the sidebar says what it is doing: **Needs you** when it waits on an approval or an answer, **Working** while it replies, how many replies you have not read, or **Available**.
 
 ## Edit identity and personality
 
-Open **Profile** by clicking the bot's name in the title bar, or from Settings. It starts with **Where it runs**, the name of the bot's runtime (see [paired runtimes](/guides/clients/)), then edits:
+Open **Settings → Profile** for the bot. In a phone’s chat, tap the bot’s name, then **Bot settings**. It starts with **Where it runs**, the name of the bot's runtime (see [paired runtimes](/guides/runtimes/)). Edit the following fields on the same page.
 
 | Field       | Limit                                        | Notes                                            |
 | ----------- | -------------------------------------------- | ------------------------------------------------ |
