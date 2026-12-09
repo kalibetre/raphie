@@ -13,6 +13,7 @@ import {
   limitBody,
 } from "../../../../infrastructure/http/validation.ts";
 import type { TranscriptTurn } from "../../infrastructure/bot-handoffs.ts";
+import { LINK_UNRECOGNIZED } from "../../infrastructure/handoff-links.ts";
 
 export type LinkedTurn = {
   status: "pending" | "done" | "error";
@@ -101,7 +102,11 @@ export function handoffLinkRoutes(inbound: InboundHandoffs) {
     )?.[1];
     const grant =
       token && inbound.admit(token, sender(c.req.header("x-raphie-runtime")));
-    if (!grant) return c.json({ error: "Unrecognized link." }, 401);
+    if (!grant)
+      return c.json(
+        { error: "Unrecognized link.", code: LINK_UNRECOGNIZED },
+        401,
+      );
     c.set("grant", grant);
     await next();
   });

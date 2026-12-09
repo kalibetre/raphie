@@ -62,14 +62,15 @@ test("a handoff link's token reaches the handoff-link routes and nothing else", 
     "/api/web/paired-runtimes",
   ])
     expect(((await at(path, { headers: link })) as Response).status).toBe(401);
-  // A browser's request to the link routes carries no link.
-  expect(
-    (
-      (await at("/api/handoff-link/v1/bots", {
-        headers: { cookie: "a=b" },
-      })) as Response
-    ).status,
-  ).toBe(401);
+  // A browser's request to the link routes carries no link, and the answer
+  // says so in the code a sending runtime treats as a refused link.
+  const none = (await at("/api/handoff-link/v1/bots", {
+    headers: { cookie: "a=b" },
+  })) as Response;
+  expect(none.status).toBe(401);
+  expect(((await none.json()) as { code?: string }).code).toBe(
+    "link_unrecognized",
+  );
 });
 
 test("a locked web host turns handoff links away", async () => {

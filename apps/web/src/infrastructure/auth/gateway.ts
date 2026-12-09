@@ -371,7 +371,11 @@ export function createGateway(options: {
         if (path.startsWith(HANDOFF_LINK_ROUTES))
           return native
             ? { cookies: [], stillValid: null }
-            : json({ error: "Unrecognized link." }, 401);
+            : // The code tells the sending runtime the link itself is refused.
+              json(
+                { error: "Unrecognized link.", code: "link_unrecognized" },
+                401,
+              );
         if (request.headers.has("authorization") && !native)
           return json({ error: "Unrecognized credentials." }, 403);
         const session = await service.session(request.headers, publicOrigin);

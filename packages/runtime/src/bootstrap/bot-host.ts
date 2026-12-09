@@ -29,6 +29,7 @@ import {
   TelegramConnections,
   type TelegramOptions,
 } from "../domains/channels/infrastructure/bot-telegram.ts";
+import { MAX_LINKED_TASKS_PER_BOT } from "../domains/handoffs/domain/handoff.ts";
 import {
   BotHandoffs,
   type HandoffPeers,
@@ -579,6 +580,30 @@ export class BotHost implements BotProfiles {
       submit: async (grant, id, input) => {
         const gateway = bot(id);
         if (input.sessionId) await session(grant, id, input.sessionId);
+        else {
+          const state = await gateway.chats.state();
+          const theirs = new Set(
+            state.conversations
+              .filter(
+                (item) => item.handedOffBy?.runtime?.id === grant.runtime.id,
+              )
+              .map((item) => item.id),
+          );
+          const running = state.turns.filter(
+            (turn) =>
+              turn.status === "pending" && theirs.has(turn.conversationId),
+          ).length;
+          // A retried brief that already arrived isn't a new task.
+          const again = state.turns.some(
+            (turn) => turn.handoff?.id === input.handoff.id,
+          );
+          if (!again && running >= MAX_LINKED_TASKS_PER_BOT)
+            throw new InputError(
+              `It already has ${MAX_LINKED_TASKS_PER_BOT} tasks running from ${grant.runtime.name}. Wait for one to finish.`,
+              409,
+              "busy",
+            );
+        }
         return gateway.sessions.submitHandoff(gateway.actors.establish("web"), {
           ...input,
           // The runtime is the grant's, whatever the request says.

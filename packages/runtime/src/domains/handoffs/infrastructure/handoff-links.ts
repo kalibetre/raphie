@@ -22,6 +22,16 @@ import {
 } from "../../settings/infrastructure/credential-cipher.ts";
 import { issueToken, matchesHash, parseToken } from "./link-tokens.ts";
 
+/**
+ * The code a runtime, or its web host, answers a token it doesn't know with.
+ * Only that answer refuses a link: any other 401 or 403, such as from a
+ * proxy in front of it, counts as unreachable until it's fixed.
+ */
+export const LINK_UNRECOGNIZED = "link_unrecognized";
+
+/** How often a grant records that its runtime was in touch. */
+const TOUCH_EVERY_MS = 60_000;
+
 /** The other runtime can't be reached right now; the handoff waits for it. */
 export class UnreachableError extends Error {
   constructor(runtime: string) {
@@ -254,10 +264,16 @@ export class HandoffLinks {
       from && from.id === row.runtime_id && from.name.trim()
         ? from.name.trim().slice(0, 80)
         : row.runtime_name;
-    const usedAt = Date.now();
-    this.db
-      .query("UPDATE granted SET used_at = ?, runtime_name = ? WHERE id = ?")
-      .run(usedAt, name, row.id);
+    // A handoff polls every 2 seconds: record the contact at most once a minute.
+    const now = Date.now();
+    const usedAt =
+      row.used_at !== null && now - row.used_at < TOUCH_EVERY_MS
+        ? row.used_at
+        : now;
+    if (usedAt !== row.used_at || name !== row.runtime_name)
+      this.db
+        .query("UPDATE granted SET used_at = ?, runtime_name = ? WHERE id = ?")
+        .run(usedAt, name, row.id);
     return grantView({ ...row, runtime_name: name, used_at: usedAt });
   }
 
@@ -303,6 +319,10 @@ export class HandoffLinks {
     const token = JSON.stringify(
       this.cipher.encrypt(input.token.trim(), grant.grantId, TOKEN_PURPOSE),
     );
+    const replaced = this.stored().filter(
+      (link) =>
+        link.runtime.id === directory.runtime.id && link.id !== grant.grantId,
+    );
     this.db.transaction(() => {
       // One link per runtime: a new one replaces the old.
       this.db
@@ -322,6 +342,20 @@ export class HandoffLinks {
           Date.now(),
         );
     })();
+    // The other runtime forgets the grants the new link replaces.
+    await Promise.all(
+      replaced.map((link) =>
+        this.request(
+          {
+            address: link.address,
+            token: this.cipher.decrypt(link.token, link.id, TOKEN_PURPOSE)!,
+            name: link.runtime.name,
+          },
+          "DELETE",
+          "/self",
+        ).catch(() => {}),
+      ),
+    );
     this.options.onChange?.();
     return this.view().links.find((link) => link.id === grant.grantId)!;
   }
@@ -493,6 +527,11 @@ export class HandoffLinks {
     if (
       (response.status >= 500 && !reason) ||
       [408, 429].includes(response.status)
+    )
+      throw new UnreachableError(target.name);
+    if (
+      (response.status === 401 || response.status === 403) &&
+      payload?.code !== LINK_UNRECOGNIZED
     )
       throw new UnreachableError(target.name);
     if (response.status === 401 || response.status === 403)
