@@ -305,15 +305,17 @@ test("a bot hands a task to another bot and the result returns to the session it
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
     const recipient = host.runtime(research.id).gateway;
+    // One session for the task, beside the chat it asks the owner in.
     const received = await recipient.chats.state();
-    expect(received.conversations).toHaveLength(1);
-    expect(received.conversations[0].handedOffBy).toEqual({
+    const tasks = received.conversations.filter((c) => !c.chat);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].handedOffBy).toEqual({
       id: chiefId,
       name: expect.any(String),
       // Where "Open" goes back to: the conversation that handed it off.
       sessionId: owner.sessionId,
     });
-    expect(handoff.toSessionId).toBe(received.conversations[0].sessionId);
+    expect(handoff.toSessionId).toBe(tasks[0].sessionId);
     expect(handoff.fromSessionId).toBe(owner.sessionId);
     expect(handoff.requests[0].turnId).toBe(received.turns[0].id);
     expect(handoff.requests[0].outcome).toBe("completed");
@@ -352,7 +354,10 @@ test("a bot hands a task to another bot and the result returns to the session it
       (await recipient.chats.state()).turns.every((t) => t.status === "done"),
     );
     expect(continued.sessionId).toBe(handoff.toSessionId!);
-    expect((await recipient.chats.state()).conversations).toHaveLength(1);
+    // The follow-up continued the task's session; no new one opened.
+    expect(
+      (await recipient.chats.state()).conversations.filter((c) => !c.chat),
+    ).toHaveLength(1);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(
       (await chief.gateway.chats.state()).turns.filter(
@@ -502,7 +507,7 @@ test("the owner sees which bots a bot can hand off to and its handoffs, and canc
     const sessions = (await (
       await call("GET", `/api/bots/${app.research.id}/sessions`)
     ).json()) as { items: { id: string; handedOffBy?: unknown }[] };
-    expect(sessions.items[0]).toMatchObject({
+    expect(sessions.items.find((s) => s.handedOffBy)).toMatchObject({
       id: items[0].toSessionId,
       handedOffBy: { id: app.chiefId },
     });
@@ -604,7 +609,7 @@ test("each task one conversation hands the same bot gets its own session on its 
     const received = await app.host
       .runtime(app.research.id)
       .gateway.chats.state();
-    expect(received.conversations).toHaveLength(2);
+    expect(received.conversations.filter((c) => !c.chat)).toHaveLength(2);
     expect(received.turns.map((turn) => turn.handoff?.id)).toEqual([
       first!.id,
       "second",
@@ -1153,5 +1158,45 @@ test("closing the item while a follow-up waits to go out stops the request still
   } finally {
     release.resolve();
     await app.close();
+  }
+});
+
+test("a task that waits on the owner in a bot with no chat yet shows in a new chat", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "raphie-handoff-first-"));
+  const gateway = await Gateway.open({
+    directory,
+    ...chatModel({
+      tool: { name: "workspace_exec", args: { command: "echo checked" } },
+    }),
+  });
+  const actor = gateway.actors.establish("web");
+  try {
+    // The owner has never written to this bot: its first task comes from
+    // another bot, and needs the owner's approval.
+    expect(
+      (await gateway.chats.state()).conversations.some((c) => c.chat),
+    ).toBe(false);
+    await gateway.sessions.submitHandoff(actor, {
+      eventId: "handoff:h1:1",
+      text: "Run the check.",
+      handoff: { id: "h1", kind: "task", bot: chief, title: "Run the check" },
+    });
+    await until(async () =>
+      (await gateway.toolApprovals.state()).approvals.some(
+        (a) => a.status === "pending",
+      ),
+    );
+    // Clients open the bot on its chat, and find the approval there.
+    const chat = (await gateway.queries.sessions(actor)).items.find(
+      (session) => session.chat,
+    );
+    assert.ok(chat, "the bot has a chat to show the approval in");
+    const [request] = (await gateway.queries.session(actor, chat.id))
+      .background!;
+    expect(request?.title).toBe("Run the check");
+    expect(request?.toolApprovals).toHaveLength(1);
+  } finally {
+    await gateway.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });

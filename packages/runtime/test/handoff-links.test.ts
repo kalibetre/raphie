@@ -157,15 +157,17 @@ test("a bot hands a task to a bot on another runtime and the result comes back",
 
     // On the home lab, the task's session names the bot and the runtime it came from.
     const recipient = homelab.host.runtime(research.id).gateway;
-    const received = await recipient.chats.state();
-    expect(received.conversations).toHaveLength(1);
-    expect(received.conversations[0].handedOffBy).toEqual({
+    const tasks = (await recipient.chats.state()).conversations.filter(
+      (c) => !c.chat,
+    );
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].handedOffBy).toEqual({
       id: laptop.first.id,
       name: laptop.first.name,
       runtime: { id: LAPTOP, name: LAPTOP_NAME },
       sessionId: owner.sessionId,
     });
-    expect(handoff.toSessionId).toBe(received.conversations[0].sessionId);
+    expect(handoff.toSessionId).toBe(tasks[0].sessionId);
 
     // The result returns to the conversation it came from, as one marked turn.
     await until(async () =>
@@ -207,7 +209,7 @@ test("a bot hands a task to a bot on another runtime and the result comes back",
         (await handoffs.read())[0]?.requests[1]?.outcome === "completed",
     );
     const after = await recipient.chats.state();
-    expect(after.conversations).toHaveLength(1);
+    expect(after.conversations.filter((c) => !c.chat)).toHaveLength(1);
     expect(after.turns.map((turn) => turn.text)).toEqual([
       "Compare Hindsight and Honcho.",
       "Add Mem0.",
