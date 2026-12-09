@@ -1076,9 +1076,11 @@
     border-radius: 10px;
     background: var(--muted);
   }
+  /* Sized by its name, so a long one takes the room short ones leave
+     instead of ending in an ellipsis beside empty space. */
   .onboarding-runs-on-item {
     display: flex;
-    flex: 1 1 0;
+    flex: 1 1 auto;
     align-items: center;
     justify-content: center;
     gap: 6px;

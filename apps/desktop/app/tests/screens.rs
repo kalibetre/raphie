@@ -8553,6 +8553,21 @@ fn a_paired_bots_profile_says_where_it_runs() {
 }
 
 #[test]
+fn a_long_runtime_name_takes_the_room_short_ones_leave_in_a_phone_window() {
+    let rt = render_sized(scenes::add_teammate_runs_on, false, (390.0, 844.0));
+    let width = |key: &str| element(&rt, key).rect[2];
+    let (here, attic, studio) = (
+        width("rd-add-runs-on-here"),
+        width("rd-add-runs-on-runtime-attic"),
+        width("rd-add-runs-on-runtime-studio"),
+    );
+    // "This runtime" is wider than "attic" and "studio", so its segment is
+    // too, wide enough for the whole name, instead of a third each.
+    assert!(here > attic && here > studio, "{here} {attic} {studio}");
+    assert!(here >= 125.0, "{here}");
+}
+
+#[test]
 fn a_new_teammate_runs_where_the_owner_chooses() {
     let mut rt = render(scenes::add_teammate_runs_on, false);
     // Asked, starting with the open bot's runtime.

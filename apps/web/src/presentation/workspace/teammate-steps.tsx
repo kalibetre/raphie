@@ -261,6 +261,7 @@ export function RunsOn({
             role="radio"
             className="onboarding-runs-on-item"
             aria-checked={choice.runtime === value}
+            title={choice.name}
             onClick={() => onChange(choice.runtime)}
           >
             <Server aria-hidden="true" />

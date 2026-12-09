@@ -337,6 +337,11 @@ fn runs_on(s: &Ui, look: &Look) -> Option<El> {
         group.gap(2.0).padding(3.0).radius(10.0).fill(t.muted)
     };
     for (runtime, name) in choices {
+        // A segment's share of the row follows its name's width (padding,
+        // icon and gap, then roughly 7px a character), as the web's
+        // `flex: 1 1 auto` does, so a long name takes the room short ones
+        // leave instead of ending in an ellipsis beside empty space.
+        let share = 39.0 + 7.0 * name.chars().count() as f32;
         let on = runtime == s.runs_on;
         let ink = match (many, on) {
             (true, true) => t.background,
@@ -364,7 +369,7 @@ fn runs_on(s: &Ui, look: &Look) -> Option<El> {
                 .border(1.0, if on { t.foreground } else { t.border })
                 .fill(if on { t.foreground } else { t.card })
         } else {
-            let item = item.grow(1.0).px(10.0).py(6.0).radius(8.0);
+            let item = item.grow(share).px(10.0).py(6.0).radius(8.0);
             if on {
                 item.fill(t.background).shadow(1.0, 2.0, t.shadow[0].color)
             } else {
