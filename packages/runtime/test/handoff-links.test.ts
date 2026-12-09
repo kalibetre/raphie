@@ -435,3 +435,64 @@ test("a link refuses a runtime that doesn't answer with its bots", async () => {
     await laptop.close();
   }
 });
+
+test("a result that arrives after a cancel here isn't reported", async () => {
+  const laptop = await runtime(LAPTOP, LAPTOP_NAME);
+  let answer: (() => void) | undefined;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  let asked = false;
+  const fake = fakeRuntime(() => new Response("down", { status: 502 }));
+  // The other runtime takes the brief, then answers the poll only once the
+  // owner has cancelled here; stopping its turn finds it unreachable.
+  fake.reload({
+    fetch: async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/bots"))
+        return Response.json({
+          runtime: { id: HOMELAB, name: "homelab" },
+          bots: [
+            {
+              id: "remote-research",
+              name: "Research",
+              description: "",
+              webSearch: false,
+              connections: [],
+            },
+          ],
+        });
+      if (path.endsWith("/handoffs"))
+        return Response.json({ id: "turn-1", sessionId: "remote-session" });
+      if (path.includes("/turns/")) {
+        asked = true;
+        await answered;
+        return Response.json({ status: "done", answer: "Hindsight." });
+      }
+      return new Response("down", { status: 502 });
+    },
+  });
+  try {
+    await laptop.host.links!.add({
+      address: `http://127.0.0.1:${fake.port}`,
+      token: FAKE_TOKEN,
+    });
+    const chief = laptop.host.runtime(laptop.first.id);
+    const handoffs = chief.handoffs!;
+    await chief.gateway.sessions.submit(chief.gateway.actors.establish("web"), {
+      eventId: "owner-1",
+      text: "Ask Research to compare memory backends.",
+    });
+    await until(async () => asked);
+    const [handoff] = await handoffs.read();
+    await handoffs.cancel(handoff!.id);
+    answer!();
+    await delay(300);
+    const [after] = await handoffs.read();
+    expect(after?.status).toBe("cancelled");
+    const turns = (await chief.gateway.chats.state()).turns;
+    expect(turns.some((turn) => turn.handoff?.kind === "result")).toBe(false);
+  } finally {
+    answer?.();
+    await fake.stop(true);
+    await laptop.close();
+  }
+});

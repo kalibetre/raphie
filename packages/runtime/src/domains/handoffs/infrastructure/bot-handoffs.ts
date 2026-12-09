@@ -457,6 +457,8 @@ export class BotHandoffs {
                   stored.toSessionId = receipt.sessionId;
                   stored.requests[n]!.turnId = receipt.id;
                   closed = (await syncSentHandoff(tx, stored)) === false;
+                  // Cancelled here while the brief was on its way.
+                  closed ||= stored.requests[n]!.outcome !== null;
                 }
                 return {
                   status: "running",
@@ -561,21 +563,31 @@ export class BotHandoffs {
                   ? "completed"
                   : "failed";
             await runtime.commit(
-              () => ({
-                status: "running",
-                checkpoint: {
-                  phase: "report",
-                  outcome,
-                  text: resultText(
-                    handoff.to.name,
-                    outcome,
-                    outcome === "completed" ? (turn?.answer ?? null) : null,
-                    turn
-                      ? turn.failure?.message
-                      : `${handoff.to.name} is no longer available.`,
-                  ),
-                },
-              }),
+              async (tx) =>
+                (await find(tx, handoff.id))?.requests[task.input.request]
+                  ?.outcome !== null
+                  ? // Cancelled here while the other runtime was asked.
+                    {
+                      status: "terminal",
+                      outcome: { status: "completed", result: null },
+                    }
+                  : {
+                      status: "running",
+                      checkpoint: {
+                        phase: "report",
+                        outcome,
+                        text: resultText(
+                          handoff.to.name,
+                          outcome,
+                          outcome === "completed"
+                            ? (turn?.answer ?? null)
+                            : null,
+                          turn
+                            ? turn.failure?.message
+                            : `${handoff.to.name} is no longer available.`,
+                        ),
+                      },
+                    },
               ctx,
             );
           },
@@ -588,15 +600,23 @@ export class BotHandoffs {
             // The sender's item learns the result before the chat hears of
             // it, so the result's turn sees the item as it now stands.
             let open: boolean | undefined;
+            let ended = false;
             await runtime.commit(async (tx) => {
               const stored = await find(tx, handoffId);
-              if (stored)
-                open = await syncSentHandoff(tx, stored, {
-                  finished: n,
-                  result: checkpoint.text,
-                });
+              // Cancelled here before the result came: report nothing.
+              ended = stored?.requests[n]?.outcome !== null;
+              if (ended)
+                return {
+                  status: "terminal",
+                  outcome: { status: "completed", result: null },
+                };
+              open = await syncSentHandoff(tx, stored!, {
+                finished: n,
+                result: checkpoint.text,
+              });
               return { status: "running", checkpoint };
             }, ctx);
+            if (ended) return;
             // A closed item keeps its result but tells the chat nothing.
             if (handoff && open !== false)
               try {
