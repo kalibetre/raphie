@@ -932,3 +932,70 @@ test("installer stops when a part cannot be downloaded, and the next run carries
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+/** The installer's port check, run on its own: prints the first busy port. */
+async function portCheck(...ports: number[]) {
+  const script = await readFile(resolve(import.meta.dir, "install.sh"), "utf8");
+  const probe = script.match(/<<'PY_PORT'\n([^]*?)\nPY_PORT/)?.[1];
+  assert.ok(probe, "the installer's port check");
+  const run = Bun.spawnSync(
+    ["python3", "-I", "-c", probe, "0", ...ports.map(String)],
+    { stderr: "pipe" },
+  );
+  return run.exitCode === 0 ? run.stdout.toString().trim() : "free";
+}
+
+/** Whether a plain bind, without SO_REUSEADDR, is refused on `port`. */
+function plainBindRefused(port: number) {
+  const run = Bun.spawnSync([
+    "python3",
+    "-I",
+    "-c",
+    "import socket,sys;s=socket.socket();s.bind(('127.0.0.1',int(sys.argv[1])))",
+    String(port),
+  ]);
+  return run.exitCode !== 0;
+}
+
+test("a stopped server's closing connections do not keep its port busy", async () => {
+  // A proxy in front of Raphie keeps a connection open. When Raphie stops,
+  // it closes that connection first, which leaves its port in TIME_WAIT for
+  // about a minute.
+  const server = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open(socket) {
+        socket.end();
+      },
+      data() {},
+    },
+  });
+  const port = server.port;
+  const closed = Promise.withResolvers<void>();
+  await Bun.connect({
+    hostname: "127.0.0.1",
+    port,
+    socket: {
+      data() {},
+      close() {
+        closed.resolve();
+      },
+    },
+  });
+  await closed.promise;
+  server.stop(true);
+  assert.ok(plainBindRefused(port), "the port is left in TIME_WAIT");
+  assert.equal(await portCheck(port), "free");
+
+  // Something still listening on the port keeps it busy, on loopback or on
+  // every address.
+  for (const hostname of ["127.0.0.1", "0.0.0.0"]) {
+    const other = Bun.listen({ hostname, port: 0, socket: { data() {} } });
+    try {
+      assert.equal(await portCheck(other.port), String(other.port));
+    } finally {
+      other.stop(true);
+    }
+  }
+});
