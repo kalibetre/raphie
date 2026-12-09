@@ -53,6 +53,7 @@ export function Composer({
   quote,
   onClearQuote,
   dock,
+  notice,
   answering,
 }: {
   /** The bot this conversation is with, named in the empty field. */
@@ -90,6 +91,8 @@ export function Composer({
   onClearQuote?: () => void;
   /** What waits on the owner, docked on top of the composer. */
   dock?: ReactNode;
+  /** A warning floating above the composer, such as a runtime of another release. */
+  notice?: ReactNode;
   /**
    * The dock's top item is a question: what is typed answers it in the
    * owner's own words, rather than going to the chat.
@@ -314,6 +317,7 @@ export function Composer({
           {error}
         </p>
       )}
+      {notice}
       {handedOffBy && <HandoffNote from={handedOffBy} />}
       {dock}
       <form

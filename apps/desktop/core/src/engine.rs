@@ -1462,8 +1462,9 @@ impl Engine {
         let missing = self.bots_missing.clone();
         self.reach = Some(Task::spawn(async move {
             let mut last = Reach::Up;
-            // The name sign-in fetched; a rename anywhere shows up here.
-            let mut name = None;
+            // The name and release sign-in fetched; a rename anywhere, or
+            // an update, shows up here.
+            let mut said = None;
             loop {
                 sleep(every).await;
                 let answer = api.reach().await;
@@ -1472,9 +1473,9 @@ impl Engine {
                     return;
                 };
                 if let Ok(Some(info)) = answer
-                    && name.as_ref() != Some(&info.name)
+                    && said.as_ref() != Some(&(info.name.clone(), info.version.clone()))
                 {
-                    name = Some(info.name.clone());
+                    said = Some((info.name.clone(), info.version.clone()));
                     emit.emit(Event::RuntimeInfo {
                         origin: api.origin().clone(),
                         info,
@@ -3513,6 +3514,20 @@ async fn save_token(
         .map_err(|e| e.to_string())
 }
 
+/// How many of a paired runtime's checks go by between asking its release.
+const VERSION_EVERY_TICKS: u32 = 10;
+
+/// The release a runtime runs: what it says itself, or what its web host
+/// says for a runtime older than the version handshake.
+async fn runtime_version(api: &ApiClient) -> Option<String> {
+    if let Ok(Some(info)) = api.reach().await
+        && let Some(version) = info.version
+    {
+        return Some(version);
+    }
+    api.host_version().await.ok()
+}
+
 /// Lists a paired runtime's bots every `every`, which also tells whether it
 /// answers. Its bots show offline while it does not, and for good once it
 /// refuses this app's token, until it is paired again.
@@ -3542,6 +3557,10 @@ async fn watch_runtime(
         api: api.clone(),
     });
     let mut last = None;
+    // Its release, asked when it comes up and now and then after, since
+    // an update restarts it.
+    let mut version: Option<String> = None;
+    let mut ticks: u32 = 0;
     loop {
         let up = match api.bots().await {
             Ok(bots) => {
@@ -3549,6 +3568,17 @@ async fn watch_runtime(
                     runtime: id.clone(),
                     bots,
                 });
+                if (last != Some(true) || ticks.is_multiple_of(VERSION_EVERY_TICKS))
+                    && let Some(now) = runtime_version(&api).await
+                    && version.as_ref() != Some(&now)
+                {
+                    version = Some(now.clone());
+                    emit.emit(Event::RuntimeVersion {
+                        runtime: id.clone(),
+                        version: now,
+                    });
+                }
+                ticks = ticks.wrapping_add(1);
                 true
             }
             Err(ApiError::Unauthenticated) => {

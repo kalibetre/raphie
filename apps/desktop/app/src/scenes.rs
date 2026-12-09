@@ -146,6 +146,11 @@ pub const SCENES: &[Scene] = &[
     ("roster-rail", roster_rail),
     ("runtime-named", runtime_named),
     ("runtime-down", runtime_down),
+    ("runtime-newer", runtime_newer),
+    ("runtime-older", runtime_older),
+    ("runtime-older-open", runtime_older_open),
+    ("paired-runtime-older", paired_runtime_older),
+    ("paired-runtime-newer", paired_runtime_newer),
     ("settings-about-nightly", settings_about_nightly),
     ("settings-profile", settings_profile),
     ("settings-profile-only-bot", settings_profile_only_bot),
@@ -664,6 +669,62 @@ pub fn runtime_down(ui: &mut Ui) {
     ui.model.apply(Event::Reach(Reach::RuntimeDown(
         "The runtime is unavailable. Please retry.".into(),
     )));
+}
+
+/// This app as v0.5.0, signed in to homelab running `version`.
+fn runtime_release(ui: &mut Ui, version: &str) {
+    ui.model.client_version = Some("v0.5.0".into());
+    let origin = ui.model.origin.clone().expect("a signed-in scene");
+    ui.model.apply(Event::RuntimeInfo {
+        origin,
+        info: RuntimeInfo {
+            name: Some("homelab".into()),
+            version: Some(version.into()),
+            ..Default::default()
+        },
+    });
+}
+
+/// The signed-in runtime is a newer release: the app must be updated.
+pub fn runtime_newer(ui: &mut Ui) {
+    conversation(ui);
+    runtime_release(ui, "v0.6.0");
+}
+
+/// The signed-in runtime is an older release: a pill in the header.
+pub fn runtime_older(ui: &mut Ui) {
+    conversation(ui);
+    runtime_release(ui, "v0.4.2");
+}
+
+/// The same, with how to update it open.
+pub fn runtime_older_open(ui: &mut Ui) {
+    runtime_older(ui);
+    ui.version_pill_open = true;
+}
+
+/// Archivist's chat, on attic, a paired runtime of `version`.
+fn paired_release(ui: &mut Ui, version: &str) {
+    conversations(ui);
+    pair_team(ui);
+    runtime_release(ui, "v0.5.0");
+    ui.model.apply(Event::RuntimeVersion {
+        runtime: "runtime-attic".into(),
+        version: version.into(),
+    });
+    ui.select_bot("b-archivist");
+    // A narrow window shows its chat, not the roster.
+    ui.narrow_home = false;
+}
+
+/// A bot on a paired runtime older than this app: an alert over the composer.
+pub fn paired_runtime_older(ui: &mut Ui) {
+    paired_release(ui, "v0.4.0");
+}
+
+/// A bot on a paired runtime newer than this app.
+pub fn paired_runtime_newer(ui: &mut Ui) {
+    paired_release(ui, "v0.7.1");
 }
 
 /// Settings → About in a nightly release.

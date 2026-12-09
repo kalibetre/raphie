@@ -456,6 +456,11 @@ pub enum Event {
         runtime: String,
         up: bool,
     },
+    /// The release a paired runtime runs, such as `v0.5.0`.
+    RuntimeVersion {
+        runtime: String,
+        version: String,
+    },
     BotSelected {
         bot_id: String,
     },
@@ -1076,6 +1081,11 @@ pub struct Model {
     pub bot_runtimes: HashMap<String, String>,
     /// Paired runtimes that did not answer their last check.
     pub runtimes_down: HashSet<String>,
+    /// The release each paired runtime runs, by its id, once it has said.
+    pub runtime_versions: HashMap<String, String>,
+    /// This app's release, for the version handshake; the stamped one
+    /// (`updates::stamped_version`) when unset. Scenes set it.
+    pub client_version: Option<String>,
     /// The host's bot list has arrived, so an empty `bots` means the
     /// runtime has none rather than that they are on their way.
     pub bots_loaded: bool,
@@ -1231,6 +1241,8 @@ impl Default for Model {
             bots: Vec::new(),
             bot_runtimes: HashMap::new(),
             runtimes_down: HashSet::new(),
+            runtime_versions: HashMap::new(),
+            client_version: None,
             bots_loaded: false,
             bot_id: None,
             sessions: Vec::new(),
@@ -1784,6 +1796,9 @@ impl Model {
                 }
                 self.set_bots(&runtime, bots);
             }
+            Event::RuntimeVersion { runtime, version } => {
+                self.runtime_versions.insert(runtime, version);
+            }
             Event::RuntimeReach { runtime, up } => {
                 if up {
                     self.runtimes_down.remove(&runtime);
@@ -2247,6 +2262,40 @@ impl Model {
                 .map(|paired| paired.name.as_str()),
             None => self.runtime_name(),
         }
+    }
+
+    /// This app's release, as the version handshake compares it.
+    pub fn client_version(&self) -> Option<&str> {
+        match &self.client_version {
+            Some(version) => Some(version.as_str()),
+            None => crate::updates::stamped_version(),
+        }
+    }
+
+    /// The release the signed-in runtime runs: what it says itself, or
+    /// what its web host says for a runtime older than the handshake.
+    pub fn main_runtime_version(&self) -> Option<&str> {
+        let own = self
+            .runtime_info
+            .as_ref()
+            .filter(|(origin, _)| self.origin.as_ref() == Some(origin))
+            .and_then(|(_, info)| info.version.as_deref());
+        own.or(self.host_version.as_deref())
+    }
+
+    /// How the signed-in runtime's release stands to this app's, when they
+    /// no longer match.
+    pub fn main_version_gap(&self) -> Option<crate::updates::VersionGap> {
+        crate::updates::version_gap(self.client_version()?, self.main_runtime_version()?)
+    }
+
+    /// For a bot on a paired runtime of another release than this app: the
+    /// gap, and the release that runtime runs.
+    pub fn bot_version_gap(&self, bot_id: &str) -> Option<(crate::updates::VersionGap, &str)> {
+        let runtime = self.bot_runtimes.get(bot_id)?;
+        let version = self.runtime_versions.get(runtime)?;
+        let gap = crate::updates::version_gap(self.client_version()?, version)?;
+        Some((gap, version.as_str()))
     }
 
     /// The signed-in runtime's own name, once it has said it; `None`

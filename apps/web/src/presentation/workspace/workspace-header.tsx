@@ -7,6 +7,7 @@ import {
   BotSwitcherTrigger,
   NeedsYouPill,
 } from "../../domains/settings/presentation/bot-switcher";
+import { RuntimeOlderPill } from "../../domains/settings/presentation/version-notices";
 import { Button } from "../../shared/ui/button";
 
 export function WorkspaceHeader({
@@ -87,6 +88,7 @@ export function WorkspaceHeader({
             <ArrowLeft size={16} />
           </Button>
         )}
+        <RuntimeOlderPill />
         {switcher && <NeedsYouPill />}
         <Button
           variant="ghost"

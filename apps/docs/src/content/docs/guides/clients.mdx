@@ -63,6 +63,21 @@ Recovering a lost admin password is not done from any client: run `raphie auth r
 
 Discord and [Slack](/guides/slack/) behave like Telegram here: text conversations and approvals, configured under **Channels**.
 
+## When a client and a runtime run different releases
+
+Each runtime tells its clients which Raphie release it runs. A client compares that with its own release by major and minor number only: `v0.5.0`, `v0.5.3` and a `v0.5.4` nightly all count as the same release, while `v0.6.0` is a newer one. A build run from a source checkout is never compared.
+
+| What doesn't match                                    | Web workspace                                                                  | Desktop app                                                                                |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| The runtime you signed in to is newer than the client | A dialog that can't be closed asks you to reload to get the new page           | A screen in place of the workspace asks you to update the app, with a link to that release |
+| The runtime you signed in to is older than the client | An **Update runtime** pill in the header, and on a phone over the list of bots | The same pill in the header, and over the list of bots in a narrow window                  |
+| A paired runtime is older than the client             | An alert above the composer in its bots' chats                                 | The same alert                                                                             |
+| A paired runtime is newer than the client             | The same alert, and its bots' composer is turned off                           | The same, with a link to that release                                                      |
+
+The pill opens how to update that runtime: run `raphie update` on its machine, or `sudo raphie update` for a system service. You can close the alert about an older paired runtime; it comes back when that runtime changes release again. The alert about a newer one stays, and you can't message its bots, until the client is updated, since an older client may send what the newer runtime no longer accepts.
+
+A runtime too old to say its release gives the desktop app its web host's release instead, so the app still warns about it. The web workspace can't ask a paired runtime's web host, so it warns only about runtimes that say their release.
+
 ## Why access management stays in the browser
 
 Anything that grants or removes access to Raphie (signing in with a password or passkey, approving a device, listing or disconnecting devices) answers only to a signed-in browser. The web host refuses those requests from a device token outright, rather than leaving it to each client to hide the buttons.

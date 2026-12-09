@@ -8760,3 +8760,93 @@ fn a_tool_calls_arguments_can_be_copied() {
     click(&mut rt, &format!("rd-dock-args-{id}"));
     copies_with(&mut rt, &format!("rd-dock-args-code-{id}-copy"), "Copy");
 }
+
+#[test]
+fn a_newer_runtime_asks_for_the_app_to_be_updated_before_anything_else() {
+    for dark in [false, true] {
+        let mut rt = render(scenes::runtime_newer, dark);
+        // The workspace is gone: only the update screen.
+        assert!(rt.find("rd-update-screen").is_some());
+        assert!(rt.find("rd-workspace").is_none() && rt.find("rd-composer").is_none());
+        let text = screen_text(&rt);
+        assert!(text.contains("Update Raphie to keep going"), "{text}");
+        assert!(text.contains("homelab now runs Raphie v0.6.0, and this app is v0.5.0."));
+        click(&mut rt, "rd-update-download");
+        assert_eq!(
+            rt.state.opened,
+            vec!["https://github.com/kalibetre/raphie/releases/tag/v0.6.0".to_owned()]
+        );
+    }
+    // Of one minor line, or a build that isn't a release: the workspace.
+    let mut rt = render(scenes::runtime_newer, false);
+    rt.update(|ui, _| ui.model.client_version = Some("v0.6.2".into()));
+    settle(&mut rt);
+    assert!(rt.find("rd-update-screen").is_none() && rt.find("rd-workspace").is_some());
+    rt.update(|ui, _| ui.model.client_version = Some("development".into()));
+    settle(&mut rt);
+    assert!(rt.find("rd-update-screen").is_none());
+}
+
+#[test]
+fn an_older_runtime_shows_a_pill_with_how_to_update_it() {
+    for size in [(1280.0, 800.0), (390.0, 780.0)] {
+        let mut rt = render_sized(scenes::runtime_older, false, size);
+        assert_eq!(
+            element(&rt, "rd-runtime-version").label.as_deref(),
+            Some("homelab needs an update")
+        );
+        assert!(rt.find("rd-runtime-version-help").is_none());
+        click(&mut rt, "rd-runtime-version");
+        let text = screen_text(&rt);
+        assert!(
+            text.contains("It runs Raphie v0.4.2, older than this app (v0.5.0)."),
+            "{text}"
+        );
+        assert!(text.contains("raphie update"));
+        click(&mut rt, "rd-runtime-version-scrim");
+        assert!(rt.find("rd-runtime-version-help").is_none());
+    }
+    // A runtime that matches has no pill.
+    assert!(
+        render(scenes::conversation, false)
+            .find("rd-runtime-version")
+            .is_none()
+    );
+}
+
+#[test]
+fn a_bot_on_a_paired_runtime_of_another_release_warns_above_the_composer() {
+    let mut rt = render(scenes::paired_runtime_older, false);
+    let text = screen_text(&rt);
+    assert!(
+        text.contains("attic runs Raphie v0.4.0, older than this app (v0.5.0). Some things may not work with Archivist until attic is updated."),
+        "{text}"
+    );
+    // The signed-in runtime matches: no pill, no update screen.
+    assert!(rt.find("rd-runtime-version").is_none() && rt.find("rd-update-screen").is_none());
+    click(&mut rt, "rd-runtime-version-dismiss");
+    assert!(rt.find("rd-runtime-version-alert").is_none());
+    // A bot on this runtime never shows it.
+    rt.update(|ui, _| ui.select_bot("b-research"));
+    settle(&mut rt);
+    assert!(rt.find("rd-runtime-version-alert").is_none());
+
+    // Newer: the app may not speak its language, so the composer is off and
+    // the alert stays until the app is updated.
+    let mut rt = render(scenes::paired_runtime_newer, true);
+    assert!(screen_text(&rt).contains(
+        "newer than this app (v0.5.0). Update the desktop app to message Archivist again."
+    ));
+    assert!(rt.find("rd-runtime-version-dismiss").is_none());
+    assert!(rt.state.composer_blocked());
+    rt.update(|ui, _| {
+        ui.composer.text = "hello".to_owned();
+        ui.send();
+    });
+    assert_eq!(rt.state.composer.text, "hello", "nothing was sent");
+    click(&mut rt, "rd-runtime-version-download");
+    assert_eq!(
+        rt.state.opened,
+        ["https://github.com/kalibetre/raphie/releases/tag/v0.7.1"]
+    );
+}

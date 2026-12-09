@@ -48,6 +48,12 @@ import type { Section } from "../../domains/settings/presentation/settings";
 import { Settings } from "../../domains/settings/presentation/settings";
 import { SettingsMain } from "../../domains/settings/presentation/settings-main";
 import { SettingsNav } from "../../domains/settings/presentation/settings-nav";
+import {
+  PairedRuntimeVersionAlert,
+  RuntimeNewerGate,
+  RuntimeOlderPill,
+  usePairedRuntimeGap,
+} from "../../domains/settings/presentation/version-notices";
 import { useBackend } from "../../infrastructure/http/backend-context";
 import { writeLocal } from "../../infrastructure/preferences/storage";
 import { Button } from "../../shared/ui/button";
@@ -96,6 +102,8 @@ export function Workspace({
   step?: string;
 }) {
   const { workspace } = useBackend();
+  // A paired runtime newer than this page may not understand what it sends.
+  const pairedGap = usePairedRuntimeGap().gap;
   // Keeps the bot's runtime in every address that names the bot.
   const runtime = workspace.runtime || undefined;
   const api = workspace.api;
@@ -455,6 +463,7 @@ export function Workspace({
   );
   const content = (
     <TooltipProvider delay={300}>
+      <RuntimeNewerGate />
       {/* One shadcn sidebar shell; only its content changes between views. */}
       <SidebarProvider
         open={!collapsed}
@@ -528,7 +537,10 @@ export function Workspace({
           ) : (
             <>
               {listScreen ? (
-                roster
+                <>
+                  <RuntimeOlderPill band />
+                  {roster}
+                </>
               ) : view === "notifications" ? (
                 <header className="workspace-header notifications-global-header">
                   <Button
@@ -686,6 +698,11 @@ export function Workspace({
                       <Composer
                         key={`composer-${conversationId ?? "new"}`}
                         botName={botProfile?.name}
+                        notice={
+                          <PairedRuntimeVersionAlert
+                            botName={botProfile?.name}
+                          />
+                        }
                         handoffs={handoffs}
                         mentionables={handoffQuery.data?.targets}
                         handedOffBy={conversation?.handedOffBy}
@@ -698,7 +715,8 @@ export function Workspace({
                         disabled={
                           !connected ||
                           !data?.model ||
-                          (!!conversationId && !conversation)
+                          (!!conversationId && !conversation) ||
+                          pairedGap === "runtime-newer"
                         }
                         busy={busy}
                         enabledPlugins={enabled}

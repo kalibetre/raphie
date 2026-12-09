@@ -27,6 +27,7 @@ import {
   noTelemetry,
   type Telemetry,
 } from "../shared/application/telemetry.ts";
+import { releaseVersion } from "../shared/infrastructure/release-version.ts";
 import type { Gateway } from "./agent-runtime.ts";
 import { BotHost } from "./bot-host.ts";
 import { runtimeRoutes } from "./runtime-http-routes.ts";
@@ -52,12 +53,15 @@ export async function startServer(
     telemetry?: Telemetry;
     /** The install's identity, which `/api/runtime` reports. */
     identity?: { id: string; directory: string; kind?: "fixture" };
+    /** The release `/api/runtime` reports; this build's own by default. */
+    version?: string;
   } = {},
 ) {
   const bots = target instanceof BotHost ? target : undefined;
   const runtime = target instanceof BotHost ? undefined : target;
   const telemetry = options.telemetry ?? runtime?.telemetry ?? noTelemetry;
   const app = new Hono();
+  const version = options.version ?? releaseVersion();
   let port = options.port ?? 4315;
   app.use("*", async (c, next) => {
     // Polling telemetry must not create a feedback stream of diagnostic spans,
@@ -151,6 +155,7 @@ export async function startServer(
       c.json({
         ...(options.identity ? { identity: options.identity } : {}),
         ...(options.install ? { name: options.install.name } : {}),
+        version,
         builtInInstructions: BUILT_IN_INSTRUCTIONS,
       }),
     );

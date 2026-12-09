@@ -43,8 +43,11 @@ pub fn composer(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
     // Only the selected bot's files: uploads belong to one bot.
     let bot_id = s.model.bot_id.as_deref();
     let files = draft.files_for(bot_id);
+    // A paired runtime newer than this app: nothing is sent until the app
+    // is updated (the alert above says so).
+    let blocked = s.composer_blocked();
     // Nothing can be added, removed or sent while either is on its way.
-    let locked = s.model.sending || draft.uploading;
+    let locked = s.model.sending || draft.uploading || blocked;
     let has_content = !empty || !files.is_empty();
 
     // The empty field names the bot.
@@ -54,7 +57,9 @@ pub fn composer(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
         .map_or("Raphie", |bot| bot.name.as_str());
     let verb = "Message";
     // While a question is on top of the dock, typing answers it.
-    let empty_text = if s.docked_question().is_some() {
+    let empty_text = if blocked {
+        "Update the app to message this bot".to_owned()
+    } else if s.docked_question().is_some() {
         "Or answer in your own words…".to_owned()
     } else {
         format!("{verb} {name}…")
@@ -76,7 +81,8 @@ pub fn composer(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
             s.slash_key(key) || s.mention_key(key)
         })
         // Return sends; Shift-Return types a new line.
-        .on_submit(|s: &mut Ui, _: &mut Tx| s.send());
+        .on_submit(|s: &mut Ui, _: &mut Tx| s.send())
+        .disabled(blocked);
 
     let send = pressable(
         row()
@@ -241,6 +247,10 @@ pub fn composer(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
                 .wrap()
                 .mb(8.0),
         );
+    }
+    // A bot on a paired runtime of another release than this app.
+    if let Some(alert) = super::versions::alert(s, look) {
+        wrap = wrap.child(alert);
     }
     // A task another bot handed off: the owner continues it here.
     if let Some(from) = s.handed_off_by() {
