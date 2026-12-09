@@ -10,6 +10,7 @@ import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import { BotHost } from "../src/bootstrap/bot-host.ts";
 import { startServer } from "../src/bootstrap/http-server.ts";
 import { unreachableWait } from "../src/domains/handoffs/domain/handoff-link.ts";
+import { MAX_LINKED_TASKS_PER_BOT } from "../src/domains/handoffs/domain/handoff.ts";
 import { InstallSettingsStore } from "../src/domains/settings/infrastructure/install-settings.ts";
 import { chatModel } from "./chat-model.ts";
 import { memoryCredentialKeyStore } from "./credential-store.ts";
@@ -28,7 +29,12 @@ const HOMELAB = "bbbbbbbb-0000-4000-8000-000000000002";
 /** One runtime: its first bot hands every owner message to "Research". */
 const LAPTOP_NAME = "Sam’s laptop 💻";
 
-async function runtime(id: string, name: string, bot = "Research") {
+async function runtime(
+  id: string,
+  name: string,
+  bot = "Research",
+  pauseOn?: { text: string; until: Promise<void> },
+) {
   const directory = await mkdtemp(join(tmpdir(), `raphie-link-${name}-`));
   const install = new InstallSettingsStore(
     join(directory, "install.sqlite"),
@@ -42,6 +48,7 @@ async function runtime(id: string, name: string, bot = "Research") {
         botId,
         deferResume: true,
         ...chatModel({
+          ...(pauseOn ? { pauseOn } : {}),
           toolFor: (text): { name: string; args: JsonObject } | undefined =>
             text.startsWith("Ask")
               ? {
@@ -494,5 +501,113 @@ test("a result that arrives after a cancel here isn't reported", async () => {
     answer?.();
     await fake.stop(true);
     await laptop.close();
+  }
+});
+
+test("a proxy's 403 leaves a link waiting; only the link's own refusal ends it", async () => {
+  const laptop = await runtime(LAPTOP, LAPTOP_NAME);
+  let refuse = false;
+  const fake = fakeRuntime(() =>
+    refuse
+      ? Response.json(
+          { error: "Unrecognized link.", code: "link_unrecognized" },
+          { status: 401 },
+        )
+      : new Response("Forbidden by proxy", { status: 403 }),
+  );
+  try {
+    await laptop.host.links!.add({
+      address: `http://127.0.0.1:${fake.port}`,
+      token: FAKE_TOKEN,
+    });
+    const chief = laptop.host.runtime(laptop.first.id);
+    await chief.gateway.sessions.submit(chief.gateway.actors.establish("web"), {
+      eventId: "owner-1",
+      text: "Ask Research to compare memory backends.",
+    });
+    await until(
+      async () => laptop.host.links!.view().links[0]?.state === "unreachable",
+    );
+    expect((await chief.handoffs!.read())[0]?.status).toBe("working");
+    refuse = true;
+    await until(
+      async () => laptop.host.links!.view().links[0]?.state === "refused",
+      1500,
+    );
+  } finally {
+    await fake.stop(true);
+    await laptop.close();
+  }
+});
+
+test("a new link to the same runtime withdraws the grant it replaces", async () => {
+  const { laptop, homelab, issued, url, close } = await linked();
+  try {
+    const again = homelab.host.links!.grant(laptop.host.self());
+    await laptop.host.links!.add({ address: url(), token: again.token });
+    expect(homelab.host.links!.view().grants.map((g) => g.id)).toEqual([
+      again.grant.id,
+    ]);
+    expect(laptop.host.links!.view().links.map((l) => l.id)).toEqual([
+      again.grant.id,
+    ]);
+    expect(issued.grant.id).not.toBe(again.grant.id);
+  } finally {
+    await close();
+  }
+});
+
+test("a grant records its runtime's contact at most once a minute", async () => {
+  const { homelab, issued, close } = await linked();
+  try {
+    const first = homelab.host.links!.admit(issued.token);
+    await delay(5);
+    const second = homelab.host.links!.admit(issued.token);
+    expect(second?.usedAt).toBe(first?.usedAt);
+  } finally {
+    await close();
+  }
+});
+
+test("a linked runtime can't run more than its share of tasks in one bot", async () => {
+  let release: (() => void) | undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const homelab = await runtime(HOMELAB, "homelab", "Research", {
+    text: "Busy",
+    until: held,
+  });
+  try {
+    const bot = homelab.first.id;
+    const issued = homelab.host.links!.grant({ id: LAPTOP, name: "laptop" });
+    const inbound = homelab.host.inbound();
+    const send = (n: number) =>
+      inbound.submit(issued.grant, bot, {
+        eventId: `handoff:h${n}:0`,
+        text: `Busy ${n}`,
+        handoff: {
+          id: `h${n}`,
+          kind: "task",
+          bot: { id: "chief", name: "Chief" },
+          title: "Busy work",
+        },
+      });
+    for (let n = 0; n < MAX_LINKED_TASKS_PER_BOT; n++) await send(n);
+    const gateway = homelab.host.runtime(bot).gateway;
+    await until(
+      async () =>
+        (await gateway.chats.state()).turns.filter(
+          (turn) => turn.status === "pending",
+        ).length === MAX_LINKED_TASKS_PER_BOT,
+    );
+    const refused = await send(MAX_LINKED_TASKS_PER_BOT).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(String(refused)).toContain("already has");
+    // The same brief again is a retry, not a new task.
+    await send(0);
+  } finally {
+    release?.();
+    await homelab.close();
   }
 });

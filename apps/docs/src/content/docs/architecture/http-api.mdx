@@ -100,7 +100,7 @@ A runtime that holds a [handoff link](/guides/handoffs/#hand-off-to-another-runt
 | `GET /bots/:botId/sessions/:sessionId/transcript` | The task's session, for `handoff_read`                                                   |
 | `DELETE /self`                                    | Revokes the link, when the runtime holding it stops using it                             |
 
-Every session and turn route answers 404 for anything but a task that runtime handed off. A session records the runtime from the grant, never from the request. The holding runtime treats no answer, a 5xx, 408 or 429 as the other runtime being unreachable, and 401 or 403 as the link being refused.
+Every session and turn route answers 404 for anything but a task that runtime handed off. A session records the runtime from the grant, never from the request. The holding runtime treats no answer, a 5xx, 408 or 429 as the other runtime being unreachable. It treats a link as refused only on 401 with code `link_unrecognized`, which the runtime and its web host answer to a token they don't know; any other 401 or 403, such as from a proxy, counts as unreachable. A new task answers 409 `busy` while 10 tasks from that runtime are already running in the bot.
 
 ## Addressing a bot
 

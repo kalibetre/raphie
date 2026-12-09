@@ -85,28 +85,30 @@ Your bots here are then told about the other runtime's bots, each named with its
 
 The link uses the address you paired through, so that address must work from this machine as well. An address that works only through an SSH tunnel from your laptop doesn't.
 
-| What                               | Effect                                                                                                                                                                              |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bots offered                       | The other runtime's bots, as it last listed them, refreshed every minute while it answers.                                                                                          |
-| Two bots with one name             | The bot names one with its runtime, as listed.                                                                                                                                      |
-| The other runtime can't be reached | The task waits until it is back, trying again after a growing wait of up to a minute, for as long as it takes. Its card says it can't reach that runtime; **Cancel** stops waiting. |
-| Approvals                          | Asked on the runtime doing the task: open its bot from a client paired with it.                                                                                                     |
-| **View in** and **Open**           | Open the other runtime's bot when this client is paired with it.                                                                                                                    |
-| Turning it off                     | Switch it off here, **Remove** it on the other runtime under **Handoffs between runtimes**, or forget the pairing. A handoff already running then fails.                            |
+| What                               | Effect                                                                                                                                                                                                                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bots offered                       | The other runtime's bots, as it last listed them, refreshed every minute while it answers.                                                                                                                                                                                      |
+| Two bots with one name             | The bot names one with its runtime, as listed.                                                                                                                                                                                                                                  |
+| The other runtime can't be reached | The task waits until it is back, trying again after a growing wait of up to a minute, for as long as it takes. A proxy in front of it that answers 401 or 403 counts as unreachable too, until it's fixed. Its card says it can't reach that runtime; **Cancel** stops waiting. |
+| Approvals                          | Asked on the runtime doing the task: open its bot from a client paired with it.                                                                                                                                                                                                 |
+| **View in** and **Open**           | Open the other runtime's bot when this client is paired with it.                                                                                                                                                                                                                |
+| Turning it off                     | Switch it off here, **Remove** it on the other runtime under **Handoffs between runtimes**, or forget the pairing. A handoff already running then fails.                                                                                                                        |
+| Turning it on again                | The new link replaces the old one, and the other runtime forgets the old one.                                                                                                                                                                                                   |
 
-Each runtime lists the runtimes that can hand its bots tasks under **Handoffs between runtimes**, with when each was last in touch.
+Each runtime lists the runtimes that can hand its bots tasks under **Handoffs between runtimes**, with when each was last in touch, to the minute.
 
 ## Limits
 
-| Limit                                     | Value                                                                               |
-| ----------------------------------------- | ----------------------------------------------------------------------------------- |
-| Open tasks from one bot to another        | 3                                                                                   |
-| Brief                                     | 4,000 characters                                                                    |
-| Task title                                | 80 characters                                                                       |
-| Result                                    | 32,000 characters                                                                   |
-| Where results appear                      | The web workspace and the desktop app, and the chat you last wrote from (see below) |
-| Tasks handed on from a handed-off session | None                                                                                |
-| Waiting for another runtime               | No limit; cancel the task to stop                                                   |
+| Limit                                         | Value                                                                               |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Open tasks from one bot to another            | 3                                                                                   |
+| Running tasks from another runtime in one bot | 10                                                                                  |
+| Brief                                         | 4,000 characters                                                                    |
+| Task title                                    | 80 characters                                                                       |
+| Result                                        | 32,000 characters                                                                   |
+| Where results appear                          | The web workspace and the desktop app, and the chat you last wrote from (see below) |
+| Tasks handed on from a handed-off session     | None                                                                                |
+| Waiting for another runtime                   | No limit; cancel the task to stop                                                   |
 
 ## Related
 

@@ -5,6 +5,14 @@ import { HANDOFF_RESULT_MAX_LENGTH } from "../../conversations/domain/admission.
 /** Open tasks one bot may have with each other bot at a time. */
 export const MAX_OPEN_HANDOFFS_PER_BOT = 3;
 
+/**
+ * Tasks one linked runtime may have running in one bot here at a time,
+ * whichever of its bots sent them. Each of its bots is held to
+ * MAX_OPEN_HANDOFFS_PER_BOT by its own runtime; this guards the receiving
+ * side against a runtime that doesn't.
+ */
+export const MAX_LINKED_TASKS_PER_BOT = 10;
+
 /** Working while any request is unfinished, else how the latest ended. */
 export function handoffStatus(handoff: Pick<Handoff, "requests">) {
   if (handoff.requests.some((request) => request.outcome === null))
