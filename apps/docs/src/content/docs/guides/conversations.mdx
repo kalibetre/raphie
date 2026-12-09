@@ -199,7 +199,7 @@ Each item has a short id such as `w-12`, a title, and a status. It is **active**
 - **Asking about them:** ask the bot what is going on, or about one thing by name. It looks items up when it needs them, and can read any item in full, closed ones included. Each message tells it only how many items are open and where they stand (for example "5 items: 1 running, 1 waiting, 3 active"), so the list doesn't fill the chat with a copy for every message. Its list puts its own requests, waits and handoffs first, then scheduled jobs, then deferred items.
 - **No duplicates:** the bot can't open a second item with the same title as an open one (case, spacing and punctuation aside); it's pointed to the open item instead.
 - **Saving work for later:** say “Save the design doc for later” or choose **Defer** on an open item under **Settings → Work**. Deferring a waiting item clears what it was waiting on. Ask “What's in my backlog?” to see the deferred items. When you're ready, ask the bot to start or choose **Make active** on the Work page.
-- **Only in your chat:** work items are yours. A Telegram group or Discord server channel with the bot never sees them, and the bot can't open or change them there. A [scheduled job](/guides/schedules/)'s run happens in the job's own session, so it isn't sent the count, can't use the work tools and doesn't read the chat; what it reads is the job's earlier runs. If its [home channel](/guides/schedules/#send-results-to-a-home-channel) is a group, those runs' replies go there too.
+- **Only in your chat:** work items are yours. Work-item tools are available in your private chat with the bot. Group chats and server channels have separate histories. A [scheduled job](/guides/schedules/)'s run happens in the job's own session, so it isn't sent the count, can't use the work tools and doesn't read the chat; what it reads is the job's earlier runs. If its [home channel](/guides/schedules/#send-results-to-a-home-channel) is a group, those runs' replies go there too.
 - **Scheduled jobs** are items too, opened when the job is saved and closed when it is removed. Each run happens in the item's session, and its reply posts in the chat as the bot's message, its tab marked **scheduled**; see [Scheduled jobs](/guides/schedules/#how-schedules-work).
 - **Handoffs** are items on both sides: a task the bot hands another bot from your chat waits on that bot, and a task it receives runs in the background, and its reply is posted in the chat; see [Handoffs](/guides/handoffs/#as-work-items).
 - **Closed items** are kept, listed apart from open ones.
@@ -337,25 +337,25 @@ An action interrupted by a crash or restart is marked uncertain and is never rep
 
 Open Settings from **Settings** at the bottom of the sidebar. Bot pages are grouped under each bot; app pages apply to every bot. Only the bot you came from starts unfolded; unfold another to see its pages, and choosing one of them folds the rest.
 
-| Page              | Controls                                                       | Guide                                    |
-| ----------------- | -------------------------------------------------------------- | ---------------------------------------- |
-| Profile           | Runtime, identity, personality, instructions and self-updates  | [Bots](/guides/bots/)                    |
-| You               | Name, time zone and what this bot knows about you              | [Owner profile](/guides/bots/#you)       |
-| Providers         | This bot's model connections: API keys or subscription sign-in | [Credentials](/operate/credentials/)     |
-| Models            | Compare models and choose the default for a bot's chat         | [First run](/start/first-run/)           |
-| Memory            | Backend, scope, and browsing saved memories                    | [Memory](/guides/memory/)                |
-| MCP               | Tool servers this bot can use                                  | [Tools](/guides/tools/)                  |
-| Skills            | Instructions the bot reads when a request matches              | [Skills](/guides/skills/)                |
-| Channels          | Telegram, Discord and Slack, plus the home channel             | [Channels](/guides/clients/)             |
-| Sandbox           | How commands run and their limits                              | [Workspaces](/guides/workspaces/)        |
-| Workspace         | Browse and download the bot's files                            | [Workspaces](/guides/workspaces/)        |
-| Work              | Open, deferred and closed work items                           | [Work items](#work-items)                |
-| Scheduled jobs    | Reminders and recurring prompts, with run history              | [Schedules](/guides/schedules/)          |
-| Activity          | The bot's recent events                                        | [Observability](/operate/observability/) |
-| Account (app)     | Sign-in, devices, paired runtimes and handoff links            | [Runtimes](/guides/runtimes/)            |
-| Appearance (app)  | Light, dark or system theme for this browser; app version      |                                          |
-| Diagnostics (app) | Trace collection switch and recent traces from all bots        | [Observability](/operate/observability/) |
-| UI plugins (app)  | Turn workspace plugins on or off in this browser               | [UI plugins](#ui-plugins)                |
+| Page              | Controls                                                       | Guide                                           |
+| ----------------- | -------------------------------------------------------------- | ----------------------------------------------- |
+| Profile           | Runtime, identity, personality, instructions and self-updates  | [Bots](/guides/bots/)                           |
+| You               | Name, time zone and what this bot knows about you              | [Owner profile](/guides/bots/#you)              |
+| Providers         | This bot's model connections: API keys or subscription sign-in | [Credentials](/operate/credentials/)            |
+| Models            | Compare models and choose the default for a bot's chat         | [First run](/start/first-run/)                  |
+| Memory            | Backend, scope, and browsing saved memories                    | [Memory](/guides/memory/)                       |
+| MCP               | Tool servers this bot can use                                  | [Tools](/guides/tools/)                         |
+| Skills            | Instructions the bot reads when a request matches              | [Skills](/guides/skills/)                       |
+| Channels          | Telegram, Discord and Slack, plus the home channel             | [Channels](/guides/clients/#messaging-channels) |
+| Sandbox           | How commands run and their limits                              | [Workspaces](/guides/workspaces/)               |
+| Workspace         | Browse and download the bot's files                            | [Workspaces](/guides/workspaces/)               |
+| Work              | Open, deferred and closed work items                           | [Work items](#work-items)                       |
+| Scheduled jobs    | Reminders and recurring prompts, with run history              | [Schedules](/guides/schedules/)                 |
+| Activity          | The bot's recent events                                        | [Observability](/operate/observability/)        |
+| Account (app)     | Sign-in, devices, paired runtimes and handoff links            | [Runtimes](/guides/runtimes/)                   |
+| Appearance (app)  | Light, dark or system theme for this browser; app version      |                                                 |
+| Diagnostics (app) | Trace collection switch and recent traces from all bots        | [Observability](/operate/observability/)        |
+| UI plugins (app)  | Turn workspace plugins on or off in this browser               | [UI plugins](#ui-plugins)                       |
 
 Pages with a form block navigation while you have unsaved changes; save or discard first.
 
