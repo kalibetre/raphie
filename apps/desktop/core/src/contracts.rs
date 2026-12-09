@@ -2192,6 +2192,9 @@ pub struct TurnWork {
     /// from the chat.
     #[serde(default)]
     pub request: Option<String>,
+    /// The bot that handed this task off. Only on a received handoff's result.
+    #[serde(default)]
+    pub from: Option<String>,
 }
 
 /// The work item's brief, result or reminder.

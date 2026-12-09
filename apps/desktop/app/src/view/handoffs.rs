@@ -186,12 +186,7 @@ fn request_card(s: &Ui, sent: &SentRequest<'_>, look: &Look) -> El {
         ));
     }
     let reaches = s.reaches(handoff.to.runtime.as_ref());
-    card.child(foot.child(view_in(
-        &handoff.to,
-        handoff.to_session_id.as_deref(),
-        reaches,
-        t,
-    )))
+    card.child(foot.child(view_in(&handoff.to, reaches, t)))
 }
 
 /// The amber line a card shows over its body (the web's `.handoff-waiting`).
@@ -236,7 +231,6 @@ fn unreachable_row(handoff: &Handoff, t: &Theme) -> El {
 /// "Research is waiting for your approval." with a way to it.
 fn waiting_row(handoff: &Handoff, t: &Theme) -> El {
     let bot = handoff.to.id.clone();
-    let session = handoff.to_session_id.clone();
     row().w_full().px(14.0).pt(10.0).child(
         attention_line(
             format!("rd-handoff-waiting-{}", handoff.id),
@@ -247,7 +241,7 @@ fn waiting_row(handoff: &Handoff, t: &Theme) -> El {
         .child(
             button(t, Kind::Outline, Size::Small, None, "Review")
                 .key(format!("rd-handoff-review-{}", handoff.id))
-                .on_press(move |s: &mut Ui| s.open_bot(&bot, session.as_deref())),
+                .on_press(move |s: &mut Ui| s.open_bot(&bot)),
         ),
     )
 }
@@ -270,7 +264,6 @@ pub fn sources(turn: &SessionTurn, look: &Look) -> Option<El> {
     for read in &turn.read_sessions {
         let tone = look.tones.of(&read.bot.id).body;
         let id = read.bot.id.clone();
-        let session = read.session_id.clone();
         let name = bot_label(&read.bot);
         let words = format!("Read from {name}");
         let from = words.len() - name.len();
@@ -329,18 +322,17 @@ pub fn sources(turn: &SessionTurn, look: &Look) -> Option<El> {
                     .shrink(),
             )
             .child(action)
-            .on_press(move |s: &mut Ui| s.open_bot(&id, Some(&session)));
+            .on_press(move |s: &mut Ui| s.open_bot(&id));
         list = list.child(pill);
     }
     Some(list)
 }
 
-/// "View in Research ›": the other bot's session, once it has one and
-/// this app `reaches` the runtime it runs on.
-fn view_in(bot: &HandoffBot, session: Option<&str>, reaches: bool, t: &Theme) -> El {
+/// "View in Research ›": the other bot's chat, where the task is a work
+/// item, when this app `reaches` the runtime it runs on.
+fn view_in(bot: &HandoffBot, reaches: bool, t: &Theme) -> El {
     let label = format!("View in {}", bot_label(bot));
     let id = bot.id.clone();
-    let session = session.map(str::to_owned);
     pressable(
         button(t, Kind::Outline, Size::Small, None, &label)
             .key(format!("rd-handoff-view-{}", bot.id))
@@ -349,8 +341,8 @@ fn view_in(bot: &HandoffBot, session: Option<&str>, reaches: bool, t: &Theme) ->
                     .color(t.foreground)
                     .a11y_hidden(),
             ),
-        session.is_some() && reaches,
-        move |s: &mut Ui| s.open_bot(&id, session.as_deref()),
+        reaches,
+        move |s: &mut Ui| s.open_bot(&id),
     )
 }
 
@@ -372,7 +364,6 @@ fn shared_card(sent: &[SentRequest<'_>], look: &Look) -> El {
         .border_layout();
     for (i, item) in sent.iter().enumerate() {
         let bot = item.handoff.to.id.clone();
-        let session = item.handoff.to_session_id.clone();
         let mut line = row()
             .key(card_key(&item.handoff.id, item.index))
             .role("listitem")
@@ -408,8 +399,8 @@ fn shared_card(sent: &[SentRequest<'_>], look: &Look) -> El {
                         .color(t.foreground)
                         .a11y_hidden(),
                 ),
-                session.is_some(),
-                move |s: &mut Ui| s.open_bot(&bot, session.as_deref()),
+                true,
+                move |s: &mut Ui| s.open_bot(&bot),
             ));
         if i > 0 {
             line = line.border_sides([1.0, 0.0, 0.0, 0.0], t.border);
@@ -529,12 +520,6 @@ fn result(s: &Ui, turn: &SessionTurn, handoff: &TurnHandoff, look: &Look) -> El 
         HandoffOutcome::Failed | HandoffOutcome::Unknown => "could not finish",
     };
     let open = s.open_reports.contains(&turn.id);
-    // The sending bot's record names the other bot's session.
-    let session = s
-        .handoffs()
-        .iter()
-        .find(|item| item.id == handoff.id)
-        .and_then(|item| item.to_session_id.clone());
     let mut card = card(
         format!("rd-turn-{}", turn.id),
         format!("Result from {}", bot_label(&handoff.bot)),
@@ -600,8 +585,8 @@ fn result(s: &Ui, turn: &SessionTurn, handoff: &TurnHandoff, look: &Look) -> El 
             )
             .on_press(move |s: &mut Ui| Ui::toggle(&mut s.open_reports, &turn_id)),
         );
-    if session.is_some() && s.reaches(handoff.bot.runtime.as_ref()) {
-        foot = foot.child(view_in(&handoff.bot, session.as_deref(), true, t));
+    if s.reaches(handoff.bot.runtime.as_ref()) {
+        foot = foot.child(view_in(&handoff.bot, true, t));
     }
     card.child(foot)
 }
@@ -967,11 +952,10 @@ fn delegate_list(groups: &[DelegateGroup<'_>], look: &Look) -> El {
                 .child(status_pill(status, t));
             if handoff.waiting {
                 let bot = handoff.to.id.clone();
-                let session = handoff.to_session_id.clone();
                 line = line.child(
                     button(t, Kind::Outline, Size::Small, None, "Review")
                         .key(format!("rd-delegate-review-{}", handoff.id))
-                        .on_press(move |s: &mut Ui| s.open_bot(&bot, session.as_deref())),
+                        .on_press(move |s: &mut Ui| s.open_bot(&bot)),
                 );
             }
             list = list.child(line);
@@ -985,10 +969,8 @@ fn delegate_list(groups: &[DelegateGroup<'_>], look: &Look) -> El {
 /// requests still report back to it.
 pub fn note(s: &Ui, from: &HandedOffBy, look: &Look) -> El {
     let t = &look.theme;
+    // Back to the bot that handed the task off, on its chat.
     let id = from.id.clone();
-    // Back to the conversation that handed the task off. Sessions from
-    // before it was recorded open the bot's last conversation.
-    let session = from.session_id.clone();
     let name = bot_label(&from.bot());
     let words = format!(
         "{name} handed off this task and gets the results of its requests. What you write here stays here."
@@ -1023,7 +1005,7 @@ pub fn note(s: &Ui, from: &HandedOffBy, look: &Look) -> El {
             )
             .key("rd-handoff-note-open"),
             s.reaches(from.runtime.as_ref()),
-            move |s: &mut Ui| s.open_bot(&id, session.as_deref()),
+            move |s: &mut Ui| s.open_bot(&id),
         ))
 }
 

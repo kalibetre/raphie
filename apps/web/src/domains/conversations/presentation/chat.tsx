@@ -320,7 +320,6 @@ export function Chat({
               handoff={turn.handoff}
               text={turn.text}
               at={turn.createdAt}
-              record={handoffItems.find((item) => item.id === turn.handoff?.id)}
             />
           )}
           {turnWork(turn, steps.get(turn.id) ?? [])}

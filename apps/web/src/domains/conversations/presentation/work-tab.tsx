@@ -8,9 +8,9 @@ const stamp = {
 } as const;
 
 /**
- * Where a bot's message came from, under its name: the work item, the owner's
- * request that started it (a scheduled job answers no one, so it says
- * "scheduled"), and, once the message is finished, a stamp with how the run
+ * Where a bot's message came from, under its name: the work item, the
+ * request that started it (the owner's, or another bot's with its name; a
+ * scheduled job answers no one, so it says "scheduled"), and, once the message is finished, a stamp with how the run
  * ended. With `onOpen` the tab is a link to its item on the Work page.
  */
 export function WorkTab({
@@ -28,11 +28,14 @@ export function WorkTab({
     !reminder && turn.status === "done"
       ? (work?.outcome ?? "completed")
       : undefined;
+  // A task another bot handed off is quoted with that bot's name.
   const from = work?.request
-    ? `“${work.request}”`
-    : turn.scheduled
-      ? "scheduled"
-      : undefined;
+    ? `${work.from ? `${work.from}: ` : ""}“${work.request}”`
+    : work?.from
+      ? `from ${work.from}`
+      : turn.scheduled
+        ? "scheduled"
+        : undefined;
   const content = (
     <>
       <span className="work-tab-text">

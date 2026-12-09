@@ -416,11 +416,6 @@ export function Composer({
               sessionId={conversationId}
               draftMode={draftMode}
               onDraftMode={(mode) => setPermission({ key, mode })}
-              askOnly={
-                handedOffBy
-                  ? `Not in a task from ${handedOffBy.name}: each command needs your approval.`
-                  : undefined
-              }
             />
           }
           <HandoffDelegates sessionId={conversationId} handoffs={handoffs} />

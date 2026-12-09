@@ -1448,16 +1448,19 @@ pub fn conversation_work(ui: &mut Ui) {
         return;
     };
     use raphie_core::contracts::{HandoffOutcome, TurnWork, TurnWorkKind};
-    for (turn, (title, outcome, request)) in observation.turns.iter_mut().zip([
+    // The second is a task Raphie handed off: its tab names the sender.
+    for (turn, (title, outcome, request, from)) in observation.turns.iter_mut().zip([
         (
             "Venue research",
             HandoffOutcome::Completed,
             "look into venues for the offsite",
+            None,
         ),
         (
             "Catering quotes",
             HandoffOutcome::Cancelled,
             "compare catering quotes",
+            Some("Raphie"),
         ),
     ]) {
         turn.work = Some(TurnWork {
@@ -1466,6 +1469,7 @@ pub fn conversation_work(ui: &mut Ui) {
             kind: TurnWorkKind::Result,
             outcome: Some(outcome),
             request: Some(request.into()),
+            from: from.map(Into::into),
         });
     }
     let mut reminder = turn(

@@ -7,7 +7,7 @@ sidebar:
 
 import { Sequence } from "~/components/diagram";
 
-Any bot can hand a task to any other of your bots. The other bot works on the task in its own session, and its result comes back to the conversation the task came from as a new turn. The first bot then tells you what came back.
+Any bot can hand a task to any other of your bots. The other bot takes it as a work item and works on it in the background; its reply is posted in its chat with you and comes back to the conversation the task came from as a new turn. The first bot then tells you what came back.
 
 There is nothing to turn on: once you have a second bot, every bot is offered the handoff tools. To hand tasks to a bot on another of your machines, turn on a [handoff link](#hand-off-to-another-runtime) first.
 
@@ -21,9 +21,9 @@ Ask the bot in a conversation, for example "Ask @Research to compare Hindsight a
   actors={["You", "Chief of staff", "Research"]}
   steps={[
     ["You", "Chief of staff", "Ask for the comparison"],
-    ["Chief of staff", "Research", "Brief, in a new session"],
+    ["Chief of staff", "Research", "Brief, as a work item"],
     ["Chief of staff", "You", "Handed off", "reply"],
-    ["Research", "Research", "Work on the task"],
+    ["Research", "Research", "Work on the task, reply in its chat"],
     ["Research", "Chief of staff", "Result, as a new turn", "reply"],
     ["Chief of staff", "You", "What came back", "reply"],
   ]}
@@ -33,44 +33,45 @@ Ask the bot in a conversation, for example "Ask @Research to compare Hindsight a
 
 You follow a task from the conversation you started it in:
 
-| Where                   | What you see                                                                                                                                                           |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Under the bot's reply   | A card with the other bot, the brief and its status: Working, Needs your approval, Done, Failed or Cancelled. **Cancel** stops it; **View in** opens its session.      |
-| In the composer         | One avatar per bot still working for this conversation, circled while it works and amber when it waits for you. Select it to list the tasks, review or jump to a card. |
-| When the result is back | A card in place of your message, with **Show report** for the other bot's reply as written, followed by the first bot's own summary.                                   |
-| In the other bot's list | The task's session, marked **From** the bot that sent it.                                                                                                              |
+| Where                   | What you see                                                                                                                                                               |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Under the bot's reply   | A card with the other bot, the brief and its status: Working, Needs your approval, Done, Failed or Cancelled. **Cancel** stops it; **View in** opens the other bot's chat. |
+| In the composer         | One avatar per bot still working for this conversation, circled while it works and amber when it waits for you. Select it to list the tasks, review or jump to a card.     |
+| When the result is back | A card in place of your message, with **Show report** for the other bot's reply as written, followed by the first bot's own summary.                                       |
+| In the other bot's chat | Its reply, posted as its message under a tab naming the task, the bot that sent it and the brief's start, with **Done**, **Failed** or **Cancelled**.                      |
 
 If you last wrote in that conversation from Telegram or Discord, the first bot's reply about the result is sent to that chat too, headed "Research finished:" and the task title. Once you carry on in the web workspace or the desktop app, results stay there. The other bot's report itself is not sent, only the first bot's reply.
 
-When the other bot needs an approval, **Review** opens its session, where you approve or reject as usual.
+When the other bot needs an approval, **Review** opens its chat, where the approval waits like any from its background work.
 
-Each task gets its own session on the other bot's side. A follow-up on a task continues in that task's session; a new task starts a fresh one, so each brief has to stand on its own.
+On the other bot's side each task is a work item that runs in the background, in a session of its own that you never open. A follow-up on a task continues there, and its reply is posted to the chat too; a new task starts a fresh one, so each brief has to stand on its own.
 
 ### As work items
 
 A task handed off from a bot's chat is also one of that bot's [work items](/guides/conversations/#work-items), under **Settings → Work**, tagged **To** and the other bot's name. It waits on the other bot while a request is out, and keeps each result as its latest. **Stop run** on it cancels the task, as does marking it done or dropping it while it runs; the task's result is then kept on the item but not posted to the chat. The bot closes the item once it has told you what came back. A handoff's item reopens only with a follow-up, not by hand.
 
-The bot that receives a task keeps a work item for it too, marked as **a task from** the bot that sent it. It is active while the bot works on the task and closes with its answer; a follow-up reopens it. Closing it while it runs stops the task, and the sending bot is told it was cancelled.
+The bot that receives a task keeps a work item for it too, marked as **a task from** the bot that sent it. It is active while the bot works on the task and closes with its answer, which is posted in the bot's chat; a follow-up reopens it. **Stop run** on it, or closing it while it runs, stops the task, and the sending bot is told it was cancelled.
 
 ## What the other bot may do
 
 A handed-off task does not carry your authority. The other bot receives the brief as a request from a named bot, not as your words.
 
-| Rule                     | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Its own session          | One per task, titled with the task and marked with the bot that sent it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| You can continue it      | You can write in it yourself from the web or desktop app, for example to keep working with the bot that did the task. The bot is told your messages come from you, and its replies to you stay in its session. **Open** beside the note goes back to the conversation that handed the task off. The sending bot still gets back only the results of its own requests, but when you ask it what happened there, it can read that session with its `handoff_read` tool: its own briefs, what you wrote, and the other bot's replies. It can read only sessions it handed a task to. A reply that read one ends with **Read from Research**, the task's title and **View in Research**, which opens that session. Telegram and Discord cannot reach this session. |
-| Always asks              | The session stays in Ask mode; Full access is refused. Tool approvals come to you, and each call is approved on its own: **Approve for session** is not offered.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| No handing on            | A bot working on a handed-off task cannot hand it to a third bot, and `@` in its composer offers no bots.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Separate memory and data | Each bot keeps its own memory, workspace and credentials. Only the brief and the reply cross.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Rule                     | Effect                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Its own work item        | One per task, titled with the task and marked with the bot that sent it. It runs in the background, like the bot's other work items, and its reply is posted in the bot's chat.                                                                                                                                                                                                        |
+| Its own permission mode  | The bot's chat decides: in Ask mode its tool calls wait for your approval in that chat, and on Full access they run. The sending bot cannot change it.                                                                                                                                                                                                                                 |
+| Reading back             | The sending bot gets back only the results of its own requests. When you ask it what happened, it can read the task's session with its `handoff_read` tool: its own briefs and the other bot's replies. It can read only sessions it handed a task to. A reply that read one ends with **Read from Research**, the task's title and **View in Research**, which opens Research's chat. |
+| No handing on            | A bot working on a handed-off task cannot hand it to a third bot.                                                                                                                                                                                                                                                                                                                      |
+| No lasting changes       | A handed-off task cannot change the bot's jobs, work items, instructions, personality or skills; only your own chat with the bot can.                                                                                                                                                                                                                                                  |
+| Separate memory and data | Each bot keeps its own memory, workspace and credentials. Only the brief and the reply cross.                                                                                                                                                                                                                                                                                          |
 
 ## Cancel a task
 
-Choose **Cancel** on the task's card, or **Stop task** in the other bot's composer. Either way, the other bot stops, and the first bot is told the task was cancelled and says so in its conversation.
+Choose **Cancel** on the task's card, or **Stop run** on its work item under the other bot's **Settings → Work**. Either way, the other bot stops, and the first bot is told the task was cancelled and says so in its conversation.
 
 ## Results, failures and restarts
 
-The other bot's reply returns as written, up to 32,000 characters. A longer reply is cut, with a note that the full reply is in the other bot's session. If the other bot's turn fails, or the bot is deleted, the first bot is told the task failed and why.
+The other bot's reply returns as written, up to 32,000 characters. A longer reply is cut, with a note saying so. If the other bot's turn fails, or the bot is deleted, the first bot is told the task failed and why.
 
 Handoffs are durable. A task survives a restart of either bot: the other bot's turn recovers like any other turn, and the first bot keeps waiting for it, checking every 2 seconds. Delivering a brief or a result is tried four times in all, waiting 1, 2 and 4 seconds between attempts; each attempt reuses the same event ID, so the receiving bot admits one turn.
 
@@ -107,7 +108,7 @@ Each runtime lists the runtimes that can hand its bots tasks under **Handoffs be
 | Task title                                    | 80 characters                                                                       |
 | Result                                        | 32,000 characters                                                                   |
 | Where results appear                          | The web workspace and the desktop app, and the chat you last wrote from (see below) |
-| Tasks handed on from a handed-off session     | None                                                                                |
+| Tasks handed on from a handed-off task        | None                                                                                |
 | Waiting for another runtime                   | No limit; cancel the task to stop                                                   |
 
 ## Related

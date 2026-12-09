@@ -194,6 +194,8 @@ export type TurnWork = {
    * came from the chat. Only on results; never on a scheduled job's.
    */
   request?: string;
+  /** The bot that handed this task off. Only on a received handoff's result. */
+  from?: string;
 };
 
 export type ConversationDelivery = {
