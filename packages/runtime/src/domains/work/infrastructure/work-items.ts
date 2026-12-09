@@ -590,6 +590,7 @@ export function createWorkTools(
           "For work that takes a while, such as research, comparisons or drafting something long, start it in the background with work_start instead of doing it in this reply: it runs in the item's own session, keeps that context for follow-ups, and its result comes back to this chat as a new message. Tell the owner you are on it; don't wait for it or invent its result. Send a follow-up to the same item with work_start again once its run has ended.",
           "When a tool starts work in another agent app, such as a thread in T3 Code, Raphie links it to a work item for you: to the one item you opened in this turn, an open item with its title, or a new one. The tool's result names that item; keep it current instead of opening another. Pass the owner's words about where and how to run it, such as the model, effort or profile, to the app as they said them.",
           "Linked work is a conversation the owner carries on in that app, not a job that finishes: Raphie doesn't report its turns to this chat, so don't poll the app, promise to check back or tell the owner it finished. Never send a message to linked work to ask how it is going, for a status or for a summary: a message interrupts or redirects it. Send one only when the owner's message asks you to tell it something; Raphie refuses any other. When the owner asks about it (“any update?”, “this session”, “that thread”), take the linked item their message quotes, else the one they name, else the most recently changed open linked item; if that still leaves several, ask which. Answer with work_read and show: true, which reads it from the app now and shows them its card (state, branch, pull requests and a way to open it), and add only what the card doesn't say; read the app itself with its own tools only when they want more than that.",
+          "A task handed to another of the owner's bots is not linked work, even when that bot works on it in an agent app: the handoff instructions cover asking it and reading its progress.",
           "Work items are only for your chat with the owner; never mention them anywhere else.",
         ].join("\n"),
       ),
@@ -750,7 +751,11 @@ export function createWorkTools(
               applyStatus(item, live.status)
             )
               item.updatedAt = Date.now();
-            if (!args.show || !item.link) return JSON.stringify(item);
+            if (!args.show || !item.link)
+              // A handed-off task's progress is in the other bot's session.
+              return item.origin?.kind === "handoff-sent"
+                ? `${JSON.stringify(item)}\nHanded to ${item.origin.bot.name}: read what it has done so far with handoff_read, and ask it something with handoff_follow_up (handoff ${item.origin.handoffId}).`
+                : JSON.stringify(item);
             const shown = linkedCard(item.link);
             const drawn = await attachCard(
               tx,

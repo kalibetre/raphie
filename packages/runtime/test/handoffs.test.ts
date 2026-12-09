@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import type { JsonObject } from "@earendil-works/pi-durable";
 
 import { Gateway } from "../src/bootstrap/agent-runtime.ts";
 import { BotHost } from "../src/bootstrap/bot-host.ts";
@@ -1198,5 +1199,107 @@ test("a task that waits on the owner in a bot with no chat yet shows in a new ch
   } finally {
     await gateway.close();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("asked for an update on a running task, the bot can read it and ask the other bot", async () => {
+  const release = Promise.withResolvers<void>();
+  const requests: { role: string; text: string }[][] = [];
+  let prompt = "";
+  let ids = { item: "", handoff: "" };
+  const app = await twoBots(
+    { pauseOn: { text: "Compare Hindsight", until: release.promise } },
+    {
+      requests: (messages) => requests.push(messages),
+      systemPrompt: (text) => {
+        prompt = text;
+      },
+      toolFor: (text): { name: string; args: JsonObject } | undefined =>
+        text.includes("Ask Research to compare")
+          ? {
+              name: "handoff_create",
+              args: {
+                bot: "research",
+                title: "Compare memory backends",
+                brief: "Compare Hindsight and Honcho.",
+              },
+            }
+          : text.includes("Any update")
+            ? { name: "work_read", args: { id: ids.item } }
+            : text.includes("Ask Research how")
+              ? {
+                  name: "handoff_follow_up",
+                  args: { id: ids.handoff, brief: "How is it going?" },
+                }
+              : undefined,
+    },
+  );
+  try {
+    const gateway = app.chief.gateway;
+    const owner = await gateway.sessions.submit(app.actor, {
+      eventId: "owner-1",
+      text: "Ask Research to compare memory backends.",
+    });
+    const sent = async () =>
+      (await gateway.work.state()).items.find(
+        (i) => i.origin?.kind === "handoff-sent",
+      );
+    await until(async () => !!(await sent())?.run?.turnId, 1000);
+    const [handoff] = await app.handoffs.read();
+    ids = { item: (await sent())!.id, handoff: handoff!.id };
+    const idle = () =>
+      until(async () =>
+        (await gateway.chats.state()).turns.every(
+          (t) => t.status !== "pending",
+        ),
+      );
+    await idle();
+    // The instructions say how to answer, and the item says where to look.
+    expect(prompt).toContain(
+      "When the owner asks how a handed-off task is going, read the other bot's session with handoff_read",
+    );
+    expect(prompt).toContain(
+      "A task handed to another of the owner's bots is not linked work",
+    );
+    await gateway.sessions.submit(app.actor, {
+      eventId: "owner-2",
+      sessionId: owner.sessionId,
+      text: "Any update from Research?",
+    });
+    await idle();
+    const read = requests
+      .flat()
+      .find((m) => m.role === "toolResult" && m.text.includes(ids.item));
+    expect(read?.text).toContain(
+      `Handed to Research: read what it has done so far with handoff_read, and ask it something with handoff_follow_up (handoff ${ids.handoff}).`,
+    );
+    // Asked while Research still works on the brief, the question waits
+    // behind it in the task's session, then comes back as a result.
+    await gateway.sessions.submit(app.actor, {
+      eventId: "owner-3",
+      sessionId: owner.sessionId,
+      text: "Ask Research how it is going.",
+    });
+    await until(
+      async () => (await app.handoffs.read())[0]!.requests.length === 2,
+    );
+    release.resolve();
+    await until(
+      async () =>
+        (await app.handoffs.read())[0]?.requests[1]?.outcome === "completed",
+      1000,
+    );
+    const recipient = app.host.runtime(app.research.id).gateway;
+    const task = (await recipient.chats.state()).turns.filter(
+      (t) => t.handoff?.kind === "task",
+    );
+    expect(task.map((t) => t.text)).toEqual([
+      "Compare Hindsight and Honcho.",
+      "How is it going?",
+    ]);
+    expect(new Set(task.map((t) => t.conversationId)).size).toBe(1);
+  } finally {
+    release.resolve();
+    await app.close();
   }
 });
