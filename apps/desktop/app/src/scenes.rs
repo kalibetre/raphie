@@ -61,6 +61,7 @@ pub const SCENES: &[Scene] = &[
     ("inbox-empty", inbox_empty),
     ("conversation", conversation),
     ("conversation-quote", conversation_quote),
+    ("conversation-long-link", conversation_long_link),
     ("compaction", compaction),
     ("compaction-open", compaction_open),
     ("attachments", attachments),
@@ -2625,6 +2626,23 @@ pub fn conversation_quote(ui: &mut Ui) {
             raphie_core::contracts::QuoteAuthor::Owner,
             &first.text,
         );
+    }
+}
+
+/// "Plan the week" where the owner pasted a long link, a run of text with
+/// nowhere to break.
+pub fn conversation_long_link(ui: &mut Ui) {
+    conversation(ui);
+    // In a phone-sized window, the chat rather than the roster.
+    ui.narrow_home = false;
+    if let Some(turn) = ui
+        .model
+        .conversation
+        .as_mut()
+        .and_then(|c| c.observation.as_mut())
+        .and_then(|o| o.turns.get_mut(1))
+    {
+        turn.text = "Can you check this? https://example.com/dashboard/0f9e1fa9b46c7525b103c4d1/agents/01a2560b9d0f71549a2a/configuration?section=template#diff6b5e701c10e552bde0862ef291e525d6d3ff4e7553c79a273d2db".into();
     }
 }
 
