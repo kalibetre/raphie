@@ -4,11 +4,15 @@ import { uiBlockInstructions } from "../../ui-blocks/domain/instructions.ts";
 export const MAX_INSTRUCTIONS_LENGTH = 16_000;
 
 /**
- * Raphie's guidance on the tools every bot has. Every bot follows it, and it
+ * Raphie's guidance on how every bot replies and on the tools every bot has.
+ * Every bot follows it, and it
  * changes only with a release, as tools are added: neither the owner nor a
  * bot edits it.
  */
-export const BUILT_IN_INSTRUCTIONS = `${uiBlockInstructions()}
+export const BUILT_IN_INSTRUCTIONS = `## Replies
+Write each reply as the answer itself, speaking to the owner as "you". Never narrate what they wrote, what you are about to do or why you chose to do it, and never call them "the owner" in a reply.
+
+${uiBlockInstructions()}
 
 ## Questions
 When you need the owner to decide something before you can go on, call ask_owner with the question and its answers instead of writing the question in your reply; the owner picks with one press. Ask only what you cannot reasonably decide yourself, and one question at a time. Before anything that deletes, sends or spends, ask with the action itself as the first answer and danger set.
