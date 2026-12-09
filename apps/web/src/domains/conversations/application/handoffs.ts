@@ -1,4 +1,9 @@
-import type { Handoff, HandoffRequest } from "@raphie/contracts";
+import type {
+  Handoff,
+  HandoffBot,
+  HandoffRequest,
+  RuntimeRef,
+} from "@raphie/contracts";
 
 /** The open handoffs a session started, for the bots working on them. */
 export function openHandoffs(items: readonly Handoff[], sessionId?: string) {
@@ -17,14 +22,15 @@ export type DelegateGroup = {
 export function delegateGroups(open: readonly Handoff[]): DelegateGroup[] {
   const groups = new Map<string, DelegateGroup>();
   for (const handoff of open) {
-    const group = groups.get(handoff.to.id) ?? {
+    const key = `${handoff.to.runtime?.id ?? ""}/${handoff.to.id}`;
+    const group = groups.get(key) ?? {
       bot: handoff.to,
       handoffs: [],
       waiting: false,
     };
     group.handoffs.push(handoff);
     group.waiting ||= !!handoff.waiting;
-    groups.set(handoff.to.id, group);
+    groups.set(key, group);
   }
   return [...groups.values()].sort(
     (a, b) => Number(b.waiting) - Number(a.waiting),
@@ -39,10 +45,10 @@ export function delegateLabel(groups: readonly DelegateGroup[]) {
     const others = groups
       .flatMap((group) => group.handoffs)
       .filter((handoff) => !handoff.waiting).length;
-    return `${waiting.bot.name} needs you${others ? ` · ${others} more working` : ""}`;
+    return `${botLabel(waiting.bot)} needs you${others ? ` · ${others} more working` : ""}`;
   }
   if (groups.length === 1)
-    return `${groups[0]!.bot.name} is on it${tasks > 1 ? ` · ${tasks} tasks` : ""}`;
+    return `${botLabel(groups[0]!.bot)} is on it${tasks > 1 ? ` · ${tasks} tasks` : ""}`;
   return `${groups.length} bots on it · ${tasks} tasks`;
 }
 
@@ -75,3 +81,23 @@ export const statusLabel = {
   failed: "Failed",
   cancelled: "Cancelled",
 } as const;
+
+/** A bot's name, with its runtime when it runs on another one. */
+export const botLabel = (bot: HandoffBot) =>
+  bot.runtime ? `${bot.name} (${bot.runtime.name})` : bot.name;
+
+/**
+ * Which runtime a client opens a handoff's other bot on: the one in view
+ * when it runs beside this bot, `""` for this host's own runtime, a paired
+ * runtime's id, or null when this client isn't paired with it.
+ */
+export function runtimeKey(
+  runtime: RuntimeRef | undefined,
+  current: string,
+  localId: string | undefined,
+  paired: readonly string[],
+): string | null {
+  if (!runtime) return current;
+  if (runtime.id === localId) return "";
+  return paired.includes(runtime.id) ? runtime.id : null;
+}

@@ -46,6 +46,7 @@ use crate::contracts::{
     SessionSummary, SubmitMessage, UpdateBotProfile,
 };
 use crate::contracts::{AskAnswer, AskStatus};
+use crate::handoff_links::{self, LinkError};
 use crate::inbox::JobUpdates;
 use crate::jobs::{JobAction, NewJob};
 use crate::local_install;
@@ -405,6 +406,19 @@ pub enum Command {
     /// Stop the other bot's work on one of a bot's handoffs.
     CancelHandoff {
         bot_id: String,
+        id: String,
+    },
+    /// Load the signed-in runtime's handoff links and the ones it granted.
+    LoadHandoffLinks,
+    /// Let the signed-in runtime's bots hand tasks to the paired runtime
+    /// `runtime`'s bots, or stop them. Only from this machine: the link uses
+    /// the paired runtime's address as this app knows it.
+    SetHandoffLink {
+        runtime: String,
+        on: bool,
+    },
+    /// Withdraw a link the signed-in runtime granted.
+    RevokeHandoffGrant {
         id: String,
     },
     /// Load a bot's work items, open and closed.
@@ -1041,6 +1055,9 @@ impl Engine {
             Command::SaveExport { name, contents } => self.save_export(name, contents),
             Command::LoadHandoffs { bot_id } => self.load_handoffs(bot_id),
             Command::CancelHandoff { bot_id, id } => self.cancel_handoff(bot_id, id),
+            Command::LoadHandoffLinks => self.load_handoff_links(),
+            Command::SetHandoffLink { runtime, on } => self.set_handoff_link(runtime, on),
+            Command::RevokeHandoffGrant { id } => self.revoke_handoff_grant(id),
             Command::LoadWork { bot_id } => self.load_work(bot_id),
             Command::OpenWork {
                 bot_id,
@@ -1387,6 +1404,18 @@ impl Engine {
     }
 
     fn forget_runtime(&mut self, origin: Origin) {
+        // Forgetting a runtime ends the signed-in runtime's link to it too,
+        // best effort, while this app can still say which one it is.
+        let unlink = self
+            .api
+            .clone()
+            .filter(|home| home.origin().is_local() && home.origin() != &origin)
+            .zip(
+                self.paired
+                    .iter()
+                    .find(|runtime| runtime.origin == origin)
+                    .map(|runtime| runtime.id.clone()),
+            );
         self.paired.retain(|runtime| runtime.origin != origin);
         self.save_paired();
         self.emit.emit(Event::PairedRuntimes(self.paired.clone()));
@@ -1398,6 +1427,12 @@ impl Engine {
         let store = self.store.clone();
         let emit = self.emit.clone();
         tokio::spawn(async move {
+            if let Some((home, id)) = unlink
+                && handoff_links::unlink(&home, &id).await.is_ok()
+                && let Ok(links) = home.handoff_links().await
+            {
+                emit.emit(Event::HandoffLinks(links));
+            }
             if let Err(message) = paired::forget(store, origin).await {
                 emit.emit(Event::Problem(message));
             }
@@ -2765,6 +2800,112 @@ impl Engine {
                     message: error.to_string(),
                 }),
             }
+        });
+    }
+
+    // ----- Handoff links between runtimes -----
+
+    fn load_handoff_links(&mut self) {
+        let Some(home) = self.api.clone() else {
+            return;
+        };
+        let emit = self.emit.clone();
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            match home.handoff_links().await {
+                Ok(links) => emit.emit(Event::HandoffLinks(links)),
+                Err(ApiError::Unauthenticated) => {
+                    let _ = inbox.send(Input::Expired);
+                }
+                // An older runtime has none; the group stays hidden.
+                Err(_) => {}
+            }
+        });
+    }
+
+    fn set_handoff_link(&mut self, runtime: String, on: bool) {
+        let Some(home) = self.api.clone() else {
+            return;
+        };
+        let emit = self.emit.clone();
+        let failed = |error: &str| Event::HandoffLinkSet {
+            runtime: runtime.clone(),
+            error: Some(error.to_owned()),
+        };
+        if !home.origin().is_local() {
+            emit.emit(failed(handoff_links::LINK_FROM_HOME));
+            return;
+        }
+        // A link to a runtime this app isn't paired with can still be turned off.
+        let paired = self.paired.iter().find(|known| known.id == runtime);
+        let name = paired.map_or_else(|| runtime.clone(), |known| known.name.clone());
+        let other = if on {
+            let Some(paired) = paired else {
+                emit.emit(failed("No runtime is paired by that id."));
+                return;
+            };
+            if !paired.paired {
+                emit.emit(failed(&format!(
+                    "{name} no longer accepts this app. Pair it again."
+                )));
+                return;
+            }
+            let Some(other) = self.others.get(&runtime).cloned() else {
+                emit.emit(failed(&format!(
+                    "{name} isn't answering yet. Try again in a moment."
+                )));
+                return;
+            };
+            Some(other)
+        } else {
+            None
+        };
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            let result = match &other {
+                Some(other) => handoff_links::link(&home, other, &name).await.map(drop),
+                None => handoff_links::unlink(&home, &runtime).await,
+            };
+            let error = match result {
+                Ok(()) => None,
+                Err(LinkError::SignedOut) => {
+                    let _ = inbox.send(Input::Expired);
+                    return;
+                }
+                Err(LinkError::PairedRefused) => {
+                    let _ = inbox.send(Input::Refused {
+                        runtime: runtime.clone(),
+                    });
+                    Some(format!("{name} no longer accepts this app. Pair it again."))
+                }
+                Err(LinkError::Failed(message)) => Some(message),
+            };
+            if let Ok(links) = home.handoff_links().await {
+                emit.emit(Event::HandoffLinks(links));
+            }
+            emit.emit(Event::HandoffLinkSet { runtime, error });
+        });
+    }
+
+    fn revoke_handoff_grant(&mut self, id: String) {
+        let Some(home) = self.api.clone() else {
+            return;
+        };
+        let emit = self.emit.clone();
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            let error = match home.revoke_handoff_grant(&id).await {
+                Ok(()) => None,
+                Err(ApiError::Unauthenticated) => {
+                    let _ = inbox.send(Input::Expired);
+                    return;
+                }
+                Err(error) => Some(error.to_string()),
+            };
+            if let Ok(links) = home.handoff_links().await {
+                emit.emit(Event::HandoffLinks(links));
+            }
+            emit.emit(Event::HandoffGrantRevoked { id, error });
         });
     }
 

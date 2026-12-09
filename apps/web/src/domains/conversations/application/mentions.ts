@@ -1,4 +1,4 @@
-type Bot = { id: string; name: string };
+type Bot = { id: string; name: string; runtime?: { name: string } };
 
 /** The "@name" being typed before the caret: where it starts and what follows the @. */
 export type MentionQuery = { start: number; query: string };

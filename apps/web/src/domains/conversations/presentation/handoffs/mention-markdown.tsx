@@ -1,3 +1,4 @@
+import type { RuntimeRef } from "@raphie/contracts";
 import { GraduationCap } from "lucide-react";
 import type { Components } from "react-markdown";
 
@@ -8,7 +9,7 @@ import { leadingSkill } from "../../application/slash";
 import { markdownComponents } from "../markdown-components";
 import { useOpenSession } from "./handoff-cards";
 
-type Bot = { id: string; name: string };
+type Bot = { id: string; name: string; runtime?: RuntimeRef };
 
 type Node = {
   type: string;
@@ -81,7 +82,7 @@ function MentionChip({ bot }: { bot: Bot }) {
       className="mention-chip"
       style={botStyle(bot.id)}
       title={`Open ${bot.name}`}
-      onClick={() => void open(bot.id)}
+      onClick={() => void open(bot.id, undefined, bot.runtime)}
     >
       <BotAvatar id={bot.id} />
       {bot.name}

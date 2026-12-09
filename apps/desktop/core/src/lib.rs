@@ -37,6 +37,7 @@ pub mod contracts;
 pub mod dock;
 pub mod engine;
 pub mod flavor;
+pub mod handoff_links;
 pub mod handoffs;
 pub mod inbox;
 pub mod inspection;

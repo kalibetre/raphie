@@ -5,6 +5,9 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import type {
   CreateBotProfile,
+  HandoffGrant,
+  LinkDirectory,
+  RuntimeRef,
   SaveOwnerProfile,
   UpdateBotProfile,
 } from "@raphie/contracts";
@@ -29,8 +32,14 @@ import {
 import {
   BotHandoffs,
   type HandoffPeers,
+  type PeerProfile,
 } from "../domains/handoffs/infrastructure/bot-handoffs.ts";
+import { HandoffLinks } from "../domains/handoffs/infrastructure/handoff-links.ts";
 import { createHandoffTools } from "../domains/handoffs/infrastructure/handoff-tools.ts";
+import type {
+  InboundHandoffs,
+  LinkedTurn,
+} from "../domains/handoffs/presentation/http/link-routes.ts";
 import type { MemoryService } from "../domains/memory/application/ports.ts";
 import { RuntimeMemory } from "../domains/memory/infrastructure/runtime-memory.ts";
 import { BotJobs } from "../domains/schedules/infrastructure/bot-jobs.ts";
@@ -73,13 +82,17 @@ type Automation = {
   defaultModel?: string;
   /** How often a handoff checks the other bot's turn; tests shorten it. */
   handoffPollMs?: number;
+  /** How often each handoff link's bot list is refreshed; 0 never, as tests use. */
+  handoffLinkRefreshMs?: number;
 };
 
 type Install = {
   /** The install's identity, which every bot's runtime reports. */
   identity?: { id: string; directory: string; kind?: "fixture" };
-  /** Takes on the telemetry switch the first bot's settings kept. */
-  settings?: Pick<InstallSettingsStore, "adoptTelemetry">;
+  /** Takes on the telemetry switch the first bot's settings kept, and names the runtime. */
+  settings?: Pick<InstallSettingsStore, "adoptTelemetry"> & {
+    readonly name?: string;
+  };
 };
 
 /** One process, separate storage and authorities. Only bootstrap holds every bot. */
@@ -94,6 +107,8 @@ export class BotHost implements BotProfiles {
   private readonly openBot: OpenBot;
   private automation?: Automation;
   private install: Install;
+  /** The handoff links this runtime holds and granted; only with automation. */
+  links?: HandoffLinks;
 
   private constructor(
     directory: string,
@@ -127,6 +142,14 @@ export class BotHost implements BotProfiles {
         install.settings?.adoptTelemetry(enabled),
       );
       host.profiles.seedFirst();
+      if (automation)
+        host.links = await HandoffLinks.open({
+          path: join(directory, "handoff-links.sqlite"),
+          keyStore: automation.keyStore,
+          self: () => host.self(),
+          onChange: () => host.refreshHandoffs(),
+          refreshMs: automation.handoffLinkRefreshMs,
+        });
       for (const profile of host.profiles.list()) {
         const botDirectory = join(directory, "bots", profile.id);
         const runtime = await host.attach(
@@ -143,6 +166,7 @@ export class BotHost implements BotProfiles {
       // Recover only after every bot's tools, task definitions and identity exist.
       for (const runtime of host.runtimes.values())
         runtime.gateway.harness.resume();
+      void host.links?.refresh();
       return host;
     } catch (error) {
       await host.close();
@@ -152,6 +176,14 @@ export class BotHost implements BotProfiles {
 
   list() {
     return this.profiles.list();
+  }
+
+  /** This runtime, as another runtime or a client names it. */
+  self(): RuntimeRef {
+    return {
+      id: this.install.identity?.id ?? "this-runtime",
+      name: this.install.settings?.name ?? "Raphie",
+    };
   }
 
   read(id: string) {
@@ -229,6 +261,7 @@ export class BotHost implements BotProfiles {
     const results = await Promise.allSettled(
       [...this.runtimes.values()].map((runtime) => runtime.close()),
     );
+    this.links?.close();
     this.profiles.close();
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason;
@@ -327,96 +360,269 @@ export class BotHost implements BotProfiles {
     for (const runtime of this.runtimes.values()) runtime.handoffs?.refresh();
   }
 
+  /** A bot's profile as another bot, or another runtime, sees it. */
+  private profileOf(id: string): PeerProfile {
+    const profile = this.profiles.read(id);
+    return {
+      id: profile.id,
+      name: profile.name,
+      description: profile.description,
+      webSearch: this.canSearchWeb(profile.id),
+      connections:
+        this.runtimes
+          .get(profile.id)
+          ?.mcp?.read()
+          .filter((connection) => connection.enabled && connection.connected)
+          .map((connection) => connection.name) ?? [],
+    };
+  }
+
+  /** Whether bot `id`'s session waits for an owner approval. */
+  private async waitingIn(id: string, sessionId: string) {
+    const { gateway } = this.runtime(id);
+    const session = (await gateway.chats.state()).conversations.find(
+      (item) => item.sessionId === sessionId,
+    );
+    return (
+      !!session &&
+      (await gateway.toolApprovals.state()).approvals.some(
+        (approval) =>
+          approval.conversationId === session.id &&
+          approval.status === "pending",
+      )
+    );
+  }
+
+  /** A handed-off session's turns, oldest first, as the bot that sent it reads them. */
+  private async transcriptOf(
+    id: string,
+    sessionId: string,
+    handedOffBy: (by: { id: string; runtime?: RuntimeRef }) => boolean,
+  ) {
+    const state = await this.runtime(id).gateway.chats.state();
+    const session = state.conversations.find(
+      (item) => item.sessionId === sessionId,
+    );
+    if (!session?.handedOffBy || !handedOffBy(session.handedOffBy))
+      return undefined;
+    return state.turns
+      .filter((turn) => turn.conversationId === session.id)
+      .map((turn) => ({
+        from:
+          turn.handoff?.kind === "task" ? ("you" as const) : ("owner" as const),
+        text: turn.text,
+        status: turn.status,
+        answer: turn.answer,
+      }));
+  }
+
   /** One bot's view of the others: the only path between their separate stores. */
   private peers(botId: string): HandoffPeers {
-    const other = (key: string) => {
-      const name = key.trim().toLowerCase();
-      return this.profiles
+    const isLocal = (id: string) =>
+      this.profiles
         .list()
-        .find(
-          (profile) =>
-            profile.id !== botId &&
-            (profile.id === key || profile.name.toLowerCase() === name),
-        );
+        .some((profile) => profile.id === id && profile.id !== botId);
+    const remote = () => this.links?.bots() ?? [];
+    const links = () => {
+      if (!this.links) throw new InputError("Bot not found.", 404);
+      return this.links;
     };
+    const all = (): PeerProfile[] => [
+      ...this.profiles
+        .list()
+        .filter((profile) => profile.id !== botId)
+        .map((profile) => this.profileOf(profile.id)),
+      ...remote().map((bot) => ({
+        ...bot,
+        reachable: this.links?.reachable(bot.id) ?? false,
+      })),
+    ];
+    const peer = ({ id, name, runtime }: PeerProfile) => ({
+      id,
+      name,
+      ...(runtime ? { runtime } : {}),
+    });
     return {
       self: () => ({ id: botId, name: this.profiles.read(botId).name }),
-      others: () =>
-        this.profiles
-          .list()
-          .filter((profile) => profile.id !== botId)
-          .map((profile) => ({ id: profile.id, name: profile.name })),
-      profiles: () =>
-        this.profiles
-          .list()
-          .filter((profile) => profile.id !== botId)
-          .map((profile) => ({
-            id: profile.id,
-            name: profile.name,
-            description: profile.description,
-            webSearch: this.canSearchWeb(profile.id),
-            connections:
-              this.runtimes
-                .get(profile.id)
-                ?.mcp?.read()
-                .filter(
-                  (connection) => connection.enabled && connection.connected,
-                )
-                .map((connection) => connection.name) ?? [],
-          })),
+      others: () => all().map(peer),
+      profiles: all,
+      // An ID, a name, or a name with its runtime: "Research (homelab)".
+      // A name two bots share finds neither.
       find: (key) => {
-        const profile = other(key);
-        return profile && { id: profile.id, name: profile.name };
-      },
-      submit: (id, input) => {
-        if (!other(id)) throw new InputError("Bot not found.", 404);
-        const { gateway } = this.runtime(id);
-        return gateway.sessions.submitHandoff(
-          gateway.actors.establish("web"),
-          input,
+        const bots = all();
+        const byId = bots.find((bot) => bot.id === key);
+        if (byId) return peer(byId);
+        const wanted = key.trim().toLowerCase();
+        const named = bots.filter(
+          (bot) =>
+            bot.name.toLowerCase() === wanted ||
+            (bot.runtime &&
+              `${bot.name} (${bot.runtime.name})`.toLowerCase() === wanted),
         );
+        return named.length === 1 ? peer(named[0]!) : undefined;
+      },
+      reachable: (id) => isLocal(id) || !!this.links?.reachable(id),
+      submit: (id, input) => {
+        if (isLocal(id)) {
+          const { gateway } = this.runtime(id);
+          return gateway.sessions.submitHandoff(
+            gateway.actors.establish("web"),
+            input,
+          );
+        }
+        return links().forBot(id, "POST", "/handoffs", input);
       },
       waiting: async (id, sessionId) => {
-        if (!other(id)) return false;
-        const { gateway } = this.runtime(id);
-        const session = (await gateway.chats.state()).conversations.find(
-          (item) => item.sessionId === sessionId,
-        );
+        if (isLocal(id)) return this.waitingIn(id, sessionId);
+        if (!this.links?.has(id)) return false;
         return (
-          !!session &&
-          (await gateway.toolApprovals.state()).approvals.some(
-            (approval) =>
-              approval.conversationId === session.id &&
-              approval.status === "pending",
+          await this.links.forBot<{ waiting: boolean }>(
+            id,
+            "GET",
+            `/sessions/${encodeURIComponent(sessionId)}/waiting`,
           )
-        );
+        ).waiting;
       },
       stop: async (id, sessionId) => {
-        if (!other(id)) throw new InputError("Bot not found.", 404);
-        await this.runtime(id).gateway.chats.control(sessionId, "stop");
+        if (isLocal(id)) {
+          await this.runtime(id).gateway.chats.control(sessionId, "stop");
+          return;
+        }
+        await links().forBot(
+          id,
+          "POST",
+          `/sessions/${encodeURIComponent(sessionId)}/stop`,
+        );
       },
-      turn: async (id, turnId) =>
-        other(id) ? this.runtime(id).gateway.chats.turn(turnId) : undefined,
+      turn: async (id, turnId) => {
+        if (isLocal(id)) return this.runtime(id).gateway.chats.turn(turnId);
+        if (!this.links?.has(id)) return undefined;
+        try {
+          return await this.links.forBot<LinkedTurn>(
+            id,
+            "GET",
+            `/turns/${encodeURIComponent(turnId)}`,
+          );
+        } catch (error) {
+          if (error instanceof InputError && error.status === 404)
+            return undefined;
+          throw error;
+        }
+      },
       // Only a session this bot handed a task to, never another of that
       // bot's conversations.
       transcript: async (id, sessionId) => {
-        if (!other(id)) return undefined;
-        const state = await this.runtime(id).gateway.chats.state();
-        const session = state.conversations.find(
-          (item) => item.sessionId === sessionId,
+        if (isLocal(id))
+          return this.transcriptOf(
+            id,
+            sessionId,
+            (by) => by.id === botId && !by.runtime,
+          );
+        if (!this.links?.has(id)) return undefined;
+        try {
+          return (
+            await this.links.forBot<{
+              turns: Awaited<ReturnType<HandoffPeers["transcript"]>>;
+            }>(
+              id,
+              "GET",
+              `/sessions/${encodeURIComponent(sessionId)}/transcript`,
+            )
+          ).turns;
+        } catch (error) {
+          if (error instanceof InputError && error.status === 404)
+            return undefined;
+          throw error;
+        }
+      },
+    };
+  }
+
+  /**
+   * What this runtime does for runtimes it granted a handoff link: list its
+   * bots, and take, follow and stop only the tasks each of them handed off.
+   */
+  inbound(): InboundHandoffs {
+    const links = () => {
+      if (!this.links)
+        throw new InputError("Handoff links are unavailable.", 503);
+      return this.links;
+    };
+    const bot = (id: string) => {
+      if (!this.profiles.list().some((profile) => profile.id === id))
+        throw new InputError("Bot not found.", 404);
+      return this.runtime(id).gateway;
+    };
+    // A session the granted runtime's bots handed a task to.
+    const session = async (
+      grant: HandoffGrant,
+      id: string,
+      sessionId: string,
+    ) => {
+      const found = (await bot(id).chats.state()).conversations.find(
+        (item) => item.sessionId === sessionId,
+      );
+      if (found?.handedOffBy?.runtime?.id !== grant.runtime.id)
+        throw new InputError("Session not found.", 404);
+      return found;
+    };
+    return {
+      admit: (token, from) => this.links?.admit(token, from),
+      revoke: (grantId) => links().revokeGrant(grantId),
+      directory: (): LinkDirectory => ({
+        runtime: this.self(),
+        bots: this.profiles.list().map((profile) => {
+          const { runtime: _runtime, ...view } = this.profileOf(profile.id);
+          return view;
+        }),
+      }),
+      submit: async (grant, id, input) => {
+        const gateway = bot(id);
+        if (input.sessionId) await session(grant, id, input.sessionId);
+        return gateway.sessions.submitHandoff(gateway.actors.establish("web"), {
+          ...input,
+          // The runtime is the grant's, whatever the request says.
+          handoff: {
+            ...input.handoff,
+            bot: {
+              id: input.handoff.bot.id,
+              name: input.handoff.bot.name,
+              runtime: grant.runtime,
+            },
+          },
+        });
+      },
+      turn: async (grant, id, turnId) => {
+        const gateway = bot(id);
+        const state = await gateway.chats.state();
+        const turn = state.turns.find((item) => item.id === turnId);
+        const owner =
+          turn &&
+          state.conversations.find((item) => item.id === turn.conversationId);
+        if (owner?.handedOffBy?.runtime?.id !== grant.runtime.id)
+          return undefined;
+        const progress = await gateway.chats.turn(turnId);
+        if (!progress) return undefined;
+        const { text: _text, ...rest } = progress as typeof progress & {
+          text?: string;
+        };
+        return rest;
+      },
+      waiting: async (grant, id, sessionId) => {
+        await session(grant, id, sessionId);
+        return this.waitingIn(id, sessionId);
+      },
+      stop: async (grant, id, sessionId) => {
+        await session(grant, id, sessionId);
+        await bot(id).chats.control(sessionId, "stop");
+      },
+      transcript: async (grant, id, sessionId) => {
+        bot(id);
+        return this.transcriptOf(
+          id,
+          sessionId,
+          (by) => by.runtime?.id === grant.runtime.id,
         );
-        if (session?.handedOffBy?.id !== botId) return undefined;
-        return state.turns
-          .filter((turn) => turn.conversationId === session.id)
-          .map((turn) => ({
-            from:
-              turn.handoff?.kind === "task"
-                ? ("you" as const)
-                : ("owner" as const),
-            text: turn.text,
-            status: turn.status,
-            answer: turn.answer,
-          }));
       },
     };
   }

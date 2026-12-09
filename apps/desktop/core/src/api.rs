@@ -26,13 +26,14 @@ use crate::contracts::WorkspaceListing;
 use crate::contracts::{
     Account, AddConnectionBody, AnswerResult, ApprovalStatus, AskAnswer, AskStatus, AuthStatus,
     BotList, BotProfile, ChannelHomeSettings, ChannelSettings, ControlAction, ControlBody,
-    Decision, DecisionBody, DecisionResult, DefaultModelBody, DeviceCodeResponse,
-    DeviceTokenResponse, EditConnectionBody, ErrorBody, HandoffList, McpActionBody, McpConnection,
+    CreateHandoffGrant, CreateHandoffLink, Decision, DecisionBody, DecisionResult,
+    DefaultModelBody, DeviceCodeResponse, DeviceTokenResponse, EditConnectionBody, ErrorBody,
+    HandoffLink, HandoffLinks, HandoffList, IssuedHandoffGrant, McpActionBody, McpConnection,
     McpList, MemoryPage, MemoryRecall, MemoryStatus, Page, RecallBody, Receipt, ReviseMemoryBody,
-    RuntimeSettings, SandboxInfo, SandboxSettings, SaveDiscordBody, SaveMcpBody, SaveMemoryBody,
-    SaveSandboxBody, SaveSlackBody, SaveTelegramBody, Scope, SelectHomeBody, SessionObservation,
-    SessionSummary, SessionTurn, SubmitMessage, TelegramPairingCode, TestConnectionBody,
-    UnpairTelegramBody, UpdateBotProfile,
+    RuntimeRef, RuntimeSettings, SandboxInfo, SandboxSettings, SaveDiscordBody, SaveMcpBody,
+    SaveMemoryBody, SaveSandboxBody, SaveSlackBody, SaveTelegramBody, Scope, SelectHomeBody,
+    SessionObservation, SessionSummary, SessionTurn, SubmitMessage, TelegramPairingCode,
+    TestConnectionBody, UnpairTelegramBody, UpdateBotProfile,
 };
 use crate::contracts::{
     ActivityEvent, InstallSettings, RuntimeNameBody, TelemetryBody, TraceDiagnostics,
@@ -780,6 +781,53 @@ impl ApiClient {
         Ok(())
     }
 
+    /// The handoff links this runtime holds, and the ones it granted.
+    pub async fn handoff_links(&self) -> Result<HandoffLinks, ApiError> {
+        self.get_json("/api/runtime/handoff-links").await
+    }
+
+    /// Grants `runtime` a handoff link to this runtime's bots. The answer
+    /// carries the token, once.
+    pub async fn grant_handoff_link(
+        &self,
+        runtime: &RuntimeRef,
+    ) -> Result<IssuedHandoffGrant, ApiError> {
+        self.post_json(
+            "/api/runtime/handoff-links/grants",
+            &CreateHandoffGrant { runtime },
+        )
+        .await
+    }
+
+    /// Withdraws a grant: that runtime's bots stop handing tasks here.
+    pub async fn revoke_handoff_grant(&self, id: &str) -> Result<(), ApiError> {
+        let path = format!("/api/runtime/handoff-links/grants/{}", encode(id));
+        self.delete(&path).await
+    }
+
+    /// Starts using a link the runtime at `address` granted; this runtime
+    /// checks it there before keeping it.
+    pub async fn create_handoff_link(
+        &self,
+        address: &str,
+        token: &Secret,
+    ) -> Result<HandoffLink, ApiError> {
+        self.post_json(
+            "/api/runtime/handoff-links",
+            &CreateHandoffLink {
+                address,
+                token: token.expose(),
+            },
+        )
+        .await
+    }
+
+    /// Stops using a link: this runtime's bots no longer hand tasks there.
+    pub async fn delete_handoff_link(&self, id: &str) -> Result<(), ApiError> {
+        let path = format!("/api/runtime/handoff-links/{}", encode(id));
+        self.delete(&path).await
+    }
+
     /// One page of a bot's job runs, newest first: every job's, or only
     /// `job_id`'s. `before` is the cursor the page before it gave.
     pub async fn job_runs(
@@ -1304,6 +1352,14 @@ impl ApiClient {
             .header("x-raphie-client", "web")
             .json(body);
         read_json(send(request).await?).await
+    }
+
+    async fn delete(&self, path: &str) -> Result<(), ApiError> {
+        let request = self
+            .authorized(self.http.delete(self.origin.url(path)))
+            .header("x-raphie-client", "web");
+        send(request).await?;
+        Ok(())
     }
 
     async fn put_json<B: Serialize, T: DeserializeOwned>(

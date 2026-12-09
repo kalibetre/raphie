@@ -1,4 +1,5 @@
 import type { ChannelOrigin } from "../bots/channels.ts";
+import type { HandoffBot } from "../bots/handoffs.ts";
 import type {
   ActivityEvent,
   Channel,
@@ -36,7 +37,7 @@ export type SessionSummary = Omit<Session, "id" | "discordThreadId"> & {
   /** The work item whose own session this is; the chat's dock asks for it. */
   work?: string;
   /** The bot that handed this session's task off, and its session it came from. */
-  handedOffBy?: { id: string; name: string; sessionId?: string };
+  handedOffBy?: HandoffBot & { sessionId?: string };
   /** The session behind the bot's one chat with the owner; optional for older runtimes. */
   chat?: true;
 };

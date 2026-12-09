@@ -15,12 +15,13 @@ use raphie_core::contracts::{
     ApprovalMode, AskAnswer, ControlAction, Decision, MemoryProvider, MemoryStatus, ModelSelection,
     RuntimeSettings, Scope, TurnStatus, UpdateBotProfile,
 };
-use raphie_core::contracts::{BotRef, HandedOffBy, Handoff, HandoffStatus};
+use raphie_core::contracts::{HandedOffBy, Handoff, HandoffBot, HandoffStatus, RuntimeRef};
 use raphie_core::contracts::{ProviderSignIn, SignInEvent, SignInStatus};
 use raphie_core::contracts::{Quote, QuoteAuthor, QuoteRef};
 use raphie_core::contracts::{WorkChange, WorkStatus};
 use raphie_core::engine::{Client, Command, ConnectionChange, EngineConfig};
 use raphie_core::flavor::Flavor;
+use raphie_core::handoffs::runtime_key;
 use raphie_core::inbox::{self, Announcement, Announcements, Item, Target};
 use raphie_core::jobs::JobAction;
 use raphie_core::local_install;
@@ -1714,7 +1715,7 @@ impl Ui {
     }
 
     /// The bots the selected bot can hand tasks to: every other bot.
-    pub fn handoff_targets(&self) -> &[BotRef] {
+    pub fn handoff_targets(&self) -> &[HandoffBot] {
         self.model
             .bot_id
             .as_ref()
@@ -1723,13 +1724,14 @@ impl Ui {
     }
 
     /// Every bot by id and name, so "@Name" in a message shows as the bot.
-    pub fn bot_refs(&self) -> Vec<BotRef> {
+    pub fn bot_refs(&self) -> Vec<HandoffBot> {
         self.model
             .bots
             .iter()
-            .map(|bot| BotRef {
+            .map(|bot| HandoffBot {
                 id: bot.id.clone(),
                 name: bot.name.clone(),
+                runtime: None,
             })
             .collect()
     }
@@ -1883,6 +1885,26 @@ impl Ui {
         });
     }
 
+    /// Whether a handoff's other bot, running on `runtime` (`None` beside
+    /// the bot in view), can be opened here: on the runtime this app signed
+    /// in to, or one paired with it (the web's `useReaches`).
+    pub fn reaches(&self, runtime: Option<&RuntimeRef>) -> bool {
+        let current = self
+            .model
+            .bot_id
+            .as_deref()
+            .map_or("", |bot| self.model.runtime_of(bot));
+        let paired: Vec<&str> = self
+            .model
+            .paired_runtimes
+            .iter()
+            .flatten()
+            .filter(|paired| paired.paired)
+            .map(|paired| paired.id.as_str())
+            .collect();
+        runtime_key(runtime, current, self.model.main_runtime_id(), &paired).is_some()
+    }
+
     /// Opens another bot: one of its conversations, or the bot itself.
     pub fn open_bot(&mut self, bot_id: &str, session_id: Option<&str>) {
         self.delegates_open = false;
@@ -1938,7 +1960,7 @@ impl Ui {
     }
 
     /// The bots the composer's "@" menu offers now; empty when it is shut.
-    pub fn mention_options(&self) -> Vec<BotRef> {
+    pub fn mention_options(&self) -> Vec<HandoffBot> {
         // A handed-off task is done here, never handed on.
         if self.handed_off_by().is_some() {
             return Vec::new();
@@ -1958,7 +1980,7 @@ impl Ui {
     }
 
     /// Writes "@Name" for the chosen bot in place of what was typed.
-    pub fn choose_mention(&mut self, bot: &BotRef) {
+    pub fn choose_mention(&mut self, bot: &HandoffBot) {
         let Some(query) = self.typed_mention() else {
             return;
         };
@@ -2484,6 +2506,8 @@ impl Ui {
             self.command(Command::LoadInstall);
             self.runtimes_notice = None;
             self.command(Command::LoadPairedRuntimes);
+            self.model.handoff_links_error = None;
+            self.command(Command::LoadHandoffLinks);
         }
         if page == Page::Diagnostics {
             self.spans = InspectView::new();
@@ -3480,6 +3504,30 @@ impl Ui {
         self.runtimes_notice = Some(format!(
             "Forgot {name}. It lists this app as a device until you disconnect it there."
         ));
+    }
+
+    /// Lets the signed-in runtime's bots hand tasks to a paired runtime's
+    /// bots, or stops them (the web's `useHandoffLinks().link`).
+    pub fn set_handoff_link(&mut self, runtime: &str, on: bool) {
+        if self.model.setting_handoff_link.is_some() {
+            return;
+        }
+        self.model.setting_handoff_link = Some(runtime.to_owned());
+        self.model.handoff_links_error = None;
+        self.command(Command::SetHandoffLink {
+            runtime: runtime.to_owned(),
+            on,
+        });
+    }
+
+    /// Stops a runtime handing tasks to this one's bots.
+    pub fn revoke_handoff_grant(&mut self, id: &str) {
+        if self.model.revoking_grant.is_some() {
+            return;
+        }
+        self.model.revoking_grant = Some(id.to_owned());
+        self.model.handoff_links_error = None;
+        self.command(Command::RevokeHandoffGrant { id: id.to_owned() });
     }
 
     /// A pairing finished: close the dialog and say so under the list.

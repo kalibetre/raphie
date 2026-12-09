@@ -4,7 +4,9 @@
 //!
 //! Mirrors `apps/web/src/domains/conversations/application/handoffs.ts`.
 
-use crate::contracts::{BotRef, Handoff, HandoffOutcome, HandoffRequest, HandoffStatus};
+use crate::contracts::{
+    Handoff, HandoffBot, HandoffOutcome, HandoffRequest, HandoffStatus, RuntimeRef,
+};
 
 /// The open handoffs a session started.
 pub fn open_handoffs<'a>(items: &'a [Handoff], session_id: Option<&str>) -> Vec<&'a Handoff> {
@@ -20,7 +22,7 @@ pub fn open_handoffs<'a>(items: &'a [Handoff], session_id: Option<&str>) -> Vec<
 /// One bot working for a session, with its open handoffs.
 #[derive(Debug, PartialEq)]
 pub struct DelegateGroup<'a> {
-    pub bot: &'a BotRef,
+    pub bot: &'a HandoffBot,
     pub handoffs: Vec<&'a Handoff>,
     /// It waits for the owner's approval.
     pub waiting: bool,
@@ -142,6 +144,36 @@ pub fn request_status(sent: &SentRequest<'_>) -> RequestStatus {
         None if sent.handoff.waiting => RequestStatus::Waiting,
         None => RequestStatus::Working,
     }
+}
+
+/// A bot's name, with its runtime when it runs on another one: "Scout
+/// (studio)".
+pub fn bot_label(bot: &HandoffBot) -> String {
+    match &bot.runtime {
+        Some(runtime) => format!("{} ({})", bot.name, runtime.name),
+        None => bot.name.clone(),
+    }
+}
+
+/// Which runtime a client opens a handoff's other bot on: `current`, the
+/// one in view, when it runs beside this bot; `""` for the runtime this
+/// app signed in to (`main_id`); a paired runtime's id; or `None` when this
+/// app isn't paired with it, so it can't be opened here.
+pub fn runtime_key(
+    runtime: Option<&RuntimeRef>,
+    current: &str,
+    main_id: Option<&str>,
+    paired: &[&str],
+) -> Option<String> {
+    let Some(runtime) = runtime else {
+        return Some(current.to_owned());
+    };
+    if Some(runtime.id.as_str()) == main_id {
+        return Some(String::new());
+    }
+    paired
+        .contains(&runtime.id.as_str())
+        .then(|| runtime.id.clone())
 }
 
 /// How long a brief took: seconds under a minute, then minutes, then hours.
@@ -267,6 +299,79 @@ mod tests {
         let later = requests_from_turn(&items, "t2");
         assert_eq!(later[0].index, 1);
         assert_eq!(request_status(&later[0]), RequestStatus::Waiting);
+    }
+
+    #[test]
+    fn a_bot_on_another_runtime_is_named_with_it() {
+        let here: HandoffBot =
+            serde_json::from_value(serde_json::json!({ "id": "r", "name": "Research" })).unwrap();
+        assert_eq!(here.runtime, None);
+        assert_eq!(bot_label(&here), "Research");
+        let there: HandoffBot = serde_json::from_value(serde_json::json!({
+            "id": "s", "name": "Scout", "runtime": { "id": "runtime-studio", "name": "studio" }
+        }))
+        .unwrap();
+        assert_eq!(
+            there.runtime,
+            Some(RuntimeRef {
+                id: "runtime-studio".into(),
+                name: "studio".into()
+            })
+        );
+        assert_eq!(bot_label(&there), "Scout (studio)");
+    }
+
+    #[test]
+    fn a_handoff_says_when_the_other_runtime_cannot_be_reached() {
+        let away = handoff(
+            "a",
+            "scout",
+            serde_json::json!({
+                "to": { "id": "scout", "name": "Scout", "runtime": { "id": "rt", "name": "studio" } },
+                "unreachable": true,
+            }),
+        );
+        assert!(away.unreachable);
+        assert_eq!(bot_label(&away.to), "Scout (studio)");
+        // Older runtimes send neither field.
+        let here = handoff("b", "research", serde_json::json!({}));
+        assert!(!here.unreachable);
+        assert_eq!(here.to.runtime, None);
+    }
+
+    // The same cases as runtimeKey in apps/web/test/handoff-runtimes.test.ts.
+    #[test]
+    fn the_other_bot_opens_on_its_own_runtime_or_not_at_all() {
+        let on = |id: &str| RuntimeRef {
+            id: id.into(),
+            name: id.into(),
+        };
+        let paired = ["runtime-attic"];
+        // Beside this bot: the runtime in view.
+        assert_eq!(
+            runtime_key(None, "runtime-attic", Some("main"), &paired),
+            Some("runtime-attic".into())
+        );
+        assert_eq!(
+            runtime_key(None, "", Some("main"), &paired),
+            Some(String::new())
+        );
+        // The runtime this app signed in to.
+        assert_eq!(
+            runtime_key(Some(&on("main")), "runtime-attic", Some("main"), &paired),
+            Some(String::new())
+        );
+        // A paired one.
+        assert_eq!(
+            runtime_key(Some(&on("runtime-attic")), "", Some("main"), &paired),
+            Some("runtime-attic".into())
+        );
+        // One this app isn't paired with, or before the signed-in one said who it is.
+        assert_eq!(
+            runtime_key(Some(&on("runtime-studio")), "", Some("main"), &paired),
+            None
+        );
+        assert_eq!(runtime_key(Some(&on("main")), "", None, &[]), None);
     }
 
     #[test]

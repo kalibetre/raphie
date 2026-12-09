@@ -1,5 +1,6 @@
 /** Public read models. No runtime, framework, or persistence dependencies. */
 import type { ChannelPlatform } from "./bots/channels.ts";
+import type { HandoffBot } from "./bots/handoffs.ts";
 
 export type {
   BotMcpConnection,
@@ -30,9 +31,19 @@ export type {
 } from "./bots/work.ts";
 
 export type {
+  CreateHandoffGrant,
+  CreateHandoffLink,
   Handoff,
+  HandoffBot,
+  HandoffGrant,
+  HandoffLink,
+  HandoffLinks,
   HandoffOutcome,
   HandoffRequest,
+  IssuedHandoffGrant,
+  LinkDirectory,
+  LinkedBot,
+  RuntimeRef,
 } from "./bots/handoffs.ts";
 
 export type {
@@ -148,7 +159,7 @@ export type TurnCompaction = {
 /** Another bot's session a reply read with `handoff_read`. */
 export type ReadSession = {
   handoffId: string;
-  bot: { id: string; name: string };
+  bot: HandoffBot;
   sessionId: string;
   title: string;
 };
@@ -161,7 +172,7 @@ export type TurnHandoff = {
   id: string;
   kind: "task" | "result";
   /** The other bot: the one that handed the task off, or the one that did it. */
-  bot: { id: string; name: string };
+  bot: HandoffBot;
   title: string;
   /** On a task: the sending bot's session it was handed off from. */
   sessionId?: string;

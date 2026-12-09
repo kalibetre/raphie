@@ -832,15 +832,26 @@ const reply: Provider["streamSimple"] = (_model, context, options) => {
                 name: "send_file",
                 arguments: { path: "/workspace/fixture/weekly-report.pdf" },
               }
-            : /send this to telegram/i.test(input)
+            : /hand off to (.+?): (.+)$/i.test(input)
               ? {
-                  name: "send_to_channel",
+                  // "Hand off to Research (homelab): …" shows a handoff,
+                  // to a bot on another runtime when one is linked.
+                  name: "handoff_create",
                   arguments: {
-                    platform: "telegram",
-                    text: "Monday plan: ship the reconnect fix, then review the files PR.",
+                    bot: /hand off to (.+?): /i.exec(input)![1]!,
+                    title: "Compare memory backends",
+                    brief: /hand off to .+?: (.+)$/i.exec(input)![1]!,
                   },
                 }
-              : null;
+              : /send this to telegram/i.test(input)
+                ? {
+                    name: "send_to_channel",
+                    arguments: {
+                      platform: "telegram",
+                      text: "Monday plan: ship the reconnect fix, then review the files PR.",
+                    },
+                  }
+                : null;
   // "my schedule", "my week", "AF board", "my review", "fizzy board" and
   // "card 107" show the kinds of card.
   const card = fixtureCard(input);

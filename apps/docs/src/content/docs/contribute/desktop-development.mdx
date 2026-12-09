@@ -175,13 +175,14 @@ Each file names its web source at the top. When you change the web side, change 
 | `app/src/view/cards.rs`     | `domains/conversations/presentation/day-view.tsx` and `cards.css`                                       |
 | `core/src/ui_blocks.rs`     | `splitFences` in `packages/runtime/src/domains/ui-blocks/domain/fences.ts`                              |
 | `app/src/view/ui_blocks.rs` | `domains/conversations/presentation/ui-block.tsx` and `shared/styles/ui-blocks.css`                     |
+| `core/src/handoff_links.rs` | `domains/settings/application/handoff-links.ts`                                                         |
 | `app/src/view/*.rs`         | the matching component and its rules in `chat.css`, `cards.css`, `sessions.css` and `bot-workspace.css` |
 
 The web's root font size is 14 px, so its Tailwind rem sizes are 14/16 of their usual pixels: `h-8` is 28 pt here and `text-sm` is 12.25 pt.
 
 Tests catch silent drift: `avatar.rs`, `projections.rs` and `model_library.rs` compare against values printed by the web's TypeScript, and `tests/screens.rs` checks page colours against the tokens in both themes. To compare by eye, put `scripts/snapshots.sh` output beside the web workspace at 1280×800.
 
-The app differs from the web on purpose where a control would be dead (no UI plugins page), where security calls for it (one provider form open at a time, so at most one typed key is in memory, and channel forms that drop typed tokens when you leave the page instead of holding you on it), where the platform helps (system notifications, dropping files on the conversation), and where it has no use (Activity opened from a reply unfolds the step it names but does not scroll to it, since one reply's events fit on the page).
+The app differs from the web on purpose where a control would be dead (no UI plugins page), where security calls for it (one provider form open at a time, so at most one typed key is in memory, and channel forms that drop typed tokens when you leave the page instead of holding you on it), where the platform helps (system notifications, dropping files on the conversation), and where it has no use (Activity opened from a reply unfolds the step it names but does not scroll to it, since one reply's events fit on the page), and where it can't reach both ends (it offers **Hand tasks to** only while signed in to a runtime on the same machine, since the link uses the address the app knows the other runtime by, and it loads the links when you open Account instead of every 30 seconds).
 
 ## Keep the contracts in sync
 

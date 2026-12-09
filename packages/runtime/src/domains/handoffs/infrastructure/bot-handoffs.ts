@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type {
   Handoff,
+  HandoffBot,
   HandoffOutcome,
   TurnFailure,
   TurnHandoff,
@@ -22,14 +23,17 @@ import {
   syncSentHandoff,
 } from "../../work/infrastructure/handoff-items.ts";
 import { WorkItems } from "../../work/infrastructure/work-store.ts";
+import { unreachableWait } from "../domain/handoff-link.ts";
 import {
   handoffStatus,
   MAX_OPEN_HANDOFFS_PER_BOT,
   openHandoffs,
   resultText,
 } from "../domain/handoff.ts";
+import { UnreachableError } from "./handoff-links.ts";
 
-export type Peer = { id: string; name: string };
+/** Another bot; `runtime` names where it runs when that's another runtime. */
+export type Peer = HandoffBot;
 
 /** What a bot can do, so another can judge whether to hand it a task. */
 export type PeerProfile = Peer & {
@@ -38,7 +42,13 @@ export type PeerProfile = Peer & {
   webSearch: boolean;
   /** Its connected integrations, by name. */
   connections: string[];
+  /** False while its runtime can't be reached; absent for this runtime's bots. */
+  reachable?: boolean;
 };
+
+/** How a bot is named to the model: with its runtime when that is another one. */
+export const peerLabel = (peer: Peer) =>
+  peer.runtime ? `${peer.name} (${peer.runtime.name})` : peer.name;
 
 /** One turn of a handed-off task's session, as the bot that sent it may read it. */
 export type TranscriptTurn = {
@@ -58,6 +68,8 @@ export type HandoffPeers = {
   profiles(): PeerProfile[];
   /** Another live bot by ID or name; never this bot. */
   find(idOrName: string): Peer | undefined;
+  /** Whether the bot's runtime answered the last call; always true on this runtime. */
+  reachable(botId: string): boolean;
   submit(
     botId: string,
     input: {
@@ -122,8 +134,8 @@ export const Handoffs = defineDoc<{ items: Handoff[] }>({
 });
 
 type Checkpoint =
-  | { phase: "deliver"; attempts?: number }
-  | { phase: "wait"; turnId: string }
+  | { phase: "deliver"; attempts?: number; misses?: number }
+  | { phase: "wait"; turnId: string; misses?: number }
   | {
       phase: "report";
       outcome: HandoffOutcome;
@@ -197,7 +209,10 @@ export class BotHandoffs {
     const items = (await this.read()).reverse();
     await Promise.all(
       items.map(async (item) => {
-        if (item.status !== "working" || !item.toSessionId) return;
+        if (item.status !== "working") return;
+        if (item.to.runtime && !this.options.peers.reachable(item.to.id))
+          item.unreachable = true;
+        if (!item.toSessionId) return;
         try {
           item.waiting = await this.options.peers.waiting(
             item.to.id,
@@ -244,12 +259,32 @@ export class BotHandoffs {
     if (!handoff) throw new InputError("Handoff not found.", 404);
     if (handoff.status !== "working")
       throw new InputError("This task has already finished.", 409);
-    if (!handoff.toSessionId)
+    if (handoff.toSessionId)
+      try {
+        await this.options.peers.stop(handoff.to.id, handoff.toSessionId);
+        return;
+      } catch (error) {
+        if (!(handoff.to.runtime && error instanceof UnreachableError))
+          throw error;
+      }
+    else if (!handoff.to.runtime)
       throw new InputError(
         `${handoff.to.name} has not received the task yet. Try again in a moment.`,
         409,
       );
-    await this.options.peers.stop(handoff.to.id, handoff.toSessionId);
+    // Another runtime that can't be reached, or hasn't had the brief yet:
+    // the task ends here, and its waiting request stops when it next wakes.
+    await this.options.root.commit(async (tx) => {
+      const stored = (await tx.doc(Handoffs)).items.find(
+        (item) => item.id === id,
+      );
+      const request = stored?.requests.at(-1);
+      if (!stored || !request || request.outcome !== null) return;
+      request.outcome = "cancelled";
+      request.finishedAt = Date.now();
+      stored.status = handoffStatus(stored);
+      await syncSentHandoff(tx, stored);
+    }, context);
   }
 
   /**
@@ -268,7 +303,7 @@ export class BotHandoffs {
     if (!to)
       throw new InputError(
         `There is no other bot named ${input.to}. You can hand tasks to: ${this.targets()
-          .map((peer) => peer.name)
+          .map(peerLabel)
           .join(", ")}.`,
       );
     if (openHandoffs(doc.items, to.id) >= MAX_OPEN_HANDOFFS_PER_BOT)
@@ -359,7 +394,8 @@ export class BotHandoffs {
               (item) => item.id === handoffId,
             );
             const request = handoff?.requests[n];
-            if (!handoff || !request) {
+            // Cancelled here while the other runtime couldn't be reached.
+            if (!handoff || !request || request.outcome !== null) {
               await runtime.commit(
                 () => ({
                   status: "terminal",
@@ -421,6 +457,8 @@ export class BotHandoffs {
                   stored.toSessionId = receipt.sessionId;
                   stored.requests[n]!.turnId = receipt.id;
                   closed = (await syncSentHandoff(tx, stored)) === false;
+                  // Cancelled here while the brief was on its way.
+                  closed ||= stored.requests[n]!.outcome !== null;
                 }
                 return {
                   status: "running",
@@ -433,11 +471,22 @@ export class BotHandoffs {
                   .stop(handoff.to.id, receipt.sessionId)
                   .catch(() => {});
             } catch (error) {
-              const attempts = (task.state.checkpoint.attempts ?? 0) + 1;
+              const { attempts: tried = 0, misses = 0 } = task.state.checkpoint;
+              // Another runtime that can't be reached is waited for, however
+              // long, apart from the tries other failures get.
+              if (error instanceof UnreachableError) {
+                await runtime.sleepUntil(
+                  runtime.now() + unreachableWait(misses + 1),
+                  { phase: "deliver", attempts: tried, misses: misses + 1 },
+                  ctx,
+                );
+                return;
+              }
+              const attempts = tried + 1;
               if (retryable(error) && attempts < MAX_ATTEMPTS) {
                 await runtime.sleepUntil(
                   runtime.now() + 1000 * 2 ** (attempts - 1),
-                  { phase: "deliver", attempts },
+                  { phase: "deliver", attempts, misses },
                   ctx,
                 );
                 return;
@@ -464,7 +513,9 @@ export class BotHandoffs {
             const handoff = (await runtime.snapshot(Handoffs, ctx))?.items.find(
               (item) => item.id === task.input.handoffId,
             );
-            if (!handoff) {
+            const settled = handoff?.requests[task.input.request]?.outcome;
+            const ended = settled !== undefined && settled !== null;
+            if (!handoff || ended) {
               await runtime.commit(
                 () => ({
                   status: "terminal",
@@ -472,22 +523,34 @@ export class BotHandoffs {
                 }),
                 ctx,
               );
+              // Cancelled here while the other runtime couldn't be reached.
+              if (handoff?.toSessionId)
+                await this.options.peers
+                  .stop(handoff.to.id, handoff.toSessionId)
+                  .catch(() => {});
               return;
             }
             let turn: Awaited<ReturnType<HandoffPeers["turn"]>>;
+            const { turnId, misses = 0 } = task.state.checkpoint;
             try {
-              turn = await this.options.peers.turn(
-                handoff.to.id,
-                task.state.checkpoint.turnId,
-              );
-            } catch {
+              turn = await this.options.peers.turn(handoff.to.id, turnId);
+            } catch (error) {
               // The other bot is restarting or unavailable; its turn survives.
+              // Another runtime that can't be reached is asked less often.
+              if (error instanceof UnreachableError) {
+                await runtime.sleepUntil(
+                  runtime.now() + Math.max(pollMs, unreachableWait(misses + 1)),
+                  { phase: "wait", turnId, misses: misses + 1 },
+                  ctx,
+                );
+                return;
+              }
               turn = { status: "pending", answer: null };
             }
             if (turn?.status === "pending") {
               await runtime.sleepUntil(
                 runtime.now() + pollMs,
-                task.state.checkpoint,
+                { phase: "wait", turnId },
                 ctx,
               );
               return;
@@ -500,21 +563,31 @@ export class BotHandoffs {
                   ? "completed"
                   : "failed";
             await runtime.commit(
-              () => ({
-                status: "running",
-                checkpoint: {
-                  phase: "report",
-                  outcome,
-                  text: resultText(
-                    handoff.to.name,
-                    outcome,
-                    outcome === "completed" ? (turn?.answer ?? null) : null,
-                    turn
-                      ? turn.failure?.message
-                      : `${handoff.to.name} is no longer available.`,
-                  ),
-                },
-              }),
+              async (tx) =>
+                (await find(tx, handoff.id))?.requests[task.input.request]
+                  ?.outcome !== null
+                  ? // Cancelled here while the other runtime was asked.
+                    {
+                      status: "terminal",
+                      outcome: { status: "completed", result: null },
+                    }
+                  : {
+                      status: "running",
+                      checkpoint: {
+                        phase: "report",
+                        outcome,
+                        text: resultText(
+                          handoff.to.name,
+                          outcome,
+                          outcome === "completed"
+                            ? (turn?.answer ?? null)
+                            : null,
+                          turn
+                            ? turn.failure?.message
+                            : `${handoff.to.name} is no longer available.`,
+                        ),
+                      },
+                    },
               ctx,
             );
           },
@@ -527,15 +600,23 @@ export class BotHandoffs {
             // The sender's item learns the result before the chat hears of
             // it, so the result's turn sees the item as it now stands.
             let open: boolean | undefined;
+            let ended = false;
             await runtime.commit(async (tx) => {
               const stored = await find(tx, handoffId);
-              if (stored)
-                open = await syncSentHandoff(tx, stored, {
-                  finished: n,
-                  result: checkpoint.text,
-                });
+              // Cancelled here before the result came: report nothing.
+              ended = stored?.requests[n]?.outcome !== null;
+              if (ended)
+                return {
+                  status: "terminal",
+                  outcome: { status: "completed", result: null },
+                };
+              open = await syncSentHandoff(tx, stored!, {
+                finished: n,
+                result: checkpoint.text,
+              });
               return { status: "running", checkpoint };
             }, ctx);
+            if (ended) return;
             // A closed item keeps its result but tells the chat nothing.
             if (handoff && open !== false)
               try {

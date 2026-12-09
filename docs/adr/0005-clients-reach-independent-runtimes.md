@@ -21,13 +21,9 @@ One runtime runs every bot today. The owner wants bots on different machines: th
 - **A client shows one list of bots, each labelled with the runtime it runs on.** It keeps its last copy of each runtime's bots, so a bot whose runtime can't be reached is still listed, as offline.
 - **A bot is addressed through its runtime.** Bot ids are UUIDs ([ADR 0004](0004-no-default-bot.md)), so they don't collide, but a client never needs one runtime to know another's bots.
 
-## Handoffs between runtimes: open
+## Handoffs between runtimes
 
-A bot handing work to a bot on another runtime is wanted, and isn't decided here. Today's handoffs stay within one runtime. The rough direction, to settle in its own ADR:
-
-- Runtimes would call each other only for handoffs, through the existing handoff interface, which already has the sender poll the receiver for results.
-- The token would reach only the handoff routes and only the work this runtime handed off, and a client paired with both runtimes would set it up.
-- A handoff to an offline runtime would wait until it is back, instead of giving up after the current four tries.
+Decided in [ADR 0006](0006-handoffs-between-runtimes.md): a runtime's bots hand tasks to another runtime's bots through a one-way handoff link, with a token that reaches only the handoff routes.
 
 ## Considered options
 

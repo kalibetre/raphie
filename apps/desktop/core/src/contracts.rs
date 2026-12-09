@@ -20,6 +20,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::auth::Secret;
 use crate::mcp::{McpAction, McpTransport};
 
 /// `Page<T>` in `packages/contracts/src/sessions/views.ts`.
@@ -714,6 +715,20 @@ pub struct HandedOffBy {
     /// sessions from before it was recorded.
     #[serde(default)]
     pub session_id: Option<String>,
+    /// Where the sending bot runs, when that is another runtime.
+    #[serde(default)]
+    pub runtime: Option<RuntimeRef>,
+}
+
+impl HandedOffBy {
+    /// The sending bot, as a handoff names it.
+    pub fn bot(&self) -> HandoffBot {
+        HandoffBot {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            runtime: self.runtime.clone(),
+        }
+    }
 }
 
 /// `Turn["status"]` in `packages/contracts/src/index.ts`.
@@ -733,11 +748,22 @@ pub struct ScheduledBy {
     pub name: String,
 }
 
-/// Another bot, as a handoff names it.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct BotRef {
+/// `RuntimeRef` in `packages/contracts/src/bots/handoffs.ts`: a runtime,
+/// as another runtime or a client names it.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct RuntimeRef {
     pub id: String,
     pub name: String,
+}
+
+/// `HandoffBot`: another bot, as a handoff names it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct HandoffBot {
+    pub id: String,
+    pub name: String,
+    /// Where it runs, when that is another runtime than the bot's own.
+    #[serde(default)]
+    pub runtime: Option<RuntimeRef>,
 }
 
 /// `TurnHandoff` in `packages/contracts/src/index.ts`.
@@ -747,7 +773,7 @@ pub struct TurnHandoff {
     pub id: String,
     pub kind: HandoffKind,
     /// The other bot: the one that handed the task off, or the one that did it.
-    pub bot: BotRef,
+    pub bot: HandoffBot,
     pub title: String,
     /// How the task ended. Only on results.
     #[serde(default)]
@@ -760,7 +786,7 @@ pub struct TurnHandoff {
 #[serde(rename_all = "camelCase")]
 pub struct ReadSession {
     pub handoff_id: String,
-    pub bot: BotRef,
+    pub bot: HandoffBot,
     pub session_id: String,
     pub title: String,
 }
@@ -833,7 +859,7 @@ pub struct HandoffRequest {
 #[serde(rename_all = "camelCase")]
 pub struct Handoff {
     pub id: String,
-    pub to: BotRef,
+    pub to: HandoffBot,
     pub title: String,
     pub from_session_id: String,
     #[serde(default)]
@@ -844,6 +870,9 @@ pub struct Handoff {
     /// The other bot waits for the owner's approval.
     #[serde(default)]
     pub waiting: bool,
+    /// The other bot's runtime can't be reached; the task waits for it.
+    #[serde(default)]
+    pub unreachable: bool,
 }
 
 /// `GET /api/handoffs`: the bots this one can hand tasks to, and its
@@ -851,9 +880,93 @@ pub struct Handoff {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct HandoffList {
     #[serde(default)]
-    pub targets: Vec<BotRef>,
+    pub targets: Vec<HandoffBot>,
     #[serde(default)]
     pub items: Vec<Handoff>,
+}
+
+/// `HandoffLink["state"]`: whether the last call reached the other
+/// runtime, or it turned the link away.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum HandoffLinkState {
+    Reachable,
+    Unreachable,
+    Refused,
+    #[serde(other)]
+    Unknown,
+}
+
+/// One of a linked runtime's bots, as last listed.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct LinkedBotRef {
+    pub id: String,
+    pub name: String,
+}
+
+/// `HandoffLink`: a link this runtime holds, so its bots may hand tasks to
+/// the bots of the runtime that granted it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoffLink {
+    /// The grant's id on the other runtime.
+    pub id: String,
+    pub runtime: RuntimeRef,
+    /// The other runtime's web address, as this runtime reaches it.
+    pub address: String,
+    pub state: HandoffLinkState,
+    #[serde(default)]
+    pub checked_at: Option<i64>,
+    #[serde(default)]
+    pub bots: Vec<LinkedBotRef>,
+}
+
+/// `HandoffGrant`: a link this runtime granted, so that runtime's bots may
+/// hand tasks to this one's.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoffGrant {
+    pub id: String,
+    pub runtime: RuntimeRef,
+    pub created_at: i64,
+    #[serde(default)]
+    pub used_at: Option<i64>,
+}
+
+/// `HandoffLinks`: `GET /api/runtime/handoff-links`, the links a runtime
+/// holds and the ones it granted.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct HandoffLinks {
+    #[serde(default)]
+    pub links: Vec<HandoffLink>,
+    #[serde(default)]
+    pub grants: Vec<HandoffGrant>,
+}
+
+/// `IssuedHandoffGrant`: a new grant and its token, shown once. The token
+/// never reaches `Debug` output, the UI or the settings file.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct IssuedHandoffGrant {
+    pub grant: HandoffGrant,
+    #[serde(deserialize_with = "secret")]
+    pub token: Secret,
+}
+
+fn secret<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Secret, D::Error> {
+    String::deserialize(deserializer).map(Secret::new)
+}
+
+/// `CreateHandoffGrant`: grants a link to the runtime named.
+#[derive(Debug, Serialize)]
+pub(crate) struct CreateHandoffGrant<'a> {
+    pub runtime: &'a RuntimeRef,
+}
+
+/// `CreateHandoffLink`: starts using a link another runtime granted.
+#[derive(Serialize)]
+pub(crate) struct CreateHandoffLink<'a> {
+    pub address: &'a str,
+    pub token: &'a str,
 }
 
 /// `Attachment` in `packages/contracts/src/index.ts`: a file uploaded to a
@@ -2221,7 +2334,7 @@ pub struct WorkOrigin {
     pub handoff_id: Option<String>,
     /// The other bot of a handoff.
     #[serde(default)]
-    pub bot: Option<BotRef>,
+    pub bot: Option<HandoffBot>,
 }
 
 /// What `GET /api/work-items` answers.

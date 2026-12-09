@@ -1,9 +1,9 @@
-import type { Handoff } from "@raphie/contracts";
+import type { Handoff, HandoffBot } from "@raphie/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useBackend } from "../../../infrastructure/http/backend-context";
 
-type Peer = { id: string; name: string };
+type Peer = HandoffBot;
 
 type Handoffs = { targets: Peer[]; items: Handoff[] };
 

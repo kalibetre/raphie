@@ -511,6 +511,11 @@
   .mention-option[aria-selected="true"] {
     background: var(--hover);
   }
+  .mention-option-runtime {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--faint);
+  }
   .mention-hint {
     margin: 4px 8px 2px;
     font-size: 11px;

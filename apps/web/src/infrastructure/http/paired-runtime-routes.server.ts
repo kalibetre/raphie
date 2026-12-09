@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import type {
+  HandoffLink,
+  HandoffLinks,
+  IssuedHandoffGrant,
   RuntimePairingPoll,
   RuntimePairingStart,
 } from "@raphie/contracts";
@@ -41,6 +44,8 @@ export type PairedRuntimeOptions = {
   runtimes: PairedRuntimes;
   /** This host's own runtime, which cannot be paired with itself. */
   localRuntime: () => Promise<string | undefined>;
+  /** Where this host's own runtime answers, for its handoff links. */
+  localBase?: () => string;
   /** Every origin this host answers on. */
   origins: string[];
   fetcher?: (input: string, init?: RequestInit) => Promise<Response>;
@@ -190,18 +195,167 @@ export async function handlePairedRuntimes(
     }
   }
 
+  const linkMatch = /^\/([^/]{1,256})\/handoff-link$/.exec(rest);
+  if (linkMatch) {
+    const id = segment(linkMatch[1]!);
+    const runtime = id && isRuntimeId(id) ? runtimes.get(id) : undefined;
+    if (!runtime || !options.localBase)
+      return json({ error: "No runtime is paired by that id." }, 404);
+    if (request.method === "POST")
+      return linkRuntime(runtime, options.localBase(), options.fetcher);
+    if (request.method === "DELETE")
+      return unlinkRuntime(runtime.id, options.localBase(), options.fetcher);
+    return json({ error: "Method not allowed." }, 405);
+  }
+
   const runtimeMatch = /^\/([^/]{1,256})$/.exec(rest);
   if (runtimeMatch) {
     if (request.method !== "DELETE")
       return json({ error: "Method not allowed." }, 405);
     const id = segment(runtimeMatch[1]!);
     if (id === undefined) return json({ error: "Invalid runtime id." }, 400);
+    // Unpairing ends this runtime's handoff link to it too.
+    if (options.localBase && runtimes.get(id))
+      await unlinkRuntime(id, options.localBase(), options.fetcher);
     return runtimes.remove(id)
       ? new Response(null, { status: 204, headers: noStore })
       : json({ error: "No runtime is paired by that id." }, 404);
   }
 
   return json({ error: "Not found." }, 404);
+}
+
+/** Calls a runtime's API as its web client, with a token when it is another runtime. */
+async function call<T>(
+  base: string,
+  path: string,
+  init: { method?: string; body?: unknown; token?: string },
+  fetcher: PairedRuntimeOptions["fetcher"] = fetch,
+): Promise<T> {
+  const response = await fetcher(new URL(path, base).href, {
+    method: init.method ?? "GET",
+    redirect: "error",
+    headers: {
+      "x-raphie-client": "web",
+      ...(init.token
+        ? {
+            authorization: `Bearer ${init.token}`,
+            "user-agent": WEB_HOST_AGENT,
+          }
+        : {}),
+      ...(init.body === undefined
+        ? {}
+        : { "content-type": "application/json" }),
+    },
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
+  });
+  const payload = (await response.json().catch(() => null)) as
+    (T & { error?: unknown }) | null;
+  if (!response.ok)
+    throw new Error(
+      typeof payload?.error === "string"
+        ? payload.error
+        : "The runtime refused the request.",
+    );
+  return payload as T;
+}
+
+/**
+ * Lets this host's runtime's bots hand tasks to a paired runtime's bots: the
+ * paired runtime grants a link, and this host's runtime starts using it at
+ * the address this host reaches it by. The token never reaches the browser.
+ */
+async function linkRuntime(
+  runtime: NonNullable<ReturnType<PairedRuntimes["get"]>>,
+  base: string,
+  fetcher: PairedRuntimeOptions["fetcher"],
+) {
+  if (!runtime.paired)
+    return json(
+      {
+        error: `${runtime.name} no longer accepts this runtime. Pair it again.`,
+      },
+      401,
+    );
+  let issued: IssuedHandoffGrant;
+  try {
+    const self = await call<{ identity?: { id?: string }; name?: string }>(
+      base,
+      "/api/runtime",
+      {},
+      fetcher,
+    );
+    if (!self.identity?.id)
+      return json({ error: "This runtime didn't say who it is." }, 502);
+    issued = await call<IssuedHandoffGrant>(
+      runtime.address,
+      "/api/runtime/handoff-links/grants",
+      {
+        method: "POST",
+        token: runtime.token,
+        body: {
+          runtime: { id: self.identity.id, name: self.name ?? "Raphie" },
+        },
+      },
+      fetcher,
+    );
+  } catch (error) {
+    return json(
+      {
+        error: `${runtime.name} didn't grant the link: ${(error as Error).message}`,
+      },
+      502,
+    );
+  }
+  try {
+    const link = await call<HandoffLink>(
+      base,
+      "/api/runtime/handoff-links",
+      {
+        method: "POST",
+        body: { address: runtime.address, token: issued.token },
+      },
+      fetcher,
+    );
+    return json(link);
+  } catch (error) {
+    // Unused, the grant is withdrawn again.
+    await call(
+      runtime.address,
+      `/api/runtime/handoff-links/grants/${encodeURIComponent(issued.grant.id)}`,
+      { method: "DELETE", token: runtime.token },
+      fetcher,
+    ).catch(() => {});
+    return json({ error: (error as Error).message }, 502);
+  }
+}
+
+/** Stops this host's runtime's bots handing tasks to a paired runtime. */
+async function unlinkRuntime(
+  runtimeId: string,
+  base: string,
+  fetcher: PairedRuntimeOptions["fetcher"],
+) {
+  try {
+    const { links } = await call<HandoffLinks>(
+      base,
+      "/api/runtime/handoff-links",
+      {},
+      fetcher,
+    );
+    const link = links.find((item) => item.runtime.id === runtimeId);
+    if (link)
+      await call(
+        base,
+        `/api/runtime/handoff-links/${encodeURIComponent(link.id)}`,
+        { method: "DELETE" },
+        fetcher,
+      );
+    return new Response(null, { status: 204, headers: noStore });
+  } catch (error) {
+    return json({ error: (error as Error).message }, 502);
+  }
 }
 
 /** Request headers a paired runtime is sent besides the token. */

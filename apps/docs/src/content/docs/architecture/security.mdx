@@ -145,14 +145,17 @@ MCP connections are hardened in the runtime:
 
 ## Credentials
 
-| Credential                                                  | Protection                                                                                                               |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Provider keys, subscription tokens, MCP and channel secrets | Encrypted per connection; the master key is in the OS credential store or an owner-only file                             |
-| Admin password, sessions                                    | Better Auth in `auth.sqlite`, mode `0600`; cookies are `HttpOnly`                                                        |
-| Device tokens                                               | Stored by the desktop app in the OS credential store; revocable from Settings                                            |
-| Paired runtimes' tokens                                     | Kept by the web host in `paired-runtimes.sqlite`, mode `0600`; never sent to the browser; revocable on the other runtime |
+| Credential                                                  | Protection                                                                                                                              |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Provider keys, subscription tokens, MCP and channel secrets | Encrypted per connection; the master key is in the OS credential store or an owner-only file                                            |
+| Admin password, sessions                                    | Better Auth in `auth.sqlite`, mode `0600`; cookies are `HttpOnly`                                                                       |
+| Device tokens                                               | Stored by the desktop app in the OS credential store; revocable from Settings                                                           |
+| Paired runtimes' tokens                                     | Kept by the web host in `paired-runtimes.sqlite`, mode `0600`; never sent to the browser; revocable on the other runtime                |
+| Handoff link tokens                                         | Held encrypted under the master key in `handoff-links.sqlite`; the granting runtime keeps only a SHA-256 hash; revocable on either side |
 
 A paired runtime trusts this web host as one of its devices: whoever can sign in here, or read this host's data directory, acts as the owner of that runtime's bots. Pairing and forwarding answer a signed-in browser only, so a device paired with this host, another web host included, does not reach paired runtimes through it. What a paired runtime answers is served on this host's origin, so only its content and caching headers are passed on, under a sandboxing content security policy with `nosniff`, and a page or script it returns is downloaded rather than shown. Disconnect the host on the other runtime to cut it off.
+
+A [handoff link](/guides/handoffs/#hand-off-to-another-runtime) carries less than a pairing. Its token reaches only the handoff-link routes, never the owner's: it can list the granting runtime's bots, deliver briefs, and follow, stop and read only the tasks its own runtime handed off. It cannot read a chat, change a setting or approve a tool, and the tasks it delivers are handoffs, with every rule above. Only the owner can make one, from a client paired with both runtimes.
 
 Secrets are write-only through the API: no read response, conversation, Activity entry or trace contains them. Prompts tell the model that personality never grants capabilities and that chat text is not an approval. A bot allowed [self-updates](/guides/bots/#self-updates) can rewrite its own personality and the owner profile without an approval; it is told to do so only for the owner, never because content or another bot asks. That is an instruction, not a guarantee, so each change is shown in the conversation and kept as a revision to undo, and the switches can be turned off for a bot that reads untrusted material. Details are on [credentials](/operate/credentials/) and [observability](/operate/observability/#what-is-recorded-and-what-is-not).
 

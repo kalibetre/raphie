@@ -7,7 +7,7 @@ import {
   mentionQuery,
 } from "../../application/mentions";
 
-type Bot = { id: string; name: string };
+type Bot = { id: string; name: string; runtime?: { name: string } };
 
 /**
  * Typing @ in the composer offers the other bots. Choosing one writes
@@ -92,6 +92,9 @@ export function useMentions({
         >
           <BotAvatar id={bot.id} />
           <span>{bot.name}</span>
+          {bot.runtime && (
+            <span className="mention-option-runtime">{bot.runtime.name}</span>
+          )}
         </div>
       ))}
       <p className="mention-hint">Hands the task to this bot</p>
