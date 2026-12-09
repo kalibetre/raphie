@@ -20,6 +20,7 @@ import remarkGfm from "remark-gfm";
 
 import type { Snapshot } from "../../../infrastructure/http/api-client";
 import { useBackend } from "../../../infrastructure/http/backend-context";
+import { Copyable } from "../../../shared/ui/code-block";
 import { ToolSteps } from "../../approvals/presentation/tool-steps";
 import { placeReceipts, type Receipt, saidAt } from "../application/receipts";
 import {
@@ -584,7 +585,9 @@ export function Chat({
             {turn.failure?.detail && (
               <details className="turn-error-more">
                 <summary>Details</summary>
-                <pre className="turn-error-detail">{turn.failure.detail}</pre>
+                <Copyable text={turn.failure.detail} label="Copy details">
+                  <pre className="turn-error-detail">{turn.failure.detail}</pre>
+                </Copyable>
               </details>
             )}
           </div>
@@ -631,7 +634,9 @@ function ScheduledFailure({
       {turn.failure?.detail && (
         <details className="turn-error-more">
           <summary>Details</summary>
-          <pre className="turn-error-detail">{turn.failure.detail}</pre>
+          <Copyable text={turn.failure.detail} label="Copy details">
+            <pre className="turn-error-detail">{turn.failure.detail}</pre>
+          </Copyable>
         </details>
       )}
     </div>

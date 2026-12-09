@@ -322,13 +322,13 @@ function Step({
         {args && (
           <>
             <span className="step-label">Arguments</span>
-            <CodeBlock>{pretty(args)}</CodeBlock>
+            <CodeBlock copy={pretty(args)}>{pretty(args)}</CodeBlock>
           </>
         )}
         {step.result && (
           <>
             <span className="step-label">Result</span>
-            <CodeBlock>{step.result}</CodeBlock>
+            <CodeBlock copy={step.result}>{step.result}</CodeBlock>
           </>
         )}
         {state === "uncertain" && (

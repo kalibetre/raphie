@@ -161,7 +161,9 @@ export function QuestionDock({
               )}
               <details className="question-dock-args">
                 <summary>Arguments</summary>
-                <CodeBlock>{pretty(top.approval.argumentsJson)}</CodeBlock>
+                <CodeBlock copy={pretty(top.approval.argumentsJson)}>
+                  {pretty(top.approval.argumentsJson)}
+                </CodeBlock>
               </details>
               <ToolDecision approval={top.approval} />
             </div>

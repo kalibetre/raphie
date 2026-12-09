@@ -24,7 +24,9 @@ use crate::sections::BotSection;
 use crate::state::{ConnectionTarget, ProvidersView, Ui};
 use crate::theme::{Theme, font};
 use crate::view::Look;
-use crate::widgets::{Field, Kind, Size, button, centered, icon_button, pressable, text_field};
+use crate::widgets::{
+    Field, Kind, Size, button, centered, copy_button, icon_button, pressable, text_field,
+};
 
 pub fn providers(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
@@ -756,17 +758,30 @@ fn sign_in_steps(s: &Ui, bot_id: &str, sign_in: &ProviderSignIn, t: &Theme) -> E
                     ),
                 )
                 .child(
-                    row().child(
-                        button(
+                    row()
+                        .gap(8.0)
+                        .flex_wrap()
+                        .child(copy_button(
+                            s,
                             t,
-                            Kind::Outline,
                             Size::Regular,
-                            Some(&icons::EXTERNAL_LINK),
-                            "Open the page",
-                        )
-                        .key("rd-sign-in-open-code")
-                        .on_press_tx(move |s: &mut Ui, tx: &mut Tx| s.open_sign_in_page(&open, tx)),
-                    ),
+                            "rd-sign-in-copy-code",
+                            "Copy code",
+                            user_code.clone(),
+                        ))
+                        .child(
+                            button(
+                                t,
+                                Kind::Outline,
+                                Size::Regular,
+                                Some(&icons::EXTERNAL_LINK),
+                                "Open the page",
+                            )
+                            .key("rd-sign-in-open-code")
+                            .on_press_tx(
+                                move |s: &mut Ui, tx: &mut Tx| s.open_sign_in_page(&open, tx),
+                            ),
+                        ),
                 ),
         );
     }

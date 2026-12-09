@@ -8671,3 +8671,60 @@ fn a_new_teammate_runs_where_the_owner_chooses() {
     let rt = render(scenes::settings_new_bot, false);
     assert!(rt.find("rd-add-runs-on-field").is_none());
 }
+
+/// Presses the Copy button `key` and checks it names its copy and says
+/// Copied, with `before` as its name until then.
+fn copies_with(rt: &mut Runtime<Ui>, key: &str, before: &str) {
+    assert_eq!(element(rt, key).label.as_deref(), Some(before), "{key}");
+    click(rt, key);
+    assert_eq!(
+        rt.state.copied.as_ref().map(|(id, _)| id.as_str()),
+        Some(key)
+    );
+    assert_eq!(element(rt, key).label.as_deref(), Some("Copied"), "{key}");
+}
+
+#[test]
+fn the_telegram_pairing_code_copies_its_pair_message() {
+    let mut rt = render_sized(scenes::settings_channels_telegram, false, (1280.0, 2000.0));
+    assert!(inside(&rt, "rd-telegram-copy", "rd-telegram-pairing"));
+    copies_with(&mut rt, "rd-telegram-copy", "Copy /pair message");
+}
+
+#[test]
+fn a_provider_sign_in_code_can_be_copied() {
+    let mut rt = render_sized(
+        scenes::settings_providers_device_code,
+        false,
+        (1280.0, 1400.0),
+    );
+    assert!(screen_text(&rt).contains("8F3K-2QPL"));
+    copies_with(&mut rt, "rd-sign-in-copy-code", "Copy code");
+}
+
+#[test]
+fn a_code_block_in_a_reply_has_copy_in_its_corner() {
+    let mut rt = render(scenes::conversation, false);
+    let key = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .find(|key| key.starts_with("rd-code-copy-"))
+        .expect("the reply's code block has Copy");
+    // At the right edge of the reply, beside the code's first line.
+    let button = element(&rt, &key).rect;
+    let reply = element(&rt, "rd-reply-t2").rect;
+    assert!(
+        (button[0] + button[2] - (reply[0] + reply[2])).abs() < 12.0,
+        "{button:?} {reply:?}"
+    );
+    copies_with(&mut rt, &key, "Copy");
+}
+
+#[test]
+fn a_tool_calls_arguments_can_be_copied() {
+    let mut rt = render(scenes::approval, false);
+    let id = scenes::APPROVAL_ID;
+    click(&mut rt, &format!("rd-dock-args-{id}"));
+    copies_with(&mut rt, &format!("rd-dock-args-code-{id}-copy"), "Copy");
+}

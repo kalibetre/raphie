@@ -97,6 +97,91 @@ pub fn icon_button(t: &Theme, glyph: &'static Icon, glyph_size: f32, label: &str
     paint(t, e, Kind::Ghost)
 }
 
+/// Whether the copy named `id` happened a moment ago, so its button shows a
+/// check and "Copied" (the web's `CopyButton`).
+pub fn just_copied(s: &Ui, id: &str) -> bool {
+    s.copied.as_ref().is_some_and(|(copied, at)| {
+        copied == id && crate::format::now_ms() - at < crate::state::COPIED_FOR_MS
+    })
+}
+
+/// Makes `e` copy `text` when pressed and mark the copy `id` for a moment.
+fn copies(e: El, id: String, text: String) -> El {
+    e.on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
+        tx.copy(text.clone());
+        s.copied = Some((id.clone(), crate::format::now_ms()));
+        // Back to Copy once the moment has passed.
+        tx.wake_after(std::time::Duration::from_millis(
+            crate::state::COPIED_FOR_MS as u64 + 50,
+        ));
+    })
+}
+
+/// An outline button that says `label` and copies `text`; its key is `key`,
+/// which also names the copy.
+pub fn copy_button(s: &Ui, t: &Theme, size: Size, key: &str, label: &str, text: String) -> El {
+    let copied = just_copied(s, key);
+    let glyph: &'static Icon = if copied {
+        &crate::icons::CHECK
+    } else {
+        &crate::icons::COPY
+    };
+    let e = button(
+        t,
+        Kind::Outline,
+        size,
+        Some(glyph),
+        if copied { "Copied" } else { label },
+    )
+    .key(key);
+    copies(e, key.to_owned(), text)
+}
+
+/// The colours a corner Copy button needs, held by value so a closure (a
+/// code block's frame) can own them.
+#[derive(Clone, Copy)]
+pub struct CornerInk {
+    fill: Color,
+    ink: Color,
+    hover: Color,
+    ring: Color,
+}
+
+impl CornerInk {
+    pub fn of(t: &Theme) -> CornerInk {
+        CornerInk {
+            fill: t.card,
+            ink: t.muted_foreground,
+            hover: t.hover,
+            ring: t.accent,
+        }
+    }
+}
+
+/// The small Copy icon in a code block's top right corner (the web's
+/// `.copyable-button`): 24 pt, a check once copied. `key` also names the copy.
+pub fn copy_corner(ink: CornerInk, copied: bool, key: &str, text: String) -> El {
+    let (label, glyph): (&str, &'static Icon) = if copied {
+        ("Copied", &crate::icons::CHECK)
+    } else {
+        ("Copy", &crate::icons::COPY)
+    };
+    let e = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .size(24.0, 24.0)
+        .center()
+        .radius(7.0)
+        .fill(ink.fill)
+        .hover(ink.hover)
+        .focus_ring(2.0, 2.0, ink.ring)
+        .child(icon(glyph, 12.0).color(ink.ink).a11y_hidden())
+        .pin(None, Some(6.0), Some(6.0), None);
+    copies(e, key.to_owned(), text)
+}
+
 /// The fill, border, hover and focus look of one button kind.
 fn paint(t: &Theme, e: El, kind: Kind) -> El {
     let e = match kind {

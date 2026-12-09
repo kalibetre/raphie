@@ -168,6 +168,10 @@ pub const SCENES: &[Scene] = &[
     ("settings-providers-edit", settings_providers_edit),
     ("settings-providers-sign-in", settings_providers_sign_in),
     (
+        "settings-providers-device-code",
+        settings_providers_device_code,
+    ),
+    (
         "settings-providers-subscription",
         settings_providers_subscription,
     ),
@@ -2422,6 +2426,26 @@ pub fn settings_providers_sign_in(ui: &mut Ui) {
             "prompt": { "id": "p-1", "type": "manual_code",
                         "message": "Complete login in your browser, or paste the final redirect URL here:",
                         "placeholder": "http://127.0.0.1:1455/auth/callback" }
+        })),
+    });
+}
+
+/// Settings → Providers, signing in with a code to enter on the provider's
+/// page.
+pub fn settings_providers_device_code(ui: &mut Ui) {
+    settings_providers(ui);
+    ui.model.apply(Event::BotSettings {
+        bot_id: FIRST_BOT.into(),
+        settings: Box::new(subscription_settings()),
+    });
+    ui.add_connection(FIRST_BOT);
+    ui.choose_connection_provider("openai");
+    ui.model.apply(Event::ProviderSignIn {
+        bot_id: FIRST_BOT.into(),
+        sign_in: from_json(json!({
+            "id": "sign-in-2", "provider": "openai", "name": "OpenAI 1", "status": "waiting",
+            "events": [{ "type": "device_code", "userCode": "8F3K-2QPL",
+                         "verificationUri": "https://auth.openai.com/codex/device" }]
         })),
     });
 }

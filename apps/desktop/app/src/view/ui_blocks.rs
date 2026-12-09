@@ -22,6 +22,8 @@ use crate::theme::{Theme, font};
 /// What every component of one block is drawn with.
 struct Draw<'a> {
     look: &'a Look,
+    /// What was copied a moment ago, so a code block's Copy shows a check.
+    copied: &'a Option<(String, i64)>,
     /// The owner's day, as days since 1970-01-01, for due dates.
     today: i64,
 }
@@ -40,6 +42,7 @@ pub fn block(s: &Ui, key: &str, nodes: &[UiNode], at: i64, now: i64, look: &Look
     let t = &look.theme;
     let draw = Draw {
         look,
+        copied: &s.copied,
         today: format::local_day(now),
     };
     let frame = |n: usize| {
@@ -445,10 +448,15 @@ fn block_node(draw: &Draw, key: &str, node: &UiNode) -> Option<El> {
                 language.as_deref().unwrap_or("")
             );
             col().w_full().px(12.0).py(8.0).child(
-                Markdown::new(source)
-                    .style(t.markdown(&draw.look.kit))
-                    .selectable(true)
-                    .build(&draw.look.kit),
+                super::handoffs::copyable_code(
+                    Markdown::new(source.clone()),
+                    draw.copied,
+                    &source,
+                    t,
+                )
+                .style(t.markdown(&draw.look.kit))
+                .selectable(true)
+                .build(&draw.look.kit),
             )
         }
         UiNode::Stat { label, value, tone } => stat(label, value, *tone, true, t),

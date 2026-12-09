@@ -236,6 +236,7 @@ fn traces(s: &Ui, t: &Theme) -> El {
             .as_ref()
             .map_or(String::new(), |bot| format!("{bot} · "));
         list = list.child(entry(
+            s,
             t,
             Entry {
                 key: format!("rd-span-{id}"),

@@ -663,6 +663,7 @@ fn failure_details(s: &Ui, turn: &SessionTurn, look: &Look) -> Option<El> {
     );
     if open {
         block = block.child(code_box(
+            s,
             &format!("rd-failed-detail-{}", turn.id),
             detail,
             t,
@@ -855,11 +856,13 @@ fn active_run(
         for (index, note) in notes.iter().enumerate() {
             for (n, piece) in live_pieces(note).into_iter().enumerate() {
                 said = said.child(match piece {
-                    LivePiece::Markdown(words) => Markdown::new(words)
-                        .style(t.markdown(&look.kit).text(t.muted_foreground))
-                        .selectable(true)
-                        .build(&look.kit)
-                        .key(format!("rd-note-{index}-{n}")),
+                    LivePiece::Markdown(words) => {
+                        handoffs::copyable_code(Markdown::new(words.clone()), &s.copied, &words, t)
+                            .style(t.markdown(&look.kit).text(t.muted_foreground))
+                            .selectable(true)
+                            .build(&look.kit)
+                            .key(format!("rd-note-{index}-{n}"))
+                    }
                     LivePiece::Pending => ui_blocks::pending(&format!("rd-note-{index}-ui-{n}"), t),
                 });
             }
@@ -867,12 +870,14 @@ fn active_run(
         if let Some(text) = current {
             for (n, piece) in live_pieces(text).into_iter().enumerate() {
                 said = said.child(match piece {
-                    LivePiece::Markdown(words) => Markdown::new(words)
-                        .style(t.markdown(&look.kit))
-                        .streaming(true)
-                        .selectable(true)
-                        .build(&look.kit)
-                        .key(format!("rd-writing-{n}")),
+                    LivePiece::Markdown(words) => {
+                        handoffs::copyable_code(Markdown::new(words.clone()), &s.copied, &words, t)
+                            .style(t.markdown(&look.kit))
+                            .streaming(true)
+                            .selectable(true)
+                            .build(&look.kit)
+                            .key(format!("rd-writing-{n}"))
+                    }
                     LivePiece::Pending => ui_blocks::pending(&format!("rd-writing-ui-{n}"), t),
                 });
             }

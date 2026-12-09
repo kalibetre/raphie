@@ -182,7 +182,7 @@ export function Diagnostics({
                     <dt>Started</dt>
                     <dd>{new Date(span.startedAt).toISOString()}</dd>
                   </dl>
-                  <CodeBlock>
+                  <CodeBlock copy={JSON.stringify(span.attributes, null, 2)}>
                     {JSON.stringify(span.attributes, null, 2)}
                   </CodeBlock>
                 </div>

@@ -155,8 +155,8 @@ export function Activity({
                     <dt>Plugin</dt>
                     <dd>{event.pluginId ?? "—"}</dd>
                   </dl>
-                  <CodeBlock>
-                    {JSON.stringify(JSON.parse(event.detailsJson), null, 2)}
+                  <CodeBlock copy={details(event.detailsJson)}>
+                    {details(event.detailsJson)}
                   </CodeBlock>
                 </div>
               </details>
@@ -170,4 +170,9 @@ export function Activity({
 
 function isFailure(event: ActivityEvent) {
   return event.type.includes("failed") || event.type.includes("uncertain");
+}
+
+/** An event's details, laid out for reading. */
+function details(json: string) {
+  return JSON.stringify(JSON.parse(json), null, 2);
 }

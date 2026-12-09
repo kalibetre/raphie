@@ -27,7 +27,7 @@ use crate::format;
 use crate::icons;
 use crate::state::Ui;
 use crate::theme::{Theme, font, mono};
-use crate::widgets::{Kind, Size, button, pressable};
+use crate::widgets::{CornerInk, Kind, Size, button, copy_corner, just_copied, pressable};
 
 /// One run's tool activity, as the conversation shows it.
 pub struct Run<'a> {
@@ -481,6 +481,7 @@ fn step_row(s: &Ui, step: &ToolStep, last: bool, now: i64, run: &Run, look: &Loo
             .or(step.args.as_deref());
         if let Some(args) = args {
             body = body.child(section_label("Arguments", t)).child(code_box(
+                s,
                 &format!("rd-step-args-{}", step.id),
                 pretty(args),
                 t,
@@ -488,6 +489,7 @@ fn step_row(s: &Ui, step: &ToolStep, last: bool, now: i64, run: &Run, look: &Loo
         }
         if let Some(result) = &step.result {
             body = body.child(section_label("Result", t)).child(code_box(
+                s,
                 &format!("rd-step-result-{}", step.id),
                 result.clone(),
                 t,
@@ -549,28 +551,40 @@ fn section_label(label: &str, t: &Theme) -> El {
         .mb(4.0)
 }
 
-/// Monospaced text in a bordered box that scrolls once it is tall.
-pub(crate) fn code_box(key: &str, content: String, t: &Theme) -> El {
+/// Monospaced text in a bordered box that scrolls once it is tall, with Copy
+/// in its top right corner (the web's `CodeBlock` with `copy`).
+pub(crate) fn code_box(s: &Ui, key: &str, content: String, t: &Theme) -> El {
+    let copy_key = format!("{key}-copy");
+    let copied = just_copied(s, &copy_key);
+    let corner = copy_corner(CornerInk::of(t), copied, &copy_key, content.clone());
     col()
         .key(key)
         .w_full()
-        .max_h(260.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .radius(8.0)
-        .fill(t.card)
-        .border(1.0, t.border)
         .child(
-            text(content)
-                .font(mono(12.0))
-                .color(t.foreground)
-                .selectable(true)
-                .selection_color(t.selection())
-                .wrap_anywhere()
-                .px(12.0)
-                .py(10.0),
+            col()
+                .key(format!("{key}-scroll"))
+                .w_full()
+                .max_h(260.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .radius(8.0)
+                .fill(t.card)
+                .border(1.0, t.border)
+                .child(
+                    text(content)
+                        .font(mono(12.0))
+                        .color(t.foreground)
+                        .selectable(true)
+                        .selection_color(t.selection())
+                        .wrap_anywhere()
+                        // Room on the right for Copy.
+                        .pl(12.0)
+                        .pr(36.0)
+                        .py(10.0),
+                ),
         )
+        .child(corner)
 }
 
 /// When the approval expires, and the answers (the web's `.decision`).
