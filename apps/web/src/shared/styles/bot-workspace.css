@@ -1179,6 +1179,100 @@
   .needs-you-pill-faces {
     display: inline-flex;
   }
+  /* The page's runtime is an older release: update it. */
+  .runtime-version-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--attention-soft);
+    color: var(--attention);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .runtime-version-band {
+    display: flex;
+    justify-content: flex-end;
+    padding: 12px 12px 0;
+    background: var(--sidebar);
+  }
+  .runtime-version-pill[data-popup-open] {
+    box-shadow: 0 0 0 1.5px currentColor;
+  }
+  .runtime-version-popover {
+    display: grid;
+    gap: 6px;
+    width: min(320px, calc(100vw - 16px));
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .runtime-version-popover p {
+    margin: 0;
+    color: var(--muted-foreground);
+  }
+  .runtime-version-popover code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .runtime-version-popover > code {
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  .runtime-version-popover-hint {
+    font-size: 12px;
+  }
+
+  /* Floats above the composer: the bot's runtime is another release. */
+  .runtime-version-alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 0 8px;
+    padding: 8px 6px 8px 12px;
+    border: 1px solid color-mix(in srgb, var(--attention) 35%, transparent);
+    border-radius: 12px;
+    background: var(--attention-soft);
+    color: var(--attention);
+    font-size: 12.5px;
+    line-height: 1.45;
+    box-shadow: 0 6px 18px -10px rgb(0 0 0 / 0.25);
+  }
+  .runtime-version-alert > svg {
+    flex: none;
+    margin-top: 2px;
+  }
+  .runtime-version-alert p {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    color: var(--foreground);
+  }
+  .runtime-version-alert strong {
+    font-weight: 600;
+  }
+
+  .version-gate-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .version-gate-hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
   .needs-you-pill-faces .bot-avatar {
     width: 20px;
     height: 20px;

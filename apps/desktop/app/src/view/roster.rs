@@ -185,7 +185,7 @@ pub fn presence(s: &Ui, bot_id: &str) -> Presence {
     }
 }
 
-pub fn roster(s: &Ui, look: &Look) -> El {
+pub fn roster(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
     let width = s.visible_roster_width();
     let bots = &s.model.bots;
@@ -216,7 +216,7 @@ pub fn roster(s: &Ui, look: &Look) -> El {
         .border_sides([0.0, 1.0, 0.0, 0.0], t.border)
         // A band as tall as the header beside it, which holds the window's
         // own buttons and the build badge, and moves the window.
-        .child(band(s, look, width))
+        .child(band(s, look, width, overlays))
         .children(requests(s, look))
         .child(bots_list)
         .child(footer(s, look))
@@ -619,7 +619,7 @@ fn gear(t: &Theme) -> El {
 
 /// The top band: the window's buttons, then a dev or nightly build's badge,
 /// which says its word only when the roster has room for it.
-fn band(s: &Ui, look: &Look, width: f32) -> El {
+fn band(s: &Ui, look: &Look, width: f32, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
     let inset = if look.lights > 0.0 {
         look.lights + 12.0
@@ -635,6 +635,14 @@ fn band(s: &Ui, look: &Look, width: f32) -> El {
         .window_drag()
         // An `Option` is a list of none or one, which is what `children` takes.
         .children(build_badge(t, s.flavor, s.release_channel, compact))
+        // In a narrow window the roster is home, with no header over it:
+        // an older runtime's pill shows here instead.
+        .children(
+            s.narrow()
+                .then(|| super::versions::pill(s, look, overlays))
+                .flatten()
+                .map(|pill| row().grow(1.0).pr(12.0).justify_end().child(pill)),
+        )
 }
 
 /// The gear's glyph, as the web's 17px lucide icon.

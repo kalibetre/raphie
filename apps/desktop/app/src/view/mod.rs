@@ -42,6 +42,7 @@ mod sign_in;
 mod steps;
 mod switcher;
 mod ui_blocks;
+mod versions;
 mod viewer;
 mod welcome;
 mod work_tab;
@@ -97,6 +98,8 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     // `&mut` lends the list to the views so they can add to it.
     let mut overlays: Vec<El> = Vec::new();
     let base = match &s.model.auth {
+        // A runtime newer than this app: nothing else until it is updated.
+        AuthState::SignedIn if versions::update_required(s) => versions::gate(s, &look),
         // With no bots at all, onboarding creates one, whatever was open.
         AuthState::SignedIn if s.empty_roster() => onboarding::onboarding(s, &look),
         AuthState::SignedIn => match &s.screen {
@@ -133,7 +136,7 @@ fn workspace(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
             .w_full()
             .h_full()
             .fill(t.sidebar)
-            .child(roster::roster(s, look))
+            .child(roster::roster(s, look, overlays))
             .on_layout(|s: &mut Ui, rect: [f32; 4]| {
                 s.workspace_width = rect[2];
                 s.workspace_height = rect[3];
@@ -182,7 +185,7 @@ fn workspace(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
         .fill(t.background);
     let docked = s.roster_open && !s.narrow();
     if docked {
-        shell = shell.child(roster::roster(s, look));
+        shell = shell.child(roster::roster(s, look, overlays));
     } else if !s.narrow() {
         // Hidden, the roster folds to a rail of avatars.
         shell = shell.child(roster::rail(s, look));

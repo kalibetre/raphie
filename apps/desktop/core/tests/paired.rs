@@ -446,3 +446,51 @@ fn a_paired_runtimes_bots_join_the_team_and_are_asked_there() {
         m.bots.iter().map(|b| b.id.as_str()).collect::<Vec<_>>() == ["b-home"]
     });
 }
+
+#[test]
+fn each_runtime_says_which_release_it_runs() {
+    // The signed-in runtime says it; one older than the handshake is known
+    // by its web host's release instead.
+    let main = FakeHost::start();
+    main.with(|h| h.runtime_version = Some("v0.6.0".into()));
+    let other = other_runtime();
+    other.with(|h| h.version = Some("v0.4.2".into()));
+    let store = MemoryStore::new();
+    let config = EngineConfig {
+        settings_path: Some(settings_file("versions")),
+        // Checked often, so a restart shows up within the test.
+        reach_every: Duration::from_millis(100),
+        ..support::fast_config()
+    };
+    let mut driver = Driver::with_config(Arc::new(store.clone()), config);
+    driver.send(Command::Connect {
+        origin: main.origin.clone(),
+    });
+    driver.until("signed in", |m, _| m.auth == AuthState::SignedIn);
+    driver.until("the runtime's release", |m, _| {
+        m.main_runtime_version() == Some("v0.6.0")
+    });
+
+    driver.send(Command::PairRuntime {
+        origin: other.origin.clone(),
+    });
+    driver.until("paired", |m, _| {
+        m.pairing == Pairing::Paired("attic".into())
+    });
+    driver.until("the paired runtime's release", |m, _| {
+        m.runtime_versions.get("runtime-b").map(String::as_str) == Some("v0.4.2")
+    });
+
+    // Updated, which restarts it: back up, it says its release itself.
+    other.with(|h| h.runtime_down = true);
+    driver.until("down for the update", |m, _| {
+        m.runtimes_down.contains("runtime-b")
+    });
+    other.with(|h| {
+        h.runtime_down = false;
+        h.runtime_version = Some("v0.6.1".into());
+    });
+    driver.until("its new release", |m, _| {
+        m.runtime_versions.get("runtime-b").map(String::as_str) == Some("v0.6.1")
+    });
+}

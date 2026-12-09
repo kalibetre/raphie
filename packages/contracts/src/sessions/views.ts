@@ -115,6 +115,11 @@ export type RuntimeInfo = Pick<
   /** What the runtime is called, from its install settings. */
   name?: string;
   /**
+   * The Raphie release it runs, such as `v0.5.0`, or `development`. Absent
+   * from runtimes older than the version handshake.
+   */
+  version?: string;
+  /**
    * Raphie's instructions every bot of this runtime follows, on the tools
    * every bot has. Fixed by the runtime's release: read-only. Only the
    * runtime's own `/api/runtime` reports them, not a bot's.

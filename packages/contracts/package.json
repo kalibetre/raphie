@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./projections": "./src/sessions/projections.ts",
     "./ui-blocks": "./src/sessions/ui-blocks.ts",
-    "./install": "./src/settings/install.ts"
+    "./install": "./src/settings/install.ts",
+    "./versions": "./src/settings/versions.ts"
   },
   "scripts": {
     "check": "tsc --noEmit"

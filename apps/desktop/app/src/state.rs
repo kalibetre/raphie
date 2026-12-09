@@ -427,6 +427,11 @@ pub struct Ui {
     pub inbox_open: bool,
     /// In a narrow window, the list of bots the header's name opens.
     pub switcher_open: bool,
+    /// How to update the signed-in runtime, opened from its header pill.
+    pub version_pill_open: bool,
+    /// Alerts above the composer about a paired runtime's release that the
+    /// owner closed, as `runtime:version`; one shows again for a new release.
+    pub version_alerts_dismissed: HashSet<String>,
     pub inbox_filter: InboxFilter,
     /// When the inbox was last asked for, on `poll`'s clock; negative
     /// until the first time.
@@ -677,6 +682,8 @@ impl Ui {
             new_model: None,
             inbox_open: false,
             switcher_open: false,
+            version_pill_open: false,
+            version_alerts_dismissed: HashSet::new(),
             inbox_filter: InboxFilter::All,
             inbox_asked_at: -INBOX_REFRESH,
             announced: Announcements::default(),
@@ -1039,7 +1046,20 @@ impl Ui {
         }
     }
 
+    /// Whether the selected bot runs on a paired runtime newer than this
+    /// app, which may not understand what it sends: its composer is off.
+    pub fn composer_blocked(&self) -> bool {
+        self.model
+            .bot_id
+            .as_deref()
+            .and_then(|bot| self.model.bot_version_gap(bot))
+            .is_some_and(|(gap, _)| gap == raphie_core::updates::VersionGap::RuntimeNewer)
+    }
+
     pub fn send(&mut self) {
+        if self.composer_blocked() {
+            return;
+        }
         let text = self.composer.text.trim().to_owned();
         let bot_id = self.model.bot_id.clone();
         // Typed words answer the question on top of the dock; files still go

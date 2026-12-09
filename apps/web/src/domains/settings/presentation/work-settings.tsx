@@ -7,6 +7,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "../../../shared/ui/dialog";
@@ -469,13 +470,10 @@ export function WorkSettings({
                 {error}
               </p>
             )}
-            <div className="automation-actions">
-              <Button type="submit" disabled={pending || !draft?.title.trim()}>
-                {draft?.id ? "Save" : "Add item"}
-              </Button>
+            <DialogFooter className="mt-2">
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 disabled={pending}
                 onClick={() => {
                   setDraft(undefined);
@@ -484,7 +482,10 @@ export function WorkSettings({
               >
                 Cancel
               </Button>
-            </div>
+              <Button type="submit" disabled={pending || !draft?.title.trim()}>
+                {draft?.id ? "Save" : "Add item"}
+              </Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

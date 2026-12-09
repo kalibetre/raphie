@@ -1631,6 +1631,10 @@ const server = await startServer(bots, {
   telemetry,
   diagnostics: collector.traces,
   port: Number(process.env.RAPHIE_FIXTURE_PORT ?? 4317),
+  // Pretend to be another release, to see how clients take a mismatch.
+  ...(process.env.RAPHIE_FIXTURE_VERSION
+    ? { version: process.env.RAPHIE_FIXTURE_VERSION }
+    : {}),
   webOrigin: process.env.RAPHIE_FIXTURE_WEB_ORIGIN ?? "http://127.0.0.1:4321",
 });
 console.log(`Browser fixture: ${server.url}`);

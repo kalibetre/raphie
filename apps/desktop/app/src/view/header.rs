@@ -6,7 +6,7 @@
 
 use rune::{Align, El, row, text};
 
-use super::{Look, switcher};
+use super::{Look, switcher, versions};
 use crate::avatar::{RAPHIE_FACE, bot_avatar};
 use crate::icons;
 use crate::state::Ui;
@@ -67,6 +67,9 @@ pub fn header(s: &Ui, look: &Look, overlays: &mut Vec<El>) -> El {
     }
 
     let mut actions = row().gap(8.0).center_y();
+    if let Some(pill) = versions::pill(s, look, overlays) {
+        actions = actions.child(pill);
+    }
     if narrow && let Some(pill) = switcher::pill(s, look) {
         actions = actions.child(pill);
     }

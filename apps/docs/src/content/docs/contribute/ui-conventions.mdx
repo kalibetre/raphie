@@ -13,13 +13,14 @@ Web UI in `apps/web` uses shadcn components built on Base UI, CSS scoped to expl
 
 ## Rules
 
-| Rule                                                                                                                          | Why                                                                                                                   |
-| ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Use shadcn components on Base UI (`apps/web/src/shared/ui`). Do not add Radix, or a native control where a shadcn one exists. | One component system, one look, one accessibility model.                                                              |
-| Scope CSS to explicit class names. Never use `> div` or bare element descendant selectors.                                    | Broad selectors have stretched unrelated controls before.                                                             |
-| Use the shared `ScrollArea` for anything that scrolls.                                                                        | One scrolling model, custom scrollbars, no competing native scrollers.                                                |
-| The browser imports `@raphie/contracts`, never runtime internals.                                                             | Keeps the web app a client of the HTTP API.                                                                           |
-| Any change to the web design is mirrored in the desktop app.                                                                  | It copies the web's look by value; see [desktop development](/contribute/desktop-development/#keep-the-look-in-sync). |
+| Rule                                                                                                                               | Why                                                                                                                   |
+| ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Use shadcn components on Base UI (`apps/web/src/shared/ui`). Do not add Radix, or a native control where a shadcn one exists.      | One component system, one look, one accessibility model.                                                              |
+| Scope CSS to explicit class names. Never use `> div` or bare element descendant selectors.                                         | Broad selectors have stretched unrelated controls before.                                                             |
+| Use the shared `ScrollArea` for anything that scrolls.                                                                             | One scrolling model, custom scrollbars, no competing native scrollers.                                                |
+| A dialog's buttons go in its footer: `DialogFooter` on the web, `dialog_footer` on desktop. The main action is last, on the right. | Actions sit in one predictable place instead of between paragraphs, and stack full width on a phone.                  |
+| The browser imports `@raphie/contracts`, never runtime internals.                                                                  | Keeps the web app a client of the HTTP API.                                                                           |
+| Any change to the web design is mirrored in the desktop app.                                                                       | It copies the web's look by value; see [desktop development](/contribute/desktop-development/#keep-the-look-in-sync). |
 
 The shadcn configuration is `apps/web/components.json` (style `base-nova`); generated components land in `src/shared/ui`.
 

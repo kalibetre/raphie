@@ -10,6 +10,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "../../../shared/ui/dialog";
@@ -328,16 +329,10 @@ export function JobSettings() {
                 {error || guard.message}
               </p>
             )}
-            <div className="automation-actions">
-              <Button
-                type="submit"
-                disabled={pending || !name.trim() || !prompt.trim()}
-              >
-                {pending ? "Scheduling…" : "Schedule job"}
-              </Button>
+            <DialogFooter className="mt-2">
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 disabled={pending}
                 onClick={() => {
                   discard();
@@ -346,7 +341,13 @@ export function JobSettings() {
               >
                 {dirty ? "Discard" : "Cancel"}
               </Button>
-            </div>
+              <Button
+                type="submit"
+                disabled={pending || !name.trim() || !prompt.trim()}
+              >
+                {pending ? "Scheduling…" : "Schedule job"}
+              </Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

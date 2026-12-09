@@ -29,7 +29,9 @@ use crate::sections::BotSection;
 use crate::state::Ui;
 use crate::theme::{Theme, font};
 use crate::view::Look;
-use crate::widgets::{Field, Kind, Size, button, icon_button, pressable, text_field};
+use crate::widgets::{
+    Field, Kind, Size, button, dialog_footer, icon_button, pressable, text_field,
+};
 
 pub fn jobs(s: &Ui, bot_id: &str, look: &Look, overlays: &mut Vec<El>) -> El {
     let t = &look.theme;
@@ -593,9 +595,24 @@ fn dialog(s: &Ui, look: &Look, overlays: &mut Vec<El>) {
                 .wrap(),
         );
     }
-    body = body.child(
-        actions()
-            .child(pressable(
+    let footer = dialog_footer(
+        t,
+        s.narrow(),
+        6.0,
+        vec![
+            pressable(
+                button(
+                    t,
+                    Kind::Outline,
+                    Size::Regular,
+                    None,
+                    if form.is_dirty() { "Discard" } else { "Cancel" },
+                )
+                .key("rd-job-discard"),
+                !busy,
+                |s: &mut Ui| s.discard_job_form(),
+            ),
+            pressable(
                 button(
                     t,
                     Kind::Primary,
@@ -610,19 +627,8 @@ fn dialog(s: &Ui, look: &Look, overlays: &mut Vec<El>) {
                 .key("rd-job-schedule"),
                 !busy && form.is_complete(),
                 |s: &mut Ui| s.add_job(),
-            ))
-            .child(pressable(
-                button(
-                    t,
-                    Kind::Ghost,
-                    Size::Regular,
-                    None,
-                    if form.is_dirty() { "Discard" } else { "Cancel" },
-                )
-                .key("rd-job-discard"),
-                !busy,
-                |s: &mut Ui| s.discard_job_form(),
-            )),
+            ),
+        ],
     );
 
     Dialog::new("rd-job", "Create a job")
@@ -633,5 +639,6 @@ fn dialog(s: &Ui, look: &Look, overlays: &mut Vec<El>) {
         .open(true)
         .on_close(|s: &mut Ui| s.close_job_form())
         .child(body)
+        .child(footer)
         .build(&look.kit, overlays);
 }

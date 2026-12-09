@@ -106,6 +106,9 @@ pub struct Host {
     pub runtime_id: Option<String>,
     /// How long `/api/runtime` takes to answer, to hold a check open.
     pub runtime_delay: Option<std::time::Duration>,
+    /// The release `/api/runtime` reports; none, as a runtime older than
+    /// the version handshake, when unset.
+    pub runtime_version: Option<String>,
     /// The exported spans, and the bot's durable events oldest first, as
     /// the runtime lists them.
     pub spans: Vec<Value>,
@@ -1775,12 +1778,15 @@ async fn runtime_info(State(fake): State<Fake>, headers: HeaderMap) -> Response 
             .into_response();
     }
     let host = fake.host.lock().unwrap();
-    Json(json!({
+    let mut info = json!({
         "identity": { "id": host.runtime_id.as_deref().unwrap_or("workspace-1") },
         "name": host.runtime_name.clone().unwrap_or_else(|| "homelab".into()),
         "builtInInstructions": BUILT_IN_INSTRUCTIONS,
-    }))
-    .into_response()
+    });
+    if let Some(version) = &host.runtime_version {
+        info["version"] = json!(version);
+    }
+    Json(info).into_response()
 }
 
 /// What the runtime says about itself under one bot: no instructions for

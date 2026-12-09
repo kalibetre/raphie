@@ -325,6 +325,10 @@ pub struct RuntimeInfo {
     /// none from a runtime that does not send it.
     #[serde(default)]
     pub identity: Option<RuntimeIdentity>,
+    /// The Raphie release it runs, such as `v0.5.0`, or `development`;
+    /// none from a runtime older than the version handshake.
+    #[serde(default)]
+    pub version: Option<String>,
 }
 
 /// `RuntimeIdentity`: the part of a runtime's identity a client needs.

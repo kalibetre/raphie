@@ -1212,6 +1212,7 @@ test("the install's own settings are served apart from every bot's", async () =>
       identity,
       name: "homelab",
       builtInInstructions: BUILT_IN_INSTRUCTIONS,
+      version: "development",
     });
     expect(
       (await fetch(`${server.url}/api/bots/${host.list()[0]!.id}/runtime`))

@@ -228,26 +228,33 @@ function PairRuntime({
           </DialogDescription>
         </DialogHeader>
         {state.step === "approve" ? (
-          <div className="runtime-pairing-code">
-            <p className="runtime-pairing-label">
-              Open {addressHost(state.address)} signed in, and check that it
-              shows this code:
-            </p>
-            <p className="runtime-pairing-value" aria-label="Pairing code">
-              {state.start.userCode}
-            </p>
-            <a
-              className={buttonVariants()}
-              href={state.start.verificationUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              Open {addressHost(state.address)}
-            </a>
-            <p role="status" className="text-sm text-muted-foreground">
-              Waiting for approval…
-            </p>
-          </div>
+          <>
+            <div className="runtime-pairing-code">
+              <p className="runtime-pairing-label">
+                Open {addressHost(state.address)} signed in, and check that it
+                shows this code:
+              </p>
+              <p className="runtime-pairing-value" aria-label="Pairing code">
+                {state.start.userCode}
+              </p>
+              <p role="status" className="text-sm text-muted-foreground">
+                Waiting for approval…
+              </p>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              <a
+                className={buttonVariants()}
+                href={state.start.verificationUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                Open {addressHost(state.address)}
+              </a>
+            </DialogFooter>
+          </>
         ) : (
           <form
             className="runtime-pairing-form"

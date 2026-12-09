@@ -42,6 +42,49 @@ pub fn current_version() -> &'static str {
     raw.strip_prefix('v').unwrap_or(raw)
 }
 
+/// The release this build is, for the version handshake: what
+/// `RAPHIE_VERSION` stamped. `None` for a build made without it, such as a
+/// developer's, which never warns about a runtime's version.
+pub fn stamped_version() -> Option<&'static str> {
+    option_env!("RAPHIE_VERSION").map(str::trim)
+}
+
+/// How a runtime's release stands to this app's, when they no longer match.
+/// Mirrors `versionGap` in `packages/contracts/src/settings/versions.ts`:
+/// releases of one minor line (`0.5.0`, `0.5.3`, a `0.5.4-nightly…`) share
+/// an API; a new minor or major may change it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VersionGap {
+    RuntimeNewer,
+    RuntimeOlder,
+}
+
+/// The gap between `client` and `runtime`, or `None` when they are of one
+/// minor line or either is not a release (`development`).
+pub fn version_gap(client: &str, runtime: &str) -> Option<VersionGap> {
+    let line = |text: &str| Version::parse(text).map(|v| (v.core[0], v.core[1]));
+    match line(runtime)?.cmp(&line(client)?) {
+        Ordering::Greater => Some(VersionGap::RuntimeNewer),
+        Ordering::Less => Some(VersionGap::RuntimeOlder),
+        Ordering::Equal => None,
+    }
+}
+
+/// A version as people read it: `v0.5.0`.
+pub fn shown_version(version: &str) -> String {
+    let version = version.trim();
+    if version.starts_with('v') {
+        version.to_owned()
+    } else {
+        format!("v{version}")
+    }
+}
+
+/// The page of the release `version`, where its downloads are.
+pub fn release_page(version: &str) -> String {
+    format!("{RELEASE_PAGES}tag/{}", shown_version(version))
+}
+
 /// The channel this build shows, from its version: a nightly
 /// (`0.0.5-nightly.20261116.1.1`) is built from `main`; any other release
 /// is stable. Which updates it is offered is `newest_after`'s rule.
@@ -410,6 +453,32 @@ mod tests {
     fn the_version_comes_from_the_repository() {
         assert!(Version::parse(current_version()).is_some());
         assert!(!current_version().starts_with('v'));
+    }
+
+    #[test]
+    fn releases_of_one_minor_line_match_and_others_do_not() {
+        assert_eq!(version_gap("v0.5.0", "v0.5.3"), None);
+        assert_eq!(version_gap("0.5.0", "v0.5.1-nightly.20261209.1.1"), None);
+        assert_eq!(
+            version_gap("v0.5.0", "v0.6.0"),
+            Some(VersionGap::RuntimeNewer)
+        );
+        assert_eq!(
+            version_gap("v0.5.4", "v1.0.0"),
+            Some(VersionGap::RuntimeNewer)
+        );
+        assert_eq!(
+            version_gap("v0.6.0", "v0.5.9"),
+            Some(VersionGap::RuntimeOlder)
+        );
+        // Not a release on either side: never a mismatch.
+        assert_eq!(version_gap("development", "v0.6.0"), None);
+        assert_eq!(version_gap("v0.5.0", "development"), None);
+        assert_eq!(shown_version("0.5.0"), "v0.5.0");
+        assert_eq!(
+            release_page("0.6.0"),
+            "https://github.com/kalibetre/raphie/releases/tag/v0.6.0"
+        );
     }
 
     #[test]
